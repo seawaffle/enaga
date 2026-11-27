@@ -7,6 +7,7 @@ Client's own checks run on a stand-in port without the emulator.
 """
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -33,6 +34,7 @@ class EmulatorTransport:
         self.unpacker = usb_debug.Unpacker()
         self.midi = b""                        # cable 0's packets, as they came
         self.emulated_ms = 0
+        self.packet = 512 if emu.cpu.usb_state()["speed"] == "high" else 64   # a packet at a time
 
     def clock(self):
         return self.emulated_ms / 1000
@@ -50,7 +52,7 @@ class EmulatorTransport:
         while True:
             data = b""
             while True:
-                r = self.emu.cpu.usb_in(EP_IN, 64, timeout_ms=1)
+                r = self.emu.cpu.usb_in(EP_IN, self.packet, timeout_ms=1)
                 if r["status"] != "ok" or not r["data"]:
                     break
                 data += bytes(r["data"])
@@ -66,10 +68,17 @@ class EmulatorTransport:
 
 class Emulated(unittest.TestCase):
     APP = "midi"
+    SETTINGS = "USB SPEED=FULL\n"             # SETTINGS.TXT on the card (HIGH is the default)
 
     def setUp(self):
         from emulate import Emulation
-        self.emu = Emulation(HERE / "apps" / self.APP)
+        files = {}
+        if self.SETTINGS:
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            files["/ENAGA/SETTINGS.TXT"] = Path(folder.name) / "SETTINGS.TXT"
+            files["/ENAGA/SETTINGS.TXT"].write_text(self.SETTINGS)
+        self.emu = Emulation(HERE / "apps" / self.APP, card_files=files)
         self.addCleanup(self.emu.close)
         self.assertIsNone(self.emu.run(BOOT)["error"])
         self.emu.cpu.usb_attach()
@@ -132,7 +141,7 @@ class UsbDebug(Emulated):
         self.press(1)                                                    # a note on, while nobody reads
         data = b""
         for _ in range(4000):
-            r = self.emu.cpu.usb_in(EP_IN, 64, timeout_ms=1)
+            r = self.emu.cpu.usb_in(EP_IN, self.transport.packet, timeout_ms=1)
             if r["status"] == "ok" and r["data"]:
                 data += bytes(r["data"])
             if bytes([0x09, 0x90, 60, 100]) in [data[i:i + 4] for i in range(0, len(data), 4)]:
@@ -290,6 +299,19 @@ class RemoteInput(Emulated):
         self.transport.run_ms(2500)
         self.assertIn("K32 0", self.log())
         self.assertEqual(self.emu.word("remote_active"), 0)
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class UsbDebugHighSpeed(UsbDebug):
+    """The same at high speed (USB SPEED HIGH): MIDI's bulk packets are up to 512 bytes, so STATUS, the screen and
+    the log come in large packets."""
+    SETTINGS = "USB SPEED=HIGH\n"
+
+    def test_status(self):
+        super().test_status()
+        self.assertEqual(self.emu.cpu.usb_state()["speed"], "high")
+        status = dict(line.split(" ", 1) for line in self.client.status())
+        self.assertEqual(status["USB_SPEED"], "HIGH")
 
 
 class FakeTransport:

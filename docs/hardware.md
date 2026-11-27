@@ -414,6 +414,13 @@ full-speed USB MIDI, audio and mass storage device with TinyUSB (`firmware/third
   interpolation) by a ratio that keeps its ring at 3 ms; what goes to the computer is sent 47, 48 or 49 frames a
   packet to keep its ring at two blocks. The original firmware trims the codec PLL from TIMER64P1 instead
   (HW-18, HW-40). Tested on the emulator's isochronous streams, including a computer clock 1000 ppm fast and slow.
+- **Audio at high speed (USB SPEED HIGH):** USB Audio Class 2.0, the same format and endpoints, 28 bytes every
+  125 us microframe (6 frames, 5 or 7 to follow the clocks), in a function of its own (interface association:
+  AudioControl 2 with a fixed 48 kHz clock source, streaming 3 and 4) after MIDI's (0 and 1, its own UAC1
+  AudioControl); the device class is then 0xEF / 2 / 1. The SOF interrupt comes 8,000 times a second while a stream
+  runs. TinyUSB's handler re-checks for packets that came in while it worked; at high speed the host refills the
+  drive's FIFO faster than the CPU empties it, so the re-check ends after 40 us and the rest interrupts again,
+  SOF first (`musb_enaga.h`).
 - **Mass storage (USB DRIVE, E5):** bulk-only transport, SCSI, one removable drive that is the whole SD card,
   16 sectors per SD command, the card's work overlapping the next 8 KiB's packets. No medium except while the menu's USB DRIVE page is open; then UNIT ATTENTION
   (medium changed) and the card. START STOP UNIT with START clear (eject) ends the page; so does OK on the page,
@@ -715,12 +722,26 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
 24. **High speed (branch `high-speed-spike`), on Windows, on a rear port:** SETTINGS, USB SPEED (the last line),
     HIGH. The unit leaves the computer for a moment and comes back.
     - It should run at high speed: `tools/usb_debug.py status` gives `USB_SPEED HIGH` (a USB tree viewer on the
-      computer shows the same). The audio device is gone (expected: no audio at high
-      speed yet); MIDI and the debug port should work as before (`tools/usb_debug.py log`, a MIDI monitor).
+      computer shows the same). The audio device is gone (expected in that build: no audio at high
+      speed yet; step 25 adds it); MIDI and the debug port should work as before (`tools/usb_debug.py log`, a MIDI monitor).
     - USB DRIVE: copy a large file (100 MB or more) to the card and back, and time both. Then report the four
       `USB_DRIVE_...` lines and `USB_ISR` from `tools/usb_debug.py status` taken before leaving the page.
       Expected faster than full speed's 0.9 / 1.0 MiB/s, perhaps 2 writing and 4-7 reading.
     - Back to USB SPEED FULL: the unit reconnects at full speed and the audio device returns.
     - If HIGH never shows up as high speed, or the unit does not come back, report what the computer shows.
+
+25. **Audio at high speed (branch `uac2`), on Windows 10 1703 or later, on a rear port:** USB SPEED HIGH as in
+    step 24.
+    - The computer should list the audio device again, now through its USB Audio 2.0 driver (Device Manager: "USB
+      Audio 2.0" or the device's name under Sound, video and game controllers), 2 channels, 48 kHz, 16 bits, both
+      directions; MIDI and the debug port as in step 24, `USB_SPEED HIGH`.
+    - Playback and recording as in step 21 (STEP 14 for the computer's input, STEP 1-3 for the tones): clean, in
+      tune, no clicks for a minute or more. `tools/usb_debug.py status` before and after: `USB_AUDIO_IN ... LATE` and
+      `UNDERRUNS`, `USB_AUDIO_OUT ... OVERRUNS` and `UNDERRUNS` should not grow while streaming.
+    - With the recording still running, open USB DRIVE and copy a large file to the card and back: the recording
+      should stay clean, the counters as above, and `USB_ISR ... MAX_US` well under 125 (it was 330-350 during
+      high-speed writes before the change).
+    - The end of the recording logs `USB AUDIO IN L0 U0` (`tools/usb_debug.py log`).
+    - Back to USB SPEED FULL: UAC1 as before.
 
 Afterwards the official update restores the unit ("Installing and recovery").

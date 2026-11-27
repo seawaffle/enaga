@@ -295,6 +295,7 @@ TU_ATTR_ALWAYS_INLINE static inline void hwfifo_flush(musb_regs_t* musb, unsigne
 volatile uint32_t enaga_musb_in_packets[5], enaga_musb_in_wait_us[5];
 volatile uint32_t enaga_musb_out_packets[5], enaga_musb_out_gap_us[5];
 volatile uint32_t enaga_musb_in_empty[5], enaga_musb_in_queued[5], enaga_musb_out_backlog[5], enaga_musb_out_alone[5];
+uint32_t enaga_musb_entered;   /* Enaga: the handler's start (musb_enaga.h, musb_dcd_int_pending) */
 static uint32_t enaga_in_loaded[5], enaga_out_last[5];
 
 // write to txfifo using pipe_state_t info

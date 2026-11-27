@@ -115,7 +115,7 @@ changed.
 | SYNC OUT | ON, OFF (ON) | pulses at SYNC OUT, 2 to the quarter note |
 | POL IN | RISE, FALL (RISE) | the SYNC IN edge that counts, with the original firmware's meaning of each label |
 | POL OUT | RISE, FALL (RISE) | SYNC OUT's pulse: RISE idles low and pulses high, FALL the other way round |
-| USB SPEED | FULL, HIGH (FULL) | HIGH lets a high-speed port run the unit at high speed (no USB audio there until UAC2); a change reconnects |
+| USB SPEED | FULL, HIGH (HIGH) | HIGH lets a high-speed port run the unit at high speed (USB audio there as UAC2); FULL for computers without a UAC2 driver (Windows before 10 1703); a change reconnects |
 
 The SETTINGS page shows nine rows and scrolls to keep the cursor on screen.
 
@@ -509,9 +509,20 @@ channels' timing).
 
 High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting); the first step, MIDI and the
 drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
-DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). Next: UAC2 stereo.
+DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
+high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
+clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
+records nothing while anything plays to the unit (open item).
 
 ## Open items
+
+- **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
+  (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
+  opened, also across two programs; it resumes when the playing stops. The unit keeps sending IN packets every
+  frame meanwhile (`USB_AUDIO_IN` counts, `LATE` 0) and nothing crashes. At high speed (UAC2) the same checks pass.
+  Probably as old as USB audio: the branch changed nothing on the full-speed path, and no earlier session played
+  and recorded at once. Next, on the unit: the same check on 0.4.0 to confirm, then a USB capture (USBPcap) of a
+  full-speed record-while-playing to see whether Windows takes the IN packets as good.
 
 - **The channels' timing (2026-11-26):** a buffer's word 0 is codec slot 1 and word 1 the next codec frame's slot
   0, so a frame's right sample may be taken 20.8 us after its left; the emulator models it so. If it holds on the
@@ -625,7 +636,7 @@ DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed
      take UAC2 at high speed (Windows before 10 1703). Microsoft's OS 2.0 alternate enumeration could pick UAC1
      for Windows 8.1-10 1607 automatically; not unless someone asks. Spike first (MIDI and the drive at high
      speed, log "High speed: the spike"; passed on the unit 2026-11-27, log "High speed on the unit"), then UAC2
-     stereo, then the channels.
+     stereo (log "UAC2 stereo at high speed"), then the channels.
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
@@ -2943,6 +2954,64 @@ on the user's machine. **High speed works.** 100 MiB copies, each read back matc
 - `USB_AUDIO_IN UNDERRUNS` rose at each speed change or replug (0, 101, 754, 1082) and at no other time: the host
   stopping the stream at the disconnect. `LATE` stayed 0.
 - `SD SLOW 375 MS` and `378 MS` in the log during the full-speed mounts, as before.
+
+### UAC2 stereo at high speed (2026-11-27)
+
+Branch `uac2`. Step 2 of the high-speed order: USB audio at high speed as USB Audio Class 2.0, stereo each way,
+48 kHz, 16 bits (24 bits waits for the channels' step); full speed keeps UAC1 unchanged.
+
+- **The configuration at high speed:** three functions. MIDI in an interface association (AudioControl 0, a UAC1
+  header listing MIDI streaming 1, as MIDI 1.0 requires), UAC2 in another (AudioControl 2 with protocol 0x20, a
+  clock source 1: internal, fixed, frequency and validity readable; USB streaming 2 -> line 3, line 4 -> USB
+  streaming 5; streaming interfaces 3 and 4, PCM in 2-byte subslots), then the drive (5). With interface
+  associations the device class is 0xEF / 2 / 1 at high speed; at full speed it stays 0 (the qualifier gives the
+  other speed's). Endpoints 0x03 (adaptive) and 0x83 (asynchronous) at 28 bytes every microframe; their FIFOs
+  32 bytes doubled, 128 in all, within the 960 left.
+- **`usb_audio.c`:** the interface numbers and packet size follow the speed found at SET_CONFIGURATION (TinyUSB
+  calls the drivers' reset before it records the bus reset's speed, so not there); it also takes the UAC2
+  AudioControl interface and answers the clock's requests: CUR 48,000 (4 bytes), RANGE one subrange, validity 1,
+  a SET taken and another rate logged. Packets still move on SOF in the interrupt, now 8,000 a second: 6 frames,
+  5 or 7 to follow the computer, the IN ring's average over 256 packets (32 ms, as at full speed). The FIFOs are
+  sized from the endpoint descriptors.
+- **The interrupt's length:** TinyUSB's handler re-checks for endpoint interrupts that came in while it worked.
+  At high speed the host refills the drive's freed FIFO half before the CPU has read the other, so one interrupt
+  ran a whole 8 KiB transfer: 330-350 us on the unit (log "High speed on the unit"), past two SOFs. The port's
+  `musb_dcd_int_pending` now stops reporting after 40 us; what is left stays pending in the wrapper and interrupts
+  again at once, SOF first. The emulator's host does not get ahead of the CPU (the longest interrupt there is
+  9 us), so the unit must show it (checklist step 25).
+- **A first token:** at high speed a host may ask the IN endpoint in the microframe of SET_INTERFACE, before the
+  first SOF loads a packet; that underrun is no longer counted late (the end of a recording logged L1).
+- **Tests:** the emulator now models high speed (125 us microframes, 512-byte bulk, isochronous intervals; the
+  emulator agent's work, uncommitted in its tree on 2026-11-27). `test_usb_audio`, `test_usb_drive` and
+  `test_usb_debug` run at both speeds (a subclass with USB SPEED HIGH on the card): the UAC2 descriptors and
+  clock requests, the loop through the app, a computer clock 1000 ppm fast and slow, a heavy callback, stopping,
+  unplugging; a 512 KiB drive write and read with both audio streams running and no packet lost; the debug port's
+  STATUS, screen and log in 512-byte packets.
+- USB SPEED stays FULL by default until the unit has passed step 25. (It passed; HIGH is the default since
+  2026-11-27, the user's call: the drive three to seven times faster, at the cost of audio on computers without
+  UAC2, which set FULL.)
+
+### UAC2 on the unit (2026-11-27)
+
+Checklist step 25, Windows 11 (build 26200), build b7f905c, rear port; `~/smpltrek-debug/uac2/FINDINGS-uac2.md` on
+the user's machine.
+
+- **High speed passes.** Windows binds the UAC2 function to `usbaudio2.inf` (matching `USB\Class_01&SubClass_00&
+  Prot_20`) with no prompt; 2 channels, 16 bits, 48 kHz both ways; MIDI (still under `wdma_usb.inf`, interface 0)
+  and the drive (interface 5) as before; nothing with a warning. Recording CHECK's 750 Hz tone, playing 440 Hz to
+  the unit, and both at once, 60 s each: no glitch, no gap, `LATE`, `UNDERRUNS` and `OVERRUNS` unchanged.
+- **Beside a drive copy:** 180 s of playing and recording at once with a 100 MiB write and read in the middle:
+  the only glitches are the tone stopping (USB DRIVE stops CHECK) and starting again; no counter moved. The write
+  ran at 2.65 MiB/s and the read at 6.77 (2.99 / 6.94 without audio); the read-back matched. **`USB_ISR MAX_US`
+  64 during the write** (327-347 before the re-check limit), 20 during the read: the fix holds.
+- **Full speed: no recording while playing.** Recording alone and playing alone were clean (one recording had two
+  small glitches 83 ms apart, no counter change; not seen again). Played and recorded at once, the recording got
+  nothing until the playing ended; trials showed it whichever stream starts first, with one duplex stream, and
+  across two processes. The unit sent IN packets every frame throughout. Open item.
+- `USB_AUDIO_IN UNDERRUNS` rose only at the speed changes (the host stopping the stream at the disconnect), as
+  before; the end of every high-speed recording logged `USB AUDIO IN L0 U0`. No `USB REQ` lines: Windows asked
+  nothing the unit refused. The audio endpoints are different Windows devices at each speed (`Line (3- ...)`,
+  `Line (4- ...)`).
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

@@ -18,6 +18,9 @@ Local changes, each marked `Enaga:` in the source:
   CTRLR.UINT = 0 the core's own interrupt registers must not be read: SPRUH79C 33.4.23-33.4.27). It also skips the RX / TX_DOUBLE_PACKET_DISABLE registers (core 0x340 / 0x342)
   when the port defines `MUSB_CFG_NO_DOUBLE_PACKET_DISABLE`: the C6748's core has none (its double buffering is the
   DPB bit of TXFIFOSZ / RXFIFOSZ alone), and the emulator stops on the access.
+- `src/portable/mentor/musb/dcd_musb.c`: defines `enaga_musb_entered`, the handler's start, with which the port's
+  `musb_dcd_int_pending` ends the handler's re-check loops after 40 us (at high speed a drive transfer kept one
+  interrupt busy for 350 us, past USB audio's SOFs).
 - `src/portable/mentor/musb/dcd_musb.c`: the DISCON interrupt (in peripheral mode, the session ended: the cable
   pulled) signals `DCD_EVENT_UNPLUGGED`; TinyUSB left it empty, so the device stayed "mounted" after an unplug.
 - `src/portable/mentor/musb/dcd_musb.c`: `dcd_sof_enable` sets or clears the SOF interrupt enable (TinyUSB left

@@ -27,8 +27,8 @@
  *
  * Speed (docs/design.md "High speed"): the USB SPEED setting. FULL connects at full speed with the configuration
  * above. HIGH lets the core chirp, and a high-speed port then gets a second configuration: MIDI and the drive with
- * 512-byte bulk packets, and no audio until USB audio speaks UAC2 at high speed (UAC1 there is undocumented on
- * Windows, and too small for 8 channels). A full-speed port gets the full-speed one either way. Both are offered
+ * 512-byte bulk packets, and the audio as USB Audio Class 2.0 (UAC1 at high speed is undocumented on Windows, and
+ * too small for 8 channels). A full-speed port gets the full-speed one either way. Both are offered
  * as USB 2.0 asks: the device qualifier and the other speed's configuration. A change of the setting reconnects
  * (usb_set_high_speed): the computer sees the unit unplugged for USB_RECONNECT_MS.
  *
@@ -456,22 +456,38 @@ static const tusb_desc_device_t device_descriptor = {
     .bNumConfigurations = 1,
 };
 
-const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&device_descriptor; }
+/* At high speed the functions are grouped by interface associations, which the device class announces (USB IAD ECN:
+ * miscellaneous, common class, IAD). */
+static tusb_desc_device_t hs_device_descriptor;
 
-/* The device qualifier (USB 2.0 9.6.2): the device at the speed it is not running at, which is the same. */
-static const tusb_desc_device_qualifier_t device_qualifier = {
+const uint8_t *tud_descriptor_device_cb(void)
+{
+    if (tud_speed_get() != TUSB_SPEED_HIGH) return (const uint8_t *)&device_descriptor;
+    hs_device_descriptor = device_descriptor;
+    hs_device_descriptor.bDeviceClass = TUSB_CLASS_MISC;
+    hs_device_descriptor.bDeviceSubClass = MISC_SUBCLASS_COMMON;
+    hs_device_descriptor.bDeviceProtocol = MISC_PROTOCOL_IAD;
+    return (const uint8_t *)&hs_device_descriptor;
+}
+
+/* The device qualifier (USB 2.0 9.6.2): the device at the speed it is not running at. */
+static tusb_desc_device_qualifier_t device_qualifier = {
     .bLength = sizeof(tusb_desc_device_qualifier_t),
     .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
     .bcdUSB = 0x0200,
-    .bDeviceClass = 0,
-    .bDeviceSubClass = 0,
-    .bDeviceProtocol = 0,
     .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
     .bNumConfigurations = 1,
     .bReserved = 0,
 };
 
-const uint8_t *tud_descriptor_device_qualifier_cb(void) { return (const uint8_t *)&device_qualifier; }
+const uint8_t *tud_descriptor_device_qualifier_cb(void)
+{
+    int full = tud_speed_get() != TUSB_SPEED_HIGH;     /* then the qualifier describes high speed */
+    device_qualifier.bDeviceClass = full ? TUSB_CLASS_MISC : 0;
+    device_qualifier.bDeviceSubClass = full ? MISC_SUBCLASS_COMMON : 0;
+    device_qualifier.bDeviceProtocol = full ? MISC_PROTOCOL_IAD : 0;
+    return (const uint8_t *)&device_qualifier;
+}
 
 /* Full speed: one AudioControl interface for the audio function: its header lists MIDI streaming and the two audio
  * streaming interfaces (TinyUSB's MIDI driver takes the AudioControl interface with the MIDI streaming one right
@@ -516,14 +532,35 @@ static const uint8_t configuration_descriptor[] = {
 };
 _Static_assert(sizeof configuration_descriptor == CONFIG_LENGTH, "the configuration's length");
 
-/* High speed: the AudioControl interface lists MIDI streaming alone; then mass storage. Bulk packets are 512 bytes,
- * as high speed requires. */
-enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_DRIVE, HS_ITF_COUNT };
-#define HS_AC_LEN 9                            /* the header alone */
-#define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 9 + HS_AC_LEN + MS_LEN + TUD_MSC_DESC_LEN)
+/* High speed: three functions, each in an interface association. MIDI: a UAC1 AudioControl interface listing MIDI
+ * streaming alone, as MIDI 1.0 asks. Audio: USB Audio Class 2.0 (usb_audio.c), a clock source and the same two
+ * paths as at full speed, packets every microframe (6 frames, 7 at most). Then mass storage. Bulk packets are 512
+ * bytes, as high speed requires. */
+enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_AUDIO_OUT, HS_ITF_AUDIO_IN, HS_ITF_DRIVE,
+       HS_ITF_COUNT };
+#define HS_AC_LEN    9                         /* the header alone */
+#define UAC2_AC_LEN  (9 + 8 + 2 * (17 + 12))   /* header, clock, each direction's input and output terminal */
+#define UAC2_AS_LEN  (9 + 9 + 16 + 6 + 7 + 8)
+#define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 8 + 9 + HS_AC_LEN + MS_LEN + 8 + 9 + UAC2_AC_LEN + 2 * UAC2_AS_LEN + \
+                          TUD_MSC_DESC_LEN)
+
+#define UAC2_TERMINAL_IN(_id, _type)  17, TUSB_DESC_CS_INTERFACE, 0x02, _id, U16_TO_U8S_LE(_type), 0, 1, 2, \
+    U32_TO_U8S_LE(0x00000003), 0, U16_TO_U8S_LE(0), 0
+#define UAC2_TERMINAL_OUT(_id, _type, _source)  12, TUSB_DESC_CS_INTERFACE, 0x03, _id, U16_TO_U8S_LE(_type), 0, \
+    _source, 1, U16_TO_U8S_LE(0), 0
+/* A UAC2 streaming interface: alternate 0 with no endpoint, alternate 1 with PCM, 2 channels in 2-byte subslots of
+ * 16 bits, one isochronous endpoint of 28 bytes (7 frames) every microframe (bInterval 1). */
+#define UAC2_STREAMING(_itf, _terminal, _ep, _sync) \
+    9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
+    9, TUSB_DESC_INTERFACE, _itf, 1, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
+    16, TUSB_DESC_CS_INTERFACE, 0x01, _terminal, 0, 1, U32_TO_U8S_LE(0x00000001), 2, U32_TO_U8S_LE(0x00000003), 0, \
+    6, TUSB_DESC_CS_INTERFACE, 0x02, 1, 2, 16, \
+    7, TUSB_DESC_ENDPOINT, _ep, (uint8_t)(TUSB_XFER_ISOCHRONOUS | (_sync)), U16_TO_U8S_LE(28), 1, \
+    8, TUSB_DESC_CS_ENDPOINT, 0x01, 0, 0, 0, U16_TO_U8S_LE(0)
 
 static const uint8_t hs_configuration_descriptor[] = {
     TUD_CONFIG_DESCRIPTOR(1, HS_ITF_COUNT, 0, HS_CONFIG_LENGTH, TUSB_DESC_CONFIG_ATT_SELF_POWERED, 100),
+    8, TUSB_DESC_INTERFACE_ASSOCIATION, HS_ITF_AUDIO_CONTROL, 2, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_CONTROL, 0, 0,
     9, TUSB_DESC_INTERFACE, HS_ITF_AUDIO_CONTROL, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_CONTROL, 0, 0,
     9, TUSB_DESC_CS_INTERFACE, 0x01, U16_TO_U8S_LE(0x0100), U16_TO_U8S_LE(HS_AC_LEN), 1, HS_ITF_MIDI_STREAMING,
     9, TUSB_DESC_INTERFACE, HS_ITF_MIDI_STREAMING, 0, 2, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_MIDI_STREAMING, 0, 0,
@@ -533,6 +570,16 @@ static const uint8_t hs_configuration_descriptor[] = {
     TUD_MIDI_DESC_JACK_DESC(2, 3),
     TUD_MIDI_DESC_EP(EP_MIDI_OUT, 512, 2), TUD_MIDI_JACKID_IN_EMB(1), TUD_MIDI_JACKID_IN_EMB(2),
     TUD_MIDI_DESC_EP(EP_MIDI_IN, 512, 2), TUD_MIDI_JACKID_OUT_EMB(1), TUD_MIDI_JACKID_OUT_EMB(2),
+    8, TUSB_DESC_INTERFACE_ASSOCIATION, HS_ITF_UAC2_CONTROL, 3, TUSB_CLASS_AUDIO, 0x00, 0x20, 0,   /* UAC2 */
+    9, TUSB_DESC_INTERFACE, HS_ITF_UAC2_CONTROL, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_CONTROL, 0x20, 0,
+    9, TUSB_DESC_CS_INTERFACE, 0x01, U16_TO_U8S_LE(0x0200), 0x08, U16_TO_U8S_LE(UAC2_AC_LEN), 0,   /* I/O box */
+    8, TUSB_DESC_CS_INTERFACE, 0x0A, 1, 0x01, 0x05, 0, 0,   /* clock 1: internal, fixed; frequency, validity read */
+    UAC2_TERMINAL_IN(2, 0x0101),               /* USB streaming, from the computer */
+    UAC2_TERMINAL_OUT(3, 0x0603, 2),           /* -> line connector: the app's input */
+    UAC2_TERMINAL_IN(4, 0x0603),               /* line connector: the app's output */
+    UAC2_TERMINAL_OUT(5, 0x0101, 4),           /* -> USB streaming, to the computer */
+    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE),
+    UAC2_STREAMING(HS_ITF_AUDIO_IN, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS),
     TUD_MSC_DESCRIPTOR(HS_ITF_DRIVE, 0, EP_DRIVE_OUT, EP_DRIVE_IN, 512),
 };
 _Static_assert(sizeof hs_configuration_descriptor == HS_CONFIG_LENGTH, "the high-speed configuration's length");
