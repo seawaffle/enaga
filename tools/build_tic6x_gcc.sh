@@ -19,6 +19,13 @@ VER="${GCC_VERSION:-13.3.0}"
 mkdir -p "$WORK" && cd "$WORK"
 [ -f "gcc-$VER.tar.xz" ] || curl -sSL -o "gcc-$VER.tar.xz" "https://ftp.gnu.org/gnu/gcc/gcc-$VER/gcc-$VER.tar.xz"
 [ -d "gcc-$VER" ] || tar xf "gcc-$VER.tar.xz"
+# Local fix (tools/patches): the 32-bit compare-and-swap pattern wrote its comparison into the register holding
+# the expected value, which it declares only as an input, so code after it could read that register as the
+# expected value still: a compare-exchange loop then never ended. It writes the predicate to its scratch now.
+PATCH="$HERE/patches/gcc-13.3.0-tic6x-cas-predicate.patch"
+if [ "$VER" = 13.3.0 ] && ! patch -p1 -R -s -f --dry-run -d "gcc-$VER" < "$PATCH" > /dev/null 2>&1; then
+  patch -p1 -s -d "gcc-$VER" < "$PATCH"
+fi
 if [ ! -d "gcc-$VER/gmp" ]; then
   (cd "gcc-$VER" && ./contrib/download_prerequisites > ../prerequisites.log 2>&1)
 fi

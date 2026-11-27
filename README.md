@@ -240,5 +240,5 @@ them), and a JSON report. Its other options (`--help`): `--card-mib` for a large
 
 Enaga is released under the [MIT licence](LICENSE). FatFs (`firmware/third_party/fatfs`) is © ChaN under its own
 BSD-style licence. TinyUSB (`firmware/third_party/tinyusb`, a subset with a few marked changes) is © hathach and
-contributors under the MIT licence. `tools/patches/` holds a patch to GNU binutils, which falls under binutils' own licence (GPL).
+contributors under the MIT licence. `tools/patches/` holds patches to GNU binutils and GCC, which fall under those projects' own licence (GPL).
 Enaga contains no Sonicware code.

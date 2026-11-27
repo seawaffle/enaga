@@ -1,0 +1,13 @@
+--- a/gcc/config/c6x/sync.md
++++ b/gcc/config/c6x/sync.md
+@@ -147,8 +147,8 @@
+    || ldw .d%U1t%U0 %1, %0\n\\
+    nop 4\n\\
+ || b .s2 2f ; 1\n\\
+-   cmpeq .l2 %0, %2, %2 ; 5\n\\
+-1: [%2] stw .d%U1t%U3 %3, %1 ; 6\n\\
++   cmpeq .l2 %0, %2, %4 ; 5\n\\
++1: [%4] stw .d%U1t%U3 %3, %1 ; 6\n\\
+ 2:"
+   [(set_attr "type" "atomic")])
+ 
