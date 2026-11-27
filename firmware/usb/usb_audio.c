@@ -305,10 +305,24 @@ static void uac_sof(uint8_t rhport, uint32_t frame)
 
 static const tusb_desc_endpoint_t *out_ep, *in_ep;
 
+/* Empties the IN FIFO, both halves. FLUSHFIFO drops one packet, and TinyUSB's flush (dcd_edpt_iso_activate) repeats
+ * it only while TXPKTRDY reads 1, which with double buffering means both halves full: one packet stayed behind. Windows
+ * starts a recording with alternate settings 1, 0, 1 within 2.3 ms and no IN token until the last, so the packets
+ * loaded meanwhile stayed, and the stream that followed was babble from its first packet to its last (unit step 26:
+ * 31 of 54 starts). FIFONOTEMPTY covers either half. */
+static void flush_in(void)
+{
+    u8 index = musb->index, i;
+    musb->index = USB_AUDIO_EP_IN & 0x0F;
+    for (i = 0; i < 2 && (musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_FIFONE); i++)
+        musb->indexed_csr.tx_csrl = MUSB_TXCSRL1_FLUSH;
+    musb->index = index;
+}
+
 static void stop(int itf)
 {
     if (itf == itf_out) { out_alt = 0; out_primed = 0; out_head = out_tail = 0; }
-    else { in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; }
+    else { in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; flush_in(); }
     if (!out_alt && !in_alt) usbd_sof_enable(0, SOF_CONSUMER_AUDIO, false);
 }
 

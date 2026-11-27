@@ -13,6 +13,12 @@ public:
             enaga::log(text);
         }
     }
+    void draw(enaga::Canvas &canvas) override {     // something on the screen, so the unit does not look hung
+        char line[] = "OUTS  USB OUTPUTS 0";
+        line[sizeof line - 2] = char('0' + (shown_ < 0 ? 0 : shown_));
+        canvas.clear();
+        canvas.text(4, 4, line);
+    }
     void audio(const float *, float *out, uint32_t frames) override {
         float counter[2 * ENAGA_BLOCK_FRAMES], pair[2 * ENAGA_BLOCK_FRAMES];
         for (uint32_t i = 0; i < frames; i++) {

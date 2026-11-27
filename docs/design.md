@@ -513,10 +513,18 @@ DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed
 high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
 clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
 records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
-speed, `enaga::usb::send`) are on branch `usb-outputs`, passing on the emulator, owed on the unit (checklist step
-26).
+speed, `enaga::usb::send`) are on branch `usb-outputs`: on the unit (checklist step 26) all 18 channels arrived
+intact and cheaply, but 31 of 54 recording starts were dead (babble: a packet left in the FIFO, fixed, owed on the
+unit again), and Windows' shared mode cannot open more than eight channels (open item).
 
 ## Open items
+
+- **Windows' shared mode and 18 channels (2026-11-27, log "USB outputs on the unit"):** Windows' audio engine
+  takes at most eight channels in shared mode (Microsoft's USB Audio 2.0 driver page), so WASAPI shared, MME and
+  DirectSound cannot record the 18-channel device, and the Sound control panel shows no format for it. WASAPI
+  exclusive and WDM-KS can (and ASIO through those). Programs that only record in shared mode (and Windows itself
+  as a default recording device) get nothing at high speed. The user's call whether that is acceptable or the
+  device should offer stereo Main to shared mode some other way (an alternate setting, or a second interface).
 
 - **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
   (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
@@ -3051,6 +3059,33 @@ stereo outputs, and stereo from it, 16 bits, at high speed. Performance first (t
   descriptors and names, every channel's level over 0.5 s (24,000 frames, none lost, the counters in step and
   aligned across Main and Out 1), clipping, sums, silence, `outputs()` going 0 -> 8 -> 0 with the stream; at full
   speed Main alone and `outputs()` 0. The stereo tests read Main out of the 36-byte frames at high speed.
+
+### USB outputs on the unit (2026-11-27)
+
+Checklist step 26 on Windows 11, build 6b534af (findings kept outside the repository).
+
+- **When a stream started, all 18 channels were right in every frame:** three 60 s recordings and one of 120 s
+  (WDM-KS, 16-bit), every level as the test app sets it (negative levels one LSB lower: the conversion rounds
+  down), the counters in step and Out 1's equal to Main's, `LATE 0`, no underruns; also while playing to the unit,
+  and beside a drive copy (write 2.87 MiB/s, read 6.75, `MAX_US` 65: as with stereo). Full speed: stereo as before.
+- **Cost:** `WRITE` 3,576-4,285 cycles a block (0.7-0.9 %), peak 5,050; `LOAD` 869-905 cycles a packet (2.4 us
+  every 125 us, about 1.9 % of the time), peak 1,211. The USB interrupt averages 4.7 us while 18 channels record
+  (3.0 with stereo). No case for EDMA.
+- **31 of 54 starts at high speed were dead:** Windows gave up after 0.8 s; a USB capture showed the unit's
+  packets as babble, two of every four microframes, from the first to the last. In streaks, never during a stream
+  that started well. Cause: Windows starts a recording with alternate settings 1, 0, 1 within 2.3 ms and asks for
+  nothing until the last. The SOFs between load both halves of the double-buffered FIFO; alternate setting 0 left
+  them there, and TinyUSB's flush on the next 1 repeats FLUSHFIFO only while TXPKTRDY reads 1, which with double
+  buffering means both halves full: one packet stayed. The stream then ran with a stale packet ahead of every new
+  one, the state unit session 6 showed is babble. The emulator does not show the babble (its double send needs both
+  halves free of ISOUPDATE) but does show the packets left (2 after alternate setting 0). Fix: stopping the IN
+  stream flushes until FIFONOTEMPTY clears (`flush_in`); test `test_a_stream_started_twice_in_a_row` at both
+  speeds. Whether the full-speed "no recording while playing" item shares this cause is worth checking.
+- **Windows' shared mode cannot open it** (open item): WASAPI shared, MME and DirectSound refuse 18 channels; only
+  WDM-KS and WASAPI exclusive work. Microsoft documents shared mode as limited to eight channels.
+- **Smaller:** the OUTS test app drew nothing, so the menu's picture stayed and the unit looked hung; it now shows
+  a line. USB SPEED read FULL at the start because the last session had saved it (as meant). `USB_AUDIO_COST`'s
+  peaks reset at each stream start, so read 0 between streams (as meant).
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

@@ -239,6 +239,24 @@ class UsbAudio(unittest.TestCase):
         self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
         self.assertEqual(self.emu.report()["log"][-2:], ["USB AUDIO IN OFF", "USB AUDIO IN L0 U0"])
 
+    def test_a_stream_started_twice_in_a_row(self):
+        """Windows starts a recording with alternate setting 1, 0, 1 within 2.3 ms and asks for no packet until the
+        last (unit step 26: 31 of 54 starts dead, babble on the wire). The packet loaded in between must not stay
+        in the FIFO beside the next one."""
+        self.usb_input()
+        before = self.emu.cpu.usb_state()["iso_double_sends"]
+        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 1)["status"], "ok")
+        self.run_ms(1)                           # SOFs load packets; no token takes them
+        self.assertGreater(self.emu.cpu.usb_state()["endpoints"][2]["tx_packets"], 0)
+        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
+        self.assertEqual(self.emu.cpu.usb_state()["endpoints"][2]["tx_packets"], 0)   # both halves flushed
+        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 1)["status"], "ok")
+        self.emu.cpu.usb_iso_stream_in(EP_IN, 100_000 * self.PER_MS, wait=False)
+        rows = self.listen(100)
+        self.assertEqual(self.emu.cpu.usb_state()["iso_double_sends"], before)
+        self.assertEqual([r["status"] for r in rows[1:] if r["status"] != "data"], [])   # the first may beat the SOF
+        self.assertTrue(all(len(r["data"]) <= (self.N + 1) * self.IN_FRAME for r in rows))
+
     def test_unplugging_while_streaming(self):
         self.usb_input()
         self.start()
