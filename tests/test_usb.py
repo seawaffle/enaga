@@ -6,6 +6,7 @@ settings, MIDI clock in and out over USB, and unplugging.
 """
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,7 +28,12 @@ DIN, USB, BOTH = 0, 1, 2                           # MIDI IN / MIDI OUT setting 
 class Usb(unittest.TestCase):
     def start(self, app="midi", bootloader_file="SmplTrek.bin"):
         from emulate import Emulation
-        self.emu = Emulation(HERE / "apps" / app, bootloader_file=bootloader_file)
+        folder = tempfile.TemporaryDirectory()                 # full speed (HIGH is the default: test_usb_high_speed)
+        self.addCleanup(folder.cleanup)
+        settings = Path(folder.name) / "SETTINGS.TXT"
+        settings.write_text("USB SPEED=FULL\n")
+        self.emu = Emulation(HERE / "apps" / app, bootloader_file=bootloader_file,
+                             card_files={"/ENAGA/SETTINGS.TXT": settings})
         self.addCleanup(self.emu.close)
         self.assertIsNone(self.emu.run(BOOT)["error"])
         self.emu.cpu.usb_attach()

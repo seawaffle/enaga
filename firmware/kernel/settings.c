@@ -21,8 +21,9 @@
  *   POL IN      RISE FALL         the SYNC IN edge that counts, as the original firmware's POLARITY IN (clock.c)
  *   POL OUT     RISE FALL         SYNC OUT's pulse: RISE idles low and pulses high, FALL the other way round
  *   BATTERY     ALKALINE NiMH LITHIUM   the batteries in the unit, for the level's thresholds (power.c)
- *   USB SPEED   FULL HIGH         HIGH lets a high-speed port run the unit at high speed (usb.c); for now without
- *                                 USB audio there, so FULL is the default
+ *   USB SPEED   FULL HIGH         HIGH (the default) lets a high-speed port run the unit at high speed (usb.c), with
+ *                                 USB audio as UAC2; FULL keeps it at full speed (UAC1), for computers without a
+ *                                 UAC2 driver (Windows before 10 1703)
  *
  * The SPI flash is not used: it holds the original firmware's sound content, which Enaga never writes. */
 #define SETTINGS_FILE "/ENAGA/SETTINGS.TXT"
@@ -64,7 +65,7 @@ static const setting_t table[SETTINGS_COUNT] = {
     { "POL IN", edges, 0, 2, 0 },
     { "POL OUT", edges, 0, 2, 0 },
     { "BATTERY", batteries, 0, 3, 0 },
-    { "USB SPEED", speeds, 0, 2, 0 },
+    { "USB SPEED", speeds, 0, 2, 1 },
 };
 static int settings_value[SETTINGS_COUNT], settings_saved[SETTINGS_COUNT];
 static int settings_cursor;

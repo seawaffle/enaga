@@ -115,7 +115,7 @@ changed.
 | SYNC OUT | ON, OFF (ON) | pulses at SYNC OUT, 2 to the quarter note |
 | POL IN | RISE, FALL (RISE) | the SYNC IN edge that counts, with the original firmware's meaning of each label |
 | POL OUT | RISE, FALL (RISE) | SYNC OUT's pulse: RISE idles low and pulses high, FALL the other way round |
-| USB SPEED | FULL, HIGH (FULL) | HIGH lets a high-speed port run the unit at high speed (USB audio there as UAC2); a change reconnects |
+| USB SPEED | FULL, HIGH (HIGH) | HIGH lets a high-speed port run the unit at high speed (USB audio there as UAC2); FULL for computers without a UAC2 driver (Windows before 10 1703); a change reconnects |
 
 The SETTINGS page shows nine rows and scrolls to keep the cursor on screen.
 
@@ -511,7 +511,7 @@ High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting
 drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
 DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
 high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
-clean both ways and beside a drive copy, the longest USB interrupt 64 us. Found there: at full speed (UAC1) Windows
+clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
 records nothing while anything plays to the unit (open item).
 
 ## Open items
@@ -2987,7 +2987,9 @@ Branch `uac2`. Step 2 of the high-speed order: USB audio at high speed as USB Au
   clock requests, the loop through the app, a computer clock 1000 ppm fast and slow, a heavy callback, stopping,
   unplugging; a 512 KiB drive write and read with both audio streams running and no packet lost; the debug port's
   STATUS, screen and log in 512-byte packets.
-- USB SPEED stays FULL by default until the unit has passed step 25.
+- USB SPEED stays FULL by default until the unit has passed step 25. (It passed; HIGH is the default since
+  2026-11-27, the user's call: the drive three to seven times faster, at the cost of audio on computers without
+  UAC2, which set FULL.)
 
 ### UAC2 on the unit (2026-11-27)
 

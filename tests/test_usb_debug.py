@@ -68,7 +68,7 @@ class EmulatorTransport:
 
 class Emulated(unittest.TestCase):
     APP = "midi"
-    SETTINGS = None                            # SETTINGS.TXT on the card
+    SETTINGS = "USB SPEED=FULL\n"             # SETTINGS.TXT on the card (HIGH is the default)
 
     def setUp(self):
         from emulate import Emulation

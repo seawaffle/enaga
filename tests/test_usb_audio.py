@@ -52,7 +52,7 @@ def frames(rows):
 class UsbAudio(unittest.TestCase):
     N, PER_MS = 48, 1                            # frames a packet, packets a millisecond
     ITF_OUT, ITF_IN = 2, 3
-    SETTINGS = None                              # SETTINGS.TXT on the card
+    SETTINGS = "USB SPEED=FULL\n"               # SETTINGS.TXT on the card (HIGH is the default)
 
     def setUp(self):
         from emulate import Emulation

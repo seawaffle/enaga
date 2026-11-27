@@ -1,11 +1,9 @@
-"""High speed (docs/design.md "High speed"): the USB SPEED setting. HIGH lets the core chirp, and a high-speed port gets
-the high-speed configuration (MIDI and the drive with 512-byte bulk packets, UAC2 audio: tests/test_usb_audio.py);
-FULL, the default, keeps HSENAB off. The device qualifier and the other speed's configuration at both speeds; MIDI and the drive at high
-speed; MIDI's FIFO single-buffered there and the drive's double; changing the setting on the SETTINGS page
-reconnects at the new speed. The emulator's host negotiates high speed but runs full-speed traffic, bulk packets of
-64 bytes at most: MIDI to the unit works, but packets from it (up to 512 bytes at high speed: MIDI out, the debug
-port) and the drive's data, whose 64-byte packets end a 512-byte endpoint's transfer early, wait for it to model
-high speed (docs/design.md "High speed").
+"""High speed (docs/design.md "High speed"): the USB SPEED setting. HIGH, the default, lets the core chirp, and a
+high-speed port gets the high-speed configuration: MIDI and the drive with 512-byte bulk packets, and UAC2 audio
+(tests/test_usb_audio.py); FULL keeps HSENAB off. The device qualifier and the other speed's configuration at both
+speeds; MIDI at high speed; MIDI's FIFO single-buffered there and the drive's double; changing the setting on the
+SETTINGS page reconnects at the new speed. The drive and the debug port at high speed: test_usb_drive.py and
+test_usb_debug.py.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_usb_high_speed
 """
@@ -50,13 +48,15 @@ def endpoints(config):
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class UsbHighSpeed(unittest.TestCase):
-    def start(self, speed="HIGH"):
+    def start(self, speed="HIGH"):                     # None: no SETTINGS.TXT, the default
         from emulate import Emulation
-        self.folder = tempfile.TemporaryDirectory()
-        self.addCleanup(self.folder.cleanup)
-        settings = Path(self.folder.name) / "SETTINGS.TXT"
-        settings.write_text(f"USB SPEED={speed}\n")
-        self.emu = Emulation(HERE / "apps" / "battery", "BATTERY", card_files={"/ENAGA/SETTINGS.TXT": settings})
+        files = {}
+        if speed:
+            self.folder = tempfile.TemporaryDirectory()
+            self.addCleanup(self.folder.cleanup)
+            files["/ENAGA/SETTINGS.TXT"] = Path(self.folder.name) / "SETTINGS.TXT"
+            files["/ENAGA/SETTINGS.TXT"].write_text(f"USB SPEED={speed}\n")
+        self.emu = Emulation(HERE / "apps" / "battery", "BATTERY", card_files=files)
         self.addCleanup(self.emu.close)
         self.assertIsNone(self.emu.run(BOOT)["error"])
         self.emu.cpu.gpio_input(3, 0, True)            # POWER up (active low)
@@ -110,7 +110,11 @@ class UsbHighSpeed(unittest.TestCase):
         self.assertEqual(len(interfaces(other)), 7)                # full speed: MIDI, audio both ways, the drive
         self.assertEqual([e[2] for e in endpoints(other)], [64, 64, 196, 196, 64, 64])
 
-    def test_full_speed_by_default_offers_high_speed_as_the_other(self):
+    def test_high_speed_by_default(self):
+        self.start(None)
+        self.assertEqual(self.emu.cpu.usb_state()["speed"], "high")
+
+    def test_full_speed_offers_high_speed_as_the_other(self):
         self.start("FULL")
         self.assertEqual(self.emu.cpu.usb_state()["speed"], "full")
         self.assertEqual(self.emu.cpu.read(0x01E00401, 1)[0] & 0x20, 0)   # HSENAB off

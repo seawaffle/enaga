@@ -32,7 +32,7 @@ SECTOR = 512
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class UsbDrive(unittest.TestCase):
-    SETTINGS = None                                    # SETTINGS.TXT on the card
+    SETTINGS = "USB SPEED=FULL\n"                     # SETTINGS.TXT on the card (HIGH is the default)
     PACKET = 64                                        # bulk packets
 
     def setUp(self):
