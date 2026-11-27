@@ -93,7 +93,7 @@ class UsbHighSpeed(unittest.TestCase):
                                                          (2, 0, 1, 1), (3, 0, 1, 2), (3, 1, 1, 2),   # UAC2
                                                          (4, 0, 1, 2), (4, 1, 1, 2), (5, 0, 8, 6)])  # the drive
         self.assertEqual(endpoints(r["configuration"]), [(MIDI_OUT, 2, 512), (MIDI_IN, 2, 512), (0x03, 1, 28),
-                                                        (0x83, 1, 28), (DRIVE_OUT, 2, 512), (DRIVE_IN, 2, 512)])
+                                                        (0x83, 1, 252), (DRIVE_OUT, 2, 512), (DRIVE_IN, 2, 512)])
         fifos = {e["number"]: (e["tx_fifo"]["packets"], e["rx_fifo"]["packets"])
                  for e in self.emu.cpu.usb_state()["endpoints"]}
         self.assertEqual((fifos[1], fifos[2]), ((1, 1), (2, 2)))   # MIDI single, the drive double
@@ -121,7 +121,7 @@ class UsbHighSpeed(unittest.TestCase):
         total = struct.unpack_from("<H", self.descriptor(7, 9), 2)[0]
         other = self.descriptor(7, total)
         self.assertEqual(other[1], 7)
-        self.assertEqual([e[2] for e in endpoints(other)], [512, 512, 28, 28, 512, 512])
+        self.assertEqual([e[2] for e in endpoints(other)], [512, 512, 28, 252, 512, 512])
         qualifier = self.descriptor(6, 10)
         self.assertEqual(qualifier[4:7], bytes([0xEF, 2, 1]))      # high speed groups its functions
 

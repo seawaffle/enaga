@@ -43,15 +43,17 @@ def packets(start, sizes):
     return out, n
 
 
-def frames(rows):
+def frames(rows, stride=4):
+    """Main's (left, right) of each frame; a frame to the computer is `stride` bytes (36 at high speed: 18 channels)."""
     data = b"".join(bytes(r["data"]) for r in rows)
-    return [struct.unpack_from("<hh", data, i) for i in range(0, len(data) - 3, 4)]
+    return [struct.unpack_from("<hh", data, i) for i in range(0, len(data) - stride + 1, stride)]
 
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class UsbAudio(unittest.TestCase):
     N, PER_MS = 48, 1                            # frames a packet, packets a millisecond
     ITF_OUT, ITF_IN = 2, 3
+    IN_FRAME = 4                                 # bytes a frame to the computer: Main
     SETTINGS = "USB SPEED=FULL\n"               # SETTINGS.TXT on the card (HIGH is the default)
 
     def setUp(self):
@@ -105,7 +107,7 @@ class UsbAudio(unittest.TestCase):
         return self.emu.cpu.usb_iso_collect(EP_IN)
 
     def counter_steps(self, rows):
-        right = [f[1] for f in frames(rows) if f[1]]
+        right = [f[1] for f in frames(rows, self.IN_FRAME) if f[1]]
         steps = [(b - a) % 30000 for a, b in zip(right, right[1:])]
         return {s: steps.count(s) for s in set(steps)}
 
@@ -150,10 +152,10 @@ class UsbAudio(unittest.TestCase):
         before = self.emu.cpu.usb_state()
         rows = self.stream(self.ms(1000))
         self.assertEqual({r["status"] for r in rows}, {"data"})
-        self.assertEqual({len(r["data"]) for r in rows}, {4 * self.N})         # nominal packets: clocks agree
+        self.assertEqual({len(r["data"]) for r in rows}, {self.IN_FRAME * self.N})         # nominal packets: clocks agree
         steps = self.counter_steps(rows)
         self.assertGreater(steps.get(1, 0), 0.999 * sum(steps.values()), steps)   # in order, none lost
-        left = [f[0] / 32768 for f in frames(rows)]
+        left = [f[0] / 32768 for f in frames(rows, self.IN_FRAME)]
         rms = math.sqrt(sum(v * v for v in left) / len(left))
         self.assertAlmostEqual(rms, 0.25 / math.sqrt(2), delta=0.005)           # the sine, at its level
         ratio = struct.unpack("<f", self.emu.cpu.read(self.emu.names["usb_audio_out_ratio"], 4))[0]
@@ -188,7 +190,7 @@ class UsbAudio(unittest.TestCase):
         late = self.word("usb_audio_in_late")                                   # a start-up token may find none yet
         rows = self.stream(self.ms(1000))
         self.assertEqual(self.emu.word("audio_overruns"), 0)
-        self.assertEqual(({r["status"] for r in rows}, {len(r["data"]) for r in rows}), ({"data"}, {4 * self.N}))
+        self.assertEqual(({r["status"] for r in rows}, {len(r["data"]) for r in rows}), ({"data"}, {self.IN_FRAME * self.N}))
         steps = self.counter_steps(rows)
         self.assertGreater(steps.get(1, 0), 0.999 * sum(steps.values()), steps)
         self.assertEqual((self.word("usb_audio_in_late") - late, self.word("usb_audio_out_overruns")), (0, 0))
@@ -197,8 +199,8 @@ class UsbAudio(unittest.TestCase):
         self.start(out=False)                                                   # input stays the line: silence
         rows = self.listen(200)
         self.assertGreaterEqual(sum(1 for r in rows if r["status"] == "data"), 198 * self.PER_MS)
-        self.assertEqual({len(r["data"]) for r in rows[5 * self.PER_MS:]}, {4 * self.N})
-        self.assertFalse(any(any(f) for f in frames(rows)))
+        self.assertEqual({len(r["data"]) for r in rows[5 * self.PER_MS:]}, {self.IN_FRAME * self.N})
+        self.assertFalse(any(any(f) for f in frames(rows, self.IN_FRAME)))
         self.assertGreaterEqual(self.word("usb_audio_in_packets"), 200 * self.PER_MS)
 
     def test_audio_nobody_reads_does_not_pile_up(self):
@@ -224,7 +226,7 @@ class UsbAudio(unittest.TestCase):
         self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_OUT, 0)["status"], "ok")
         self.assertIn("USB AUDIO OUT OFF", self.emu.report()["log"])
         rows = self.listen(200)
-        self.assertFalse(any(any(f) for f in frames(rows[20 * self.PER_MS:])))                 # once the ring has played out
+        self.assertFalse(any(any(f) for f in frames(rows[20 * self.PER_MS:], self.IN_FRAME)))                 # once the ring has played out
         self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
         before = self.word("usb_audio_in_packets")
         self.run_ms(50)
@@ -249,7 +251,7 @@ class UsbAudio(unittest.TestCase):
         self.start()
         rows = self.stream(self.ms(1000))
         self.assertGreater(sum(1 for r in rows if r["status"] == "data"), 990 * self.PER_MS)
-        self.assertTrue(any(f[1] for f in frames(rows)))                        # the computer's audio again
+        self.assertTrue(any(f[1] for f in frames(rows, self.IN_FRAME)))                        # the computer's audio again
 
 
 class UsbAudioHighSpeed(UsbAudio):
@@ -257,6 +259,7 @@ class UsbAudioHighSpeed(UsbAudio):
     streaming interfaces 3 and 4 after MIDI's function."""
     N, PER_MS = 6, 8
     ITF_OUT, ITF_IN = 3, 4
+    IN_FRAME = 36                                # Main and Out 1-8
     SETTINGS = "USB SPEED=HIGH\n"
 
     def test_descriptors(self):
@@ -264,7 +267,7 @@ class UsbAudioHighSpeed(UsbAudio):
         eps = [(e["address"], e["type"], e["max_packet"], e["alternate"], e["interval"])
                for e in self.enumeration["endpoints"]]
         self.assertIn((EP_OUT, "isochronous", 28, 1, 1), eps)                  # 7 frames, every microframe
-        self.assertIn((EP_IN, "isochronous", 28, 1, 1), eps)
+        self.assertIn((EP_IN, "isochronous", 252, 1, 1), eps)                 # 7 frames of 18 channels
         config = self.enumeration["configuration"]
         self.assertEqual(config[4], 6)                                          # six interfaces
         self.assertIn(bytes([8, 0x0B, 0, 2, 1, 1, 0, 0]), config)               # MIDI's function: 0 and 1
@@ -274,7 +277,7 @@ class UsbAudioHighSpeed(UsbAudio):
         self.assertIn(bytes([8, 0x24, 0x0A, 1, 0x01, 0x05]), config)            # the clock: internal, fixed
         self.assertIn(bytes([6, 0x24, 0x02, 1, 2, 16]), config)                 # PCM, 2-byte subslots, 16 bits
         self.assertIn(bytes([7, 5, EP_OUT, 0x09, 28, 0, 1]), config)            # isochronous, adaptive
-        self.assertIn(bytes([7, 5, EP_IN, 0x05, 28, 0, 1]), config)             # isochronous, asynchronous
+        self.assertIn(bytes([7, 5, EP_IN, 0x05, 252, 0, 1]), config)            # isochronous, asynchronous
         self.assertIn(bytes([9, 4, 5, 0, 2, 8, 6, 0x50]), config)               # the drive is interface 5
         device = self.emu.cpu.usb_control((0x80, 6, 0x0100, 0), 18)
         self.assertEqual(bytes(device["data"])[4:7], bytes([0xEF, 2, 1]))      # functions in associations
@@ -357,6 +360,95 @@ class UsbAudioHighSpeed(UsbAudio):
         self.assertEqual([self.word(n) for n in ("usb_audio_in_late", "usb_audio_out_overruns")], counts)
         print(f"\nemulator: drive copy beside audio, {len(rows)} microframes, USB_ISR max "
               f"{self.word('usb_isr_max_us')} us")
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class UsbOutputs(unittest.TestCase):
+    """Main and Out 1-8 to the computer (enaga::usb::send, outputs): 18 channels at high speed, Main alone at full
+    speed. The app is tests/apps/outs."""
+    CHANNELS = 18
+
+    def begin(self, speed):
+        from emulate import Emulation
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = Path(folder.name) / "SETTINGS.TXT"
+        settings.write_text(f"USB SPEED={speed}\n")
+        self.emu = Emulation(HERE / "apps" / "outs", card_files={"/ENAGA/SETTINGS.TXT": settings})
+        self.addCleanup(self.emu.close)
+        self.assertIsNone(self.emu.run(BOOT)["error"])
+        self.emu.cpu.usb_attach()
+        return self.emu.cpu.usb_enumerate()
+
+    def run_ms(self, ms):
+        self.assertIsNone(self.emu.run(int(ms * MS))["error"])
+
+    def string(self, index):
+        r = self.emu.cpu.usb_control((0x80, 6, 0x0300 | index, 0x0409), 64)
+        self.assertEqual(r["status"], "ok")
+        return bytes(r["data"])[2:].decode("utf-16-le")
+
+    def test_eighteen_channels_at_high_speed(self):
+        enumeration = self.begin("HIGH")
+        eps = [(e["address"], e["max_packet"]) for e in enumeration["endpoints"]]
+        self.assertIn((EP_IN, 252), eps)                                        # 7 frames of 18 channels
+        self.assertIn((EP_OUT, 28), eps)                                        # stereo from the computer
+        config = enumeration["configuration"]
+        self.assertIn(bytes([16, 0x24, 0x01, 5, 0, 1, 1, 0, 0, 0, 18, 0, 0, 0, 0, 4]), config)   # 18, no positions
+        self.assertEqual([self.string(i) for i in (4, 5, 6, 7, 20, 21)],
+                         ["Main L", "Main R", "Out 1 L", "Out 1 R", "Out 8 L", "Out 8 R"])
+        self.run_ms(50)
+        self.assertEqual(self.emu.report()["log"][-1], "O0")                    # nobody records yet
+        self.assertEqual(self.emu.cpu.usb_set_interface(4, 1)["status"], "ok")
+        self.emu.cpu.usb_iso_stream_in(EP_IN, 8 * 2000, wait=False)
+        self.run_ms(500)
+        self.assertEqual(self.emu.report()["log"][-1], "O8")
+        self.emu.cpu.usb_iso_collect(EP_IN)
+        isr = (self.emu.word("usb_isr_count"), self.emu.word("usb_isr_us"))
+        self.run_ms(500)
+        rows = self.emu.cpu.usb_iso_collect(EP_IN)
+        isr = ((self.emu.word("usb_isr_count") - isr[0]), self.emu.word("usb_isr_us") - isr[1])
+        self.assertEqual({r["status"] for r in rows}, {"data"})
+        self.assertTrue(all(len(r["data"]) % 36 == 0 for r in rows))
+        data = b"".join(bytes(r["data"]) for r in rows)
+        f = [struct.unpack_from("<18h", data, i) for i in range(0, len(data), 36)]
+        self.assertEqual(len(f), 24000)                                         # 0.5 s of frames: none lost
+        self.assertEqual({x[0] for x in f}, {int(0.6 * 32768)})                  # Main L
+        steps = {(b[1] - a[1]) % 30000 for a, b in zip(f, f[1:])}
+        self.assertEqual(steps, {1})                                            # Main R: the counter, in order
+        for k in range(1, 9):
+            left, right = {x[2 * k] for x in f}, {x[2 * k + 1] for x in f}
+            level = 0 if k == 5 else int(0.4 * 32768) if k == 8 else int(struct.unpack("<f", struct.pack("<f", 0.05 * k))[0] * 32768)
+            if k == 6:
+                self.assertEqual((left, right), ({32767}, {-32768}))            # +-1.5: clipped
+                continue
+            self.assertTrue(left <= {level - 1, level, level + 1} and len(left) == 1, (k, left))
+            if k == 1:
+                self.assertEqual([x[3] for x in f], [x[1] for x in f])          # Out 1 R: the counter, aligned
+            else:
+                self.assertTrue(right <= {-level - 1, -level, -level + 1} and len(right) == 1, (k, right))
+        self.assertEqual((self.emu.word("usb_audio_in_late"), self.emu.word("usb_audio_in_underruns")), (0, 0))
+        print(f"\nemulator: 18 channels, USB_ISR {isr[0]} in 0.5 s, {isr[1] / max(1, isr[0]):.1f} us each, "
+              f"audio load peak {self.emu.word('audio_cycles_peak') * 1000 // 496000} per mille, "
+              f"write {self.emu.word('usb_audio_write_peak')} cycles a block, load {self.emu.word('usb_audio_load_peak')} "
+              f"cycles a packet (peaks)")
+        self.assertEqual(self.emu.cpu.usb_set_interface(4, 0)["status"], "ok")
+        self.run_ms(50)
+        self.assertEqual(self.emu.report()["log"][-1], "O0")
+
+    def test_main_alone_at_full_speed(self):
+        self.begin("FULL")
+        self.assertEqual(self.emu.cpu.usb_set_interface(3, 1)["status"], "ok")
+        self.emu.cpu.usb_iso_stream_in(EP_IN, 2000, wait=False)
+        self.run_ms(300)
+        self.emu.cpu.usb_iso_collect(EP_IN)
+        self.run_ms(200)
+        rows = self.emu.cpu.usb_iso_collect(EP_IN)
+        self.assertEqual({len(r["data"]) for r in rows}, {192})                 # 48 frames of Main
+        self.assertEqual({fr[0] for fr in frames(rows)}, {int(0.6 * 32768)})
+        log = self.emu.report()["log"]
+        self.assertIn("O0", log)
+        self.assertNotIn("O8", log)                                             # Outs not taken at full speed
 
 
 if __name__ == "__main__":

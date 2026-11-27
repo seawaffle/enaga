@@ -47,6 +47,8 @@ static int32_t host_midi_send(uint32_t ports, const uint8_t *data, uint32_t byte
 static uint32_t host_midi_channel(void) { return (uint32_t)midi_channel_setting; }
 static int32_t host_clock_control(uint32_t command, int32_t value) { return clock_control(command, value); }
 static uint32_t host_clock_ticks(enaga_clock_tick_t *ticks, uint32_t max) { return clock_ticks(ticks, max); }
+static int32_t host_usb_outputs(void) { return usb_audio_outputs(); }
+static void host_usb_send(uint32_t out, const float *stereo, uint32_t frames) { usb_audio_send(out, stereo, frames); }
 
 enaga_host_t app_host = {                     /* heap filled in per app by load_path */
     ENAGA_ABI_VERSION, sizeof(enaga_host_t), 0, 0,
@@ -57,7 +59,8 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     files_stream_open, files_stream_create, files_stream_read, files_stream_write, files_stream_status,
     files_stream_close,
     host_open_menu, host_set_busy, host_speaker, host_headphones, host_device, host_input, host_midi_send,
-    host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery,
+    host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
+    host_usb_outputs,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */

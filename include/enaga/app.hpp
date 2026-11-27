@@ -11,6 +11,7 @@
 #pragma once
 
 #include <enaga/abi.h>
+#include <stddef.h>
 
 namespace enaga {
 
@@ -61,6 +62,21 @@ inline int device() { return int(host().device()); }
 // At 0 Enaga warns and then switches the unit off, stopping the app as POWER does: save what matters in stop().
 inline int battery() { return int(host().battery()); }
 }  // namespace system
+
+// USB outputs. At high speed a computer records 9 stereo pairs from the unit: Main (the app's `out`, as always) and
+// Out 1-8, which the app fills from audio(). Older firmware has none: send does nothing and outputs() is 0.
+namespace usb {
+// Audio context only. Adds `frames` frames of interleaved stereo (L R L R, like `out`) to Out `out` (1-8) for this
+// block. Calls for the same Out add up; an Out nobody adds to is silent. Before VOLUME, clipped at +-1.0 like out.
+inline void send(int out, const float *stereo, uint32_t frames) {
+    if (host().size > offsetof(enaga_host_t, usb_send)) host().usb_send(uint32_t(out), stereo, frames);
+}
+// ENAGA_USB_OUTPUTS (8) while a computer records from the unit at high speed, else 0 (at full speed it records Main
+// alone). For skipping work nobody hears; send() is harmless either way. Any context.
+inline int outputs() {
+    return host().size > offsetof(enaga_host_t, usb_outputs) ? int(host().usb_outputs()) : 0;
+}
+}  // namespace usb
 
 // The draw target: ENAGA_SCREEN_W x ENAGA_SCREEN_H bytes, row-major, grey 0-15.
 class Canvas {

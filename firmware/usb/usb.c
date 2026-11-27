@@ -533,9 +533,12 @@ static const uint8_t configuration_descriptor[] = {
 _Static_assert(sizeof configuration_descriptor == CONFIG_LENGTH, "the configuration's length");
 
 /* High speed: three functions, each in an interface association. MIDI: a UAC1 AudioControl interface listing MIDI
- * streaming alone, as MIDI 1.0 asks. Audio: USB Audio Class 2.0 (usb_audio.c), a clock source and the same two
- * paths as at full speed, packets every microframe (6 frames, 7 at most). Then mass storage. Bulk packets are 512
- * bytes, as high speed requires. */
+ * streaming alone, as MIDI 1.0 asks. Audio: USB Audio Class 2.0 (usb_audio.c), a clock source, stereo from the
+ * computer and 18 channels to it (Main and Out 1-8, named by strings STRING_CHANNELS on: no spatial positions),
+ * packets every microframe (6 frames, 7 at most: 252 bytes to the computer). Then mass storage. Bulk packets are
+ * 512 bytes, as high speed requires. */
+#define USB_IN_CHANNELS (2 * (1 + ENAGA_USB_OUTPUTS))
+#define STRING_CHANNELS 4
 enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_AUDIO_OUT, HS_ITF_AUDIO_IN, HS_ITF_DRIVE,
        HS_ITF_COUNT };
 #define HS_AC_LEN    9                         /* the header alone */
@@ -544,18 +547,21 @@ enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_
 #define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 8 + 9 + HS_AC_LEN + MS_LEN + 8 + 9 + UAC2_AC_LEN + 2 * UAC2_AS_LEN + \
                           TUD_MSC_DESC_LEN)
 
-#define UAC2_TERMINAL_IN(_id, _type)  17, TUSB_DESC_CS_INTERFACE, 0x02, _id, U16_TO_U8S_LE(_type), 0, 1, 2, \
-    U32_TO_U8S_LE(0x00000003), 0, U16_TO_U8S_LE(0), 0
+/* A cluster: _channels channels, _config their spatial positions (0: none), _names the string of the first one's
+ * name (the others follow). */
+#define UAC2_TERMINAL_IN(_id, _type, _channels, _config, _names)  17, TUSB_DESC_CS_INTERFACE, 0x02, _id, \
+    U16_TO_U8S_LE(_type), 0, 1, _channels, U32_TO_U8S_LE(_config), _names, U16_TO_U8S_LE(0), 0
 #define UAC2_TERMINAL_OUT(_id, _type, _source)  12, TUSB_DESC_CS_INTERFACE, 0x03, _id, U16_TO_U8S_LE(_type), 0, \
     _source, 1, U16_TO_U8S_LE(0), 0
-/* A UAC2 streaming interface: alternate 0 with no endpoint, alternate 1 with PCM, 2 channels in 2-byte subslots of
- * 16 bits, one isochronous endpoint of 28 bytes (7 frames) every microframe (bInterval 1). */
-#define UAC2_STREAMING(_itf, _terminal, _ep, _sync) \
+/* A UAC2 streaming interface: alternate 0 with no endpoint, alternate 1 with PCM, the cluster's channels in 2-byte
+ * subslots of 16 bits, one isochronous endpoint of 7 frames every microframe (bInterval 1). */
+#define UAC2_STREAMING(_itf, _terminal, _ep, _sync, _channels, _config, _names) \
     9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
     9, TUSB_DESC_INTERFACE, _itf, 1, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
-    16, TUSB_DESC_CS_INTERFACE, 0x01, _terminal, 0, 1, U32_TO_U8S_LE(0x00000001), 2, U32_TO_U8S_LE(0x00000003), 0, \
+    16, TUSB_DESC_CS_INTERFACE, 0x01, _terminal, 0, 1, U32_TO_U8S_LE(0x00000001), _channels, U32_TO_U8S_LE(_config), \
+    _names, \
     6, TUSB_DESC_CS_INTERFACE, 0x02, 1, 2, 16, \
-    7, TUSB_DESC_ENDPOINT, _ep, (uint8_t)(TUSB_XFER_ISOCHRONOUS | (_sync)), U16_TO_U8S_LE(28), 1, \
+    7, TUSB_DESC_ENDPOINT, _ep, (uint8_t)(TUSB_XFER_ISOCHRONOUS | (_sync)), U16_TO_U8S_LE(7 * 2 * (_channels)), 1, \
     8, TUSB_DESC_CS_ENDPOINT, 0x01, 0, 0, 0, U16_TO_U8S_LE(0)
 
 static const uint8_t hs_configuration_descriptor[] = {
@@ -574,12 +580,13 @@ static const uint8_t hs_configuration_descriptor[] = {
     9, TUSB_DESC_INTERFACE, HS_ITF_UAC2_CONTROL, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_CONTROL, 0x20, 0,
     9, TUSB_DESC_CS_INTERFACE, 0x01, U16_TO_U8S_LE(0x0200), 0x08, U16_TO_U8S_LE(UAC2_AC_LEN), 0,   /* I/O box */
     8, TUSB_DESC_CS_INTERFACE, 0x0A, 1, 0x01, 0x05, 0, 0,   /* clock 1: internal, fixed; frequency, validity read */
-    UAC2_TERMINAL_IN(2, 0x0101),               /* USB streaming, from the computer */
+    UAC2_TERMINAL_IN(2, 0x0101, 2, 0x3, 0),    /* USB streaming, from the computer: front left and right */
     UAC2_TERMINAL_OUT(3, 0x0603, 2),           /* -> line connector: the app's input */
-    UAC2_TERMINAL_IN(4, 0x0603),               /* line connector: the app's output */
+    UAC2_TERMINAL_IN(4, 0x0603, USB_IN_CHANNELS, 0, STRING_CHANNELS),   /* line connector: the app's Main and Outs */
     UAC2_TERMINAL_OUT(5, 0x0101, 4),           /* -> USB streaming, to the computer */
-    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE),
-    UAC2_STREAMING(HS_ITF_AUDIO_IN, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS),
+    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE, 2, 0x3, 0),
+    UAC2_STREAMING(HS_ITF_AUDIO_IN, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, USB_IN_CHANNELS, 0,
+                   STRING_CHANNELS),
     TUD_MSC_DESCRIPTOR(HS_ITF_DRIVE, 0, EP_DRIVE_OUT, EP_DRIVE_IN, 512),
 };
 _Static_assert(sizeof hs_configuration_descriptor == HS_CONFIG_LENGTH, "the high-speed configuration's length");
@@ -605,7 +612,7 @@ const uint8_t *tud_descriptor_other_speed_configuration_cb(uint8_t index)
 }
 
 /* Strings: 0 the language (English, US), 1 the maker, 2 the product with the device's name ("Enaga SmplTrek"),
- * 3 the debug port's jacks. */
+ * 3 the debug port's jacks, 4-21 the channels to the computer at high speed ("Main L", "Main R", "Out 1 L" ...). */
 static const char *product_name(void)
 {
     switch (device_id) {
@@ -627,6 +634,17 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
         if (index == 1) s = "Enaga";
         else if (index == 2) s = product_name();
         else if (index == 3) s = "Enaga Debug";
+        else if (index >= STRING_CHANNELS && index < STRING_CHANNELS + USB_IN_CHANNELS) {
+            static char name[8];
+            u32 c = index - STRING_CHANNELS, k = c / 2u;   /* pair k: 0 Main, then Out k */
+            const char *base = k ? "Out " : "Main";
+            for (n = 0; n < 4; n++) name[n] = base[n];
+            if (k) name[n++] = (char)('0' + k);
+            name[n++] = ' ';
+            name[n++] = c & 1u ? 'R' : 'L';
+            name[n] = 0;
+            s = name;
+        }
         else return 0;
         for (n = 0; s[n] && n < 31; n++) text[1 + n] = (u8)s[n];
     }

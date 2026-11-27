@@ -50,12 +50,20 @@
 #define USB_IN_TARGET   128u                   /* two audio blocks */
 #define USB_IN_SLACK    12u
 #define CYCLES_PER_FRAME (TICKS_PER_MS / 48u)
-#define FRAME_BYTES     4u                     /* 16-bit left, 16-bit right */
+#define FRAME_BYTES     4u                     /* 16-bit left, 16-bit right: a pair, one word */
+#define IN_PAIRS        9u                     /* to the computer at high speed: Main and Out 1-8, a frame 9 words */
+#define BLOCK           64u                    /* the audio block (AUDIO_FRAMES): what usb_audio_write gets */
 
 static u8 itf_control, itf_out = 2, itf_in = 3; /* the interfaces at the speed configured (uac_reset) */
 static u8 high_speed;                          /* a packet every microframe: 6 frames, not 48 */
 
-static u32 out_ring[USB_OUT_RING], in_ring[USB_IN_RING];   /* frames: left in the low half, right in the high */
+static u32 out_ring[USB_OUT_RING];                         /* frames: left in the low half, right in the high */
+/* The IN ring: IN_PAIRS words a frame, Main first then Out 1-8, each word a pair as above. At full speed only Main is
+ * written and sent. usb_audio_write writes whole blocks: in_head moves BLOCK at a time from 0 and the ring is a
+ * multiple of BLOCK, so a block never wraps. */
+static u32 in_ring[USB_IN_RING * IN_PAIRS];
+static float out_sends[ENAGA_USB_OUTPUTS][2 * BLOCK];       /* Out 1-8 for this block (usb_audio_send) */
+static u32 sent;                                           /* the Outs added to this block: bit k for Out k + 1 */
 static volatile u32 out_head, out_tail, in_head, in_tail;
 static volatile u8 out_alt, in_alt, out_primed, in_primed;
 static u8 in_loaded;                                       /* the IN stream has loaded its first packet */
@@ -133,22 +141,74 @@ void usb_audio_unread(void)
     if (head - out_tail > USB_OUT_TARGET) out_tail = head - USB_OUT_TARGET;
 }
 
-static u32 to16(float v)
+/* A frame's two samples as one word, left in the low half: x * 2^31 truncated to a word, its top 16 bits. The
+ * conversion is SPTRUNC, which saturates at +-full scale (beyond +-1.0 clips; NaN gives full scale): 4 cycles a
+ * frame where the codec's bit-level conversion (to_word, audio.c) took 21 in this loop (emulator, 2026-11-27). */
+static inline u32 pair(const float *lr)
 {
-    float s = v * 32768.0f;
-    int x = s >= 32767.0f ? 32767 : s <= -32768.0f ? -32768 : (int)s;
-    return (u32)x & 0xFFFFu;
+    return (u32)(int)(lr[0] * 2147483648.0f) >> 16 | ((u32)(int)(lr[1] * 2147483648.0f) & 0xFFFF0000u);
 }
 
-void usb_audio_write(const float *out, u32 frames)   /* audio interrupt: the app's output, to the computer */
+/* Audio context, from the app's callback: Out `out` (1-8) gains `frames` frames for this block. The first call for an
+ * Out copies (and zeroes what it does not cover), later ones add. Nothing while no computer records at high speed. */
+void usb_audio_send(u32 out, const float *stereo, u32 frames)
+{
+    u32 i, bit = 1u << (out - 1u);
+    float *to;
+    if (out - 1u >= ENAGA_USB_OUTPUTS || !in_alt || !high_speed || !audio_in_callback || !stereo) return;
+    if (frames > BLOCK) frames = BLOCK;
+    to = out_sends[out - 1u];
+    if (sent & bit) {
+        for (i = 0; i < 2 * frames; i++) to[i] += stereo[i];
+    } else {
+        for (i = 0; i < 2 * frames; i++) to[i] = stereo[i];
+        for (; i < 2 * BLOCK; i++) to[i] = 0.0f;
+        sent |= bit;
+    }
+}
+
+int usb_audio_outputs(void) { return in_alt && high_speed ? (int)ENAGA_USB_OUTPUTS : 0; }
+
+/* Audio interrupt, after the app's callback: the block into the IN ring, Main from `out` and, at high speed, each Out
+ * from its sends or silence. Unrolled, as audio_isr: GCC overlaps passes of a float loop only when unrolled. */
+/* What the IN stream costs, in CPU cycles: usb_audio_write (each block, in the audio interrupt) and load_in (each
+ * packet, in the USB interrupt), the last and the highest since the stream started (STATUS USB_AUDIO_COST). */
+u32 usb_audio_write_cycles, usb_audio_write_peak, usb_audio_load_cycles, usb_audio_load_peak;
+
+/* One pair's block into its column of the IN ring (every IN_PAIRS words). Unrolled by hand, four frames a pass, so
+ * GCC schedules them together on both sides of the CPU (optimize("unroll-loops") here left the loop alone, or with
+ * the loop inline in usb_audio_write hit an internal compiler error). */
+static void column(u32 *__restrict w, const float *__restrict from)
 {
     u32 i;
+    for (i = 0; i < BLOCK; i += 4, w += 4 * IN_PAIRS, from += 8) {
+        u32 a = pair(from), b = pair(from + 2), c = pair(from + 4), d = pair(from + 6);
+        w[0] = a; w[IN_PAIRS] = b; w[2 * IN_PAIRS] = c; w[3 * IN_PAIRS] = d;
+    }
+}
+
+/* Audio interrupt, after the app's callback: the block into the IN ring, Main from `out` and, at high speed, each Out
+ * from its sends or silence. */
+void usb_audio_write(const float *out, u32 frames)
+{
+    u32 i, k, mask = sent, *f, start = tsc_read();
+    sent = 0;
     if (!in_alt) return;
-    if (in_head - in_tail + frames > USB_IN_RING) { usb_audio_in_underruns++; return; }   /* not being taken */
-    for (i = 0; i < frames; i++)
-        in_ring[(in_head + i) % USB_IN_RING] = to16(out[2 * i]) | to16(out[2 * i + 1]) << 16;
-    in_head += frames;
+    if (frames != BLOCK || in_head - in_tail + BLOCK > USB_IN_RING) {   /* not being taken */
+        usb_audio_in_underruns++;
+        return;
+    }
+    f = &in_ring[(in_head % USB_IN_RING) * IN_PAIRS];
+    column(f, out);
+    if (high_speed)
+        for (k = 0; k < ENAGA_USB_OUTPUTS; k++) {
+            if (mask & 1u << k) column(f + 1 + k, out_sends[k]);
+            else for (i = 0; i < BLOCK; i++) f[1 + k + i * IN_PAIRS] = 0;
+        }
+    in_head += BLOCK;
     in_written = tsc_read();
+    usb_audio_write_cycles = in_written - start;
+    if (usb_audio_write_cycles > usb_audio_write_peak) usb_audio_write_peak = usb_audio_write_cycles;
 }
 
 /* ---- the USB interrupt's side, every SOF ---- */
@@ -178,7 +238,8 @@ static void service_out(void)
 
 static void load_in(volatile uint32_t *fifo, musb_ep_csr_t *csr)   /* one packet into a free FIFO half */
 {
-    u32 n = high_speed ? 6u : 48u, i, avail = in_head - in_tail, level = avail + frames_since(in_written);
+    u32 start = tsc_read(), n = high_speed ? 6u : 48u, i, avail = in_head - in_tail;
+    u32 level = avail + frames_since(in_written);
     if (!in_primed && level >= USB_IN_TARGET) {      /* start at the target: the oldest frames beyond it go */
         in_primed = 1;
         in_tail += level - USB_IN_TARGET < avail ? level - USB_IN_TARGET : 0;
@@ -194,12 +255,21 @@ static void load_in(volatile uint32_t *fifo, musb_ep_csr_t *csr)   /* one packet
         else if (in_level < (float)(USB_IN_TARGET - USB_IN_SLACK)) n--;
         if (avail < n) { in_primed = 0; usb_audio_in_underruns++; }
     }
-    for (i = 0; i < n; i++) {
-        if (in_primed) { *fifo = in_ring[in_tail % USB_IN_RING]; in_tail++; }
-        else *fifo = 0;
+    if (!in_primed) {
+        for (i = 0; i < (high_speed ? n * IN_PAIRS : n); i++) *fifo = 0;
+    } else if (high_speed) {                   /* 9 words a frame, Main and Out 1-8 */
+        for (i = 0; i < n; i++, in_tail++) {
+            const u32 *p = &in_ring[(in_tail % USB_IN_RING) * IN_PAIRS];
+            fifo[0] = p[0]; fifo[0] = p[1]; fifo[0] = p[2]; fifo[0] = p[3]; fifo[0] = p[4];
+            fifo[0] = p[5]; fifo[0] = p[6]; fifo[0] = p[7]; fifo[0] = p[8];
+        }
+    } else {                                   /* Main alone */
+        for (i = 0; i < n; i++, in_tail++) *fifo = in_ring[(in_tail % USB_IN_RING) * IN_PAIRS];
     }
     csr->tx_csrl = MUSB_TXCSRL1_TXRDY;
     usb_audio_in_packets++;
+    usb_audio_load_cycles = tsc_read() - start;
+    if (usb_audio_load_cycles > usb_audio_load_peak) usb_audio_load_peak = usb_audio_load_cycles;
 }
 
 /* One packet a frame (a microframe at high speed), into the double-buffered FIFO, held by POWER.ISOUPDATE until the
@@ -394,6 +464,7 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
                 musb->indexed_csr.tx_csrh |= 0x20;                       /* TXCSRH MODE: transmit */
                 musb->power |= MUSB_POWER_ISOUP;
                 in_late_at = usb_audio_in_late;
+                usb_audio_write_peak = usb_audio_load_peak = 0;
                 in_underruns_at = usb_audio_in_underruns;
             } else {
                 musb->intr_rxen &= (u16)~(1u << tu_edpt_number(ep->bEndpointAddress));

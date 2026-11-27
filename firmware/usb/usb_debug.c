@@ -194,7 +194,10 @@ static int status_line(u32 step)
     case 20: add_text("USB_ISR "); add_dec(usb_isr_count); add_text(" US "); add_dec(usb_isr_us); add_text(" MAX_US ");
              add_dec(usb_isr_max_us); break;
     case 21: add_text("USB_SPEED "); add_text(!usb_configured() ? "-" : usb_speed_high() ? "HIGH" : "FULL"); break;
-    case 22: break;                            /* the end: the command alone */
+    case 22: add_text("USB_AUDIO_COST WRITE "); add_dec(usb_audio_write_cycles); add_text(" PEAK ");
+             add_dec(usb_audio_write_peak); add_text(" LOAD "); add_dec(usb_audio_load_cycles); add_text(" PEAK ");
+             add_dec(usb_audio_load_peak); break;
+    case 23: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

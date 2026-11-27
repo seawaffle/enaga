@@ -221,6 +221,32 @@ before VOLUME, with no app code, whatever the input. The computer's clock and th
 resamples what the computer sends to match, so nothing is dropped or repeated. The round trip (computer to `in`,
 `out` back to the computer) adds about 9 ms of buffering.
 
+**USB outputs: `enaga::usb::send(out, stereo, frames)`, `enaga::usb::outputs()`.** At high speed (the USB SPEED
+setting, HIGH by default) the computer records 18 channels from the unit, 9 stereo pairs named Main L/R and Out 1
+L/R to Out 8 L/R. Main is `out`, as above. Out 1-8 carry whatever the app sends them from `audio`, for example one
+track or voice each, so a DAW can record them separately, sample-aligned with Main.
+
+| Function | Context | Does |
+|---|---|---|
+| `void enaga::usb::send(int out, const float *stereo, uint32_t frames)` | audio | adds `frames` frames of interleaved stereo (L R L R, like `out`) to Out `out` (1-8) for this block. Calls for the same Out add up; an Out nothing is sent to is silent. Before VOLUME, clipped at ±1.0. Does nothing while no computer takes it |
+| `int enaga::usb::outputs()` | any | `ENAGA_USB_OUTPUTS` (8) while a computer records from the unit at high speed, else 0. For skipping work nobody hears |
+
+```cpp
+void audio(const float *, float *out, uint32_t frames) override {
+    float track[2 * ENAGA_BLOCK_FRAMES];
+    clear(out, frames);
+    for (int t = 0; t < 8; t++) {
+        render_track(t, track, frames);
+        add(out, track, frames);                                  // the jacks and Main: the whole mix
+        if (enaga::usb::outputs()) enaga::usb::send(t + 1, track, frames);   // Out 1-8: a track each
+    }
+}
+```
+
+At full speed (USB SPEED FULL, or a computer port that is not high speed) the computer records Main alone, as a
+stereo device, and `outputs()` is 0. The computer's audio to the unit stays stereo either way (`ENAGA_INPUT_USB`).
+On older firmware `send` does nothing and `outputs()` is 0.
+
 ## Input
 
 ### Keys: `on_key(int key, bool down)`
@@ -1466,6 +1492,7 @@ and the functions the C++ layer wraps:
 | `open_menu`, `set_busy`, `speaker`, `headphones`, `device`, `input`, `battery` | `enaga::system::` the same names |
 | `midi_send(ports, data, bytes)` (0 queued, -1 no room), `midi_channel` | `enaga::midi::send` and the helpers, `channel` |
 | `clock_control(command, value)`, `clock_state`, `clock_ticks(ticks, max)` | `enaga::clock::` control, `state`, `ticks` |
+| `usb_send(out, stereo, frames)`, `usb_outputs` | `enaga::usb::send`, `outputs` |
 
 **The package** on the card is an `enaga_package_header_t` (64 bytes: `magic` `ENAGA_PACKAGE_MAGIC`,
 `header_size`, `abi_version`, `load_address`, `load_size`, `bss_size`, `entry_offset`, `crc32`, `app_version`,

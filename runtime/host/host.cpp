@@ -5,7 +5,7 @@
 // the reason and ends the run with exit status 3; midi_send keeps what was sent (testing::midi_sent()); the clock
 // runs as the test (run_clock) or the app (clock_control) says, each clock_ticks call taking the next block's ticks;
 // the file and stream services answer as if no card were in (ENAGA_FILE_NO_CARD); the panel's lights, the speaker,
-// the input and the menu do nothing. The text drawing does nothing either: draw() can run, and the canvas's pixels
+// the input and the menu do nothing; no computer records over USB (usb::outputs() is 0). The text drawing does nothing either: draw() can run, and the canvas's pixels
 // are there to read, but text leaves none.
 #include <enaga/app.hpp>
 #include <enaga/testing.hpp>
@@ -121,6 +121,8 @@ enaga_host_t make() {
     h.clock_state = [](enaga_clock_state_t *state) { *state = g_clock; };
     h.clock_ticks = clock_ticks;
     h.battery = [] { return int32_t(-1); };
+    h.usb_send = [](uint32_t, const float *, uint32_t) {};
+    h.usb_outputs = [] { return int32_t(0); };
     return h;
 }
 
