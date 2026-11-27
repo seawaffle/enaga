@@ -32,9 +32,18 @@ SECTOR = 512
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class UsbDrive(unittest.TestCase):
+    SETTINGS = None                                    # SETTINGS.TXT on the card
+    PACKET = 64                                        # bulk packets
+
     def setUp(self):
         from emulate import Emulation
-        self.emu = Emulation(HERE / "apps" / "battery", "BATTERY")
+        files = {}
+        if self.SETTINGS:
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            files["/ENAGA/SETTINGS.TXT"] = Path(folder.name) / "SETTINGS.TXT"
+            files["/ENAGA/SETTINGS.TXT"].write_text(self.SETTINGS)
+        self.emu = Emulation(HERE / "apps" / "battery", "BATTERY", card_files=files)
         self.addCleanup(self.emu.close)
         self.assertIsNone(self.emu.run(BOOT)["error"])
         self.emu.cpu.gpio_input(3, 0, True)            # POWER up (active low)
@@ -232,18 +241,20 @@ class UsbDrive(unittest.TestCase):
         for lba in (0, 128):
             self.read(lba, 128)                                  # 2 x 8 callbacks, 2 x 1,024 data packets
         self.write(100, bytes(range(256)) * 64)                  # 32 sectors: 2 callbacks, 256 data packets
+        reads, writes = 131072 // self.PACKET, 16384 // self.PACKET   # (at 64 bytes; 512 at high speed)
         calls, sd_us, gap_us = (self.words(n, 2) for n in ("usb_drive_calls", "usb_drive_sd_us", "usb_drive_gap_us"))
         self.assertEqual(calls, [16, 2])
         self.assertTrue(all(sd_us) and gap_us[0], (sd_us, gap_us))
         in_packets, in_wait = self.words("enaga_musb_in_packets", 3)[2], self.words("enaga_musb_in_wait_us", 3)[2]
         out_packets = self.words("enaga_musb_out_packets", 3)[2]
-        self.assertGreaterEqual(in_packets, 2048)                # and each command's status
-        self.assertGreaterEqual(out_packets, 256)
+        self.assertGreaterEqual(in_packets, reads)               # and each command's status
+        self.assertGreaterEqual(out_packets, writes)
         self.assertGreater(in_wait, 0)
         empty, queued = self.words("enaga_musb_in_empty", 3)[2], self.words("enaga_musb_in_queued", 3)[2]
         backlog, alone = self.words("enaga_musb_out_backlog", 3)[2], self.words("enaga_musb_out_alone", 3)[2]
-        self.assertGreaterEqual(empty + queued, 2048 - 16)        # each packet loaded by an interrupt, not the first
-        self.assertAlmostEqual(backlog + alone, out_packets, delta=4)   # each OUT packet read (one arriving unarmed counts twice in out_packets)
+        self.assertGreaterEqual(empty + queued, reads - 16)        # each packet loaded by an interrupt, not the first
+        self.assertTrue(0 <= out_packets - (backlog + alone) <= self.tag)   # each OUT packet read (a command arriving
+        # before its receive is armed counts twice in out_packets: at most once a command)
         self.assertGreater(self.emu.word("usb_isr_count"), 0)
         print(f"\nemulator: IN empty {empty} queued {queued}, OUT backlog {backlog} alone {alone}, "
               f"ISR {self.emu.word('usb_isr_count')} x avg {self.emu.word('usb_isr_us') / max(1, self.emu.word('usb_isr_count')):.1f} us, "
@@ -298,6 +309,17 @@ class UsbDrive(unittest.TestCase):
         self.run_ms(100)
         self.assertEqual(self.emu.word("menu_drive"), 0)
         self.assertEqual(self.emu.text("menu_message", 40), "USB UNPLUGGED")
+
+
+class UsbDriveHighSpeed(UsbDrive):
+    """The same at high speed (USB SPEED HIGH): 512-byte bulk packets."""
+    SETTINGS = "USB SPEED=HIGH\n"
+    PACKET = 512
+
+    def test_bulk_fifos_hold_two_packets(self):
+        self.assertEqual(self.emu.cpu.usb_state()["speed"], "high")
+        fifos = {e["number"]: (e["tx_fifo"], e["rx_fifo"]) for e in self.emu.cpu.usb_state()["endpoints"]}
+        self.assertEqual([(f["packets"], f["packet"]) for f in fifos[2]], [(2, 512), (2, 512)])   # the drive: two
 
 
 if __name__ == "__main__":
