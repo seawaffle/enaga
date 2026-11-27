@@ -179,6 +179,7 @@ output, or play into it as an input), a script can check an app's MIDI and sound
 | `USB_DRIVE_PACKETS` | since USB DRIVE opened: the drive's packets to the computer and the ms it took to collect them, and packets from it and the ms between them |
 | `USB_DRIVE_FIFO` | at each of those packets, whether the unit had the next one ready (`IN_QUEUED`, `OUT_ALONE`: the computer is the slower side) or not (`IN_EMPTY`, `OUT_BACKLOG`) |
 | `USB_ISR` | since USB DRIVE opened: USB interrupts, their total and longest time in microseconds |
+| `USB_SPEED` | `HIGH` or `FULL` once a computer has configured the unit, else `-` (the USB SPEED setting) |
 
 The four `USB_DRIVE_...` lines and `USB_ISR` are for work on Enaga's USB DRIVE speed. On a computer, a port on the
 CPU's own USB controller (often the rear ones) can be several times faster for USB DRIVE than one on the chipset's,

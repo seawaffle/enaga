@@ -193,7 +193,8 @@ static int status_line(u32 step)
              add_text(" OUT_ALONE "); add_dec(enaga_musb_out_alone[2]); break;
     case 20: add_text("USB_ISR "); add_dec(usb_isr_count); add_text(" US "); add_dec(usb_isr_us); add_text(" MAX_US ");
              add_dec(usb_isr_max_us); break;
-    case 21: break;                            /* the end: the command alone */
+    case 21: add_text("USB_SPEED "); add_text(!usb_configured() ? "-" : usb_speed_high() ? "HIGH" : "FULL"); break;
+    case 22: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

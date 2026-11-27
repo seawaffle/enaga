@@ -115,6 +115,7 @@ changed.
 | SYNC OUT | ON, OFF (ON) | pulses at SYNC OUT, 2 to the quarter note |
 | POL IN | RISE, FALL (RISE) | the SYNC IN edge that counts, with the original firmware's meaning of each label |
 | POL OUT | RISE, FALL (RISE) | SYNC OUT's pulse: RISE idles low and pulses high, FALL the other way round |
+| USB SPEED | FULL, HIGH (FULL) | HIGH lets a high-speed port run the unit at high speed (no USB audio there until UAC2); a change reconnects |
 
 The SETTINGS page shows nine rows and scrolls to keep the cursor on screen.
 
@@ -506,6 +507,10 @@ debug port, USB DRIVE's speed, the faster and prebuilt DSP library, the audio in
 firmware and recording to WAV files. Still owed on a unit besides E5's exit: checklist step 23 (recording and the
 channels' timing).
 
+High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting); the first step, MIDI and the
+drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
+DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). Next: UAC2 stereo.
+
 ## Open items
 
 - **The channels' timing (2026-11-26):** a buffer's word 0 is codec slot 1 and word 1 the next codec frame's slot
@@ -615,7 +620,12 @@ channels' timing).
      Linux; TinyUSB has it). Try both on the unit. FIFO budget: at high speed, eight audio channels (2 KiB
      double-buffered), the drive (1 KiB) and MIDI (1 KiB, 512-byte bulk) exceed the core's 4 KiB; a likely answer
      is the USB DRIVE page re-enumerating as a drive alone. The emulator's host has no high-speed rules yet: a
-     request for its agent.
+     request for its agent. **Decided (2026-11-26, the desk study below):** UAC1 at full speed as now, UAC2 at
+     high speed, chosen by the speed the port negotiates; a USB SPEED setting (FULL, HIGH) for hosts that cannot
+     take UAC2 at high speed (Windows before 10 1703). Microsoft's OS 2.0 alternate enumeration could pick UAC1
+     for Windows 8.1-10 1607 automatically; not unless someone asks. Spike first (MIDI and the drive at high
+     speed, log "High speed: the spike"; passed on the unit 2026-11-27, log "High speed on the unit"), then UAC2
+     stereo, then the channels.
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
@@ -631,6 +641,8 @@ channels' timing).
   0.67 MiB/s writing, 0.92 reading; the front port's chipset controller was the slowness. The SD card now overlaps
   the USB transfer (log, "The card beside the packets"): on the unit 0.92 MiB/s writing and 1.02 reading (audio
   off), 0.80 and 0.84 (on), near full speed's ceiling. Full speed is done; more needs high speed (step 3).
+  At high speed (USB SPEED HIGH, 2026-11-27, log "High speed on the unit"): 3.0 MiB/s writing, 6.9 reading, the
+  card the limit.
   - Earlier plan: the user started a Claude session on the Windows PC with a read-only brief: raw sectors 0-63 and
     the partition start over USB vs a card reader, a USBPcap capture of drive mount / playback / recording, and
     scripted play / record tests. Debug from its evidence. Also ask whether STATUS showed a crash row.
@@ -2806,6 +2818,131 @@ TI's compiler installed: the SDK carries `runtime/prebuilt` (cl6x 8.5.0.LTS). Ch
 checksum; the SmplTrek image byte for byte the local build of 7487bbf; the sampler and recorder built from the
 SDK and toolchain alone, with no cl6x, identical (bar the name field) to the repository's cl6x builds, the build
 tool saying it linked the prebuilt library. The release page has a written description.
+
+### High speed: the desk study (2026-11-26)
+
+USB work step 3, before any code. What is known, what it takes, and in what order.
+
+**What is known.**
+- The unit does high speed: in session 6 the core chirped and Windows ran it at high speed (POWER.HSENAB is on
+  after reset), and the original firmware's card-reader mode runs at high speed, as a drive alone with CPPI DMA.
+- TinyUSB's MUSB driver handles it: it sets HSENAB when built for high speed (`TUD_OPT_HIGH_SPEED`) and reports the
+  speed at each bus reset; the device stack answers GET_DESCRIPTOR for the device qualifier and the other-speed
+  configuration through `tud_descriptor_device_qualifier_cb` and `tud_descriptor_other_speed_configuration_cb`.
+  Enaga forces full speed in three places: `tusb_config.h` (`OPT_MODE_FULL_SPEED`), `usb_init`'s
+  `TUSB_SPEED_FULL`, and `enaga_usb_phy_start` writing POWER = 0 (HSENAB off). `bcdUSB` is already 0x0200.
+- The emulator settles high speed at bus reset (HSMODE reads 1, `usb_state()["speed"]`) but runs all traffic under
+  full-speed rules: no 125 us microframes, no 512-byte bulk packets, no microframe intervals.
+- Windows' UAC1 driver (`usbaudio.sys`) documents nothing about high speed; one report (OSR community) says it
+  needs isochronous bInterval 4 (1 ms) there. Its UAC2 driver (`usbaudio2.sys`, Windows 10 1703 and later)
+  supports high speed; macOS and Linux have both classes.
+
+**What high speed needs.**
+- Descriptors for both speeds, chosen by `tud_speed_get()`: bulk endpoints 512 bytes at high speed (64 at full
+  speed), isochronous bInterval in microframes (2^(bInterval-1) of 125 us), a device qualifier, and the other
+  speed's configuration. A high-speed device must still work at full speed (USB 1.1 hubs and hosts).
+- The FIFO budget (4 KiB, dynamic; EP0 64 bytes):
+
+  | Endpoint | High speed packet | FIFO |
+  |---|---|---|
+  | EP0 | 64 | 64 |
+  | MIDI in, out (single-buffered) | 512 | 1,024 |
+  | Drive in, out (double-buffered) | 512 | 2,048 |
+  | Audio to the computer, 8 ch 24-bit, every microframe (7 frames, 168 B), double | 256 | 512 |
+  | Audio from it, 2 ch 24-bit, every microframe (42 B), double | 64 | 128 |
+  | Total | | 3,776 |
+
+  It fits, so the drive need not re-enumerate as a device alone (the earlier guess), provided audio goes every
+  microframe (bInterval 1). Every 1 ms (bInterval 4) eight 24-bit channels are 49 x 24 = 1,176 bytes, over the
+  1,024 a high-speed isochronous packet may carry: high-bandwidth endpoints (two transactions a microframe),
+  2 KiB FIFOs doubled, no room.
+- Audio packets per microframe: `usb_audio.c` moves packets on each SOF in the USB interrupt (1 ms); at high speed
+  the SOF interrupt comes every microframe (8,000 a second). At 3-5 us an interrupt (`USB_ISR`'s figures) that is
+  2.5-4 % of the CPU while a stream runs. The rate matching (OUT resampled to its ring, IN 47/48/49 frames) carries
+  over with 6 frames a microframe, 5 or 7 when the ring drifts.
+- The audio class: UAC1 at high speed with bInterval 1 is untested on Windows and reported to need 4, which rules
+  out eight 24-bit channels. UAC2 is the standard route: a clock source entity, sampling frequency by CUR / RANGE
+  requests on it, an interface association descriptor. TinyUSB's UAC2 class moves packets through transfers
+  finished in the main loop (about 850 passes a second), too slow for 8,000 packets a second, so Enaga's own
+  driver would speak UAC2 (descriptors and requests), keeping its packet moving in the interrupt. UAC2 also works
+  at full speed, so one class for both speeds. Windows before 10 1703 has no UAC2 driver.
+- USB DRIVE at high speed: bulk at 512 bytes is no longer the limit; the SD card is (about 7,600 KiB/s reading and
+  2,000 writing on the unit) and the CPU's FIFO copies (PIO). Expected roughly 2 MiB/s writing and 4-7 reading,
+  against 0.9 / 1.0 now; CPPI DMA later if the copies show.
+
+**Order proposed.**
+1. High speed with MIDI and the drive only (the audio interfaces left out of a spike build, or kept at full
+   speed): descriptors for both speeds, 512-byte bulk, HSENAB. Measure USB DRIVE at high speed on the unit.
+   Needs the emulator's high-speed traffic first, or goes straight to the unit with the debug port.
+2. UAC2 in `usb_audio.c`, stereo each way, at both speeds; packets every microframe at high speed.
+3. Eight channels to the computer, two from it (USB work step 4).
+
+**For the emulator agent:** high-speed traffic once HSMODE is set: SOF every 125 us (the SOF interrupt each
+microframe, FRAME counting 1 ms frames), 512-byte bulk packets, isochronous endpoints serviced every
+2^(bInterval-1) microframes with up to 1,024 bytes, and the host enumerating as a USB 2.0 host does at high speed
+(GET_DESCRIPTOR device qualifier, other-speed configuration). PING / NYET for bulk OUT is optional.
+
+### High speed: the spike (2026-11-26)
+
+Branch `high-speed-spike`. Step 1 of the order above, with the plan decided after the desk study: UAC1 at full
+speed, UAC2 at high speed (later), and a USB SPEED setting.
+
+- **USB SPEED** (FULL, HIGH; FULL by default while high speed has no audio): `settings.c`, applied by
+  `usb_set_high_speed`. Read before `usb_init`, so the first connect is at the chosen speed; a change afterwards
+  disconnects for 300 ms and connects again (`usb_poll`), and the computer enumerates afresh. The menu reloads
+  `SETTINGS.TXT` after USB DRIVE, so a computer's edit to it applies then.
+- **TinyUSB built for high speed** (`tusb_config.h`): `dcd_connect` sets HSENAB only when the setting allows and
+  clears it otherwise (Enaga's change, through the port's `musb_dcd_high_speed_allowed`); `enaga_usb_phy_start`
+  still writes POWER = 0 first. MIDI's receive buffer is 1 KiB, since a receive is armed only with a whole packet's
+  room (512 bytes at high speed). At full speed nothing else changes: TinyUSB writes MIDI straight from its buffer
+  into the FIFO (the dedicated-FIFO path), so its transfer size never depended on the endpoint buffer size.
+- **Descriptors:** the full-speed configuration is unchanged. At high speed: the AudioControl interface listing
+  MIDI streaming alone, MIDI (two cables, 512-byte bulk) and the drive (512-byte bulk), no audio. The device
+  qualifier, and the other speed's configuration (type 7, a copy of the other one) at both speeds.
+- **FIFOs at high speed:** MIDI single-buffered (512 each way), the drive double (1 KiB each way), with EP0 3,136
+  of 4,096 bytes, leaving 960 for UAC2's audio (the budget wants 640). Through the port's `musb_dcd_double_packet`
+  (Enaga's change to `dcd_edpt_open`), which keeps every bulk endpoint double-buffered at full speed.
+- **Debug port:** STATUS gains `USB_SPEED HIGH`, `FULL`, or `-` when not configured.
+- **Tests** (`tests/test_usb_high_speed.py`): the high-speed configuration and FIFOs, the qualifier and the other
+  speed's configuration at both speeds, MIDI to the unit at high speed, and the setting changed on the SETTINGS
+  page reconnecting at high speed and saved. The rest waits for the emulator: its host sends and accepts bulk
+  packets of 64 bytes at most, so packets from the unit (MIDI out and the debug port send up to 512 at high
+  speed) fail as babble, and the drive's 64-byte packets end a 512-byte endpoint's transfer early. Full speed's
+  tests pass unchanged.
+- **For the emulator agent** (in addition to the desk study's request): at high speed the host must send and
+  accept bulk packets of up to 512 bytes (the endpoint's wMaxPacketSize), as `usb_enumerate` now caps them at 64.
+- **On the unit** (checklist step 24): USB SPEED HIGH on a rear port; check the speed (`USB_SPEED`), MIDI and the
+  debug port, then time a copy to and from USB DRIVE with the `USB_DRIVE_...` lines; back to FULL, audio returns.
+
+### High speed on the unit (2026-11-27)
+
+Checklist step 24, on Windows 11 (build 26200), build 1842a5a; `~/smpltrek-debug/high-speed/FINDINGS-high-speed.md`
+on the user's machine. **High speed works.** 100 MiB copies, each read back matching the source's hash:
+
+| Copy | Port | Write MiB/s | Read MiB/s | Mount s |
+|---|---|---|---|---|
+| Full speed, audio off | rear (AMD 15B7) | 0.909 | 1.016 | 8.1, 7.9 |
+| High speed | rear | 2.993 | 6.940 | 1.7, 1.7 |
+| High speed, again | rear | 2.809 | 6.938 | 1.7, 1.7 |
+| High speed | front (AMD 43FC) | 2.967 | 6.976 | 1.7, 1.6 |
+
+- `USB_SPEED HIGH` after USB SPEED HIGH; Windows re-enumerated with no prompt or warning (the mass storage
+  interface becomes MI_02, a new disk instance, `wpdfs.inf` installed once). The audio endpoints left and came
+  back with FULL (one under a new endpoint ID); MIDI's devices kept their IDs. The debug port's large packets
+  (`screen`, `log`) work at high speed. No eject failed; `USB_DRIVE ERRORS`, `CRASH`, `USB_MIDI_LOST` and SD errors
+  0 throughout (66 `status` runs).
+- **The card is now the limit, not USB.** Reading, `R SD_MS` is 11.9 s of 14.4 (the card gives about 8.4 MiB/s at
+  the 23 MHz data clock, `mmcsd.c`); writing, `W SD_MS` is 28.3 s of 33.4 (about 3.5 MiB/s, the card's busy
+  time). Faster still would mean the card's high-speed mode (CMD6, 46.5 MHz) or longer multi-block writes; not
+  planned.
+- **The interrupt during high-speed writes:** `USB_ISR MAX_US` rose to 327-347 us (5-8 at full speed; 15 while
+  reading), 4.0 s of interrupt time in a 33 s write (12%). The OUT path reads 512-byte packets from the FIFO in the
+  interrupt, several per entry when they back up (`OUT_BACKLOG` +174,000). Harmless now (no audio at high speed),
+  but **for UAC2:** an interrupt that long spans almost three microframes; look at it before audio and the drive
+  share high speed (the USB DRIVE page stops the app, but USB audio keeps running).
+- `USB_AUDIO_IN UNDERRUNS` rose at each speed change or replug (0, 101, 754, 1082) and at no other time: the host
+  stopping the stream at the disconnect. `LATE` stayed 0.
+- `SD SLOW 375 MS` and `378 MS` in the log during the full-speed mounts, as before.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 
