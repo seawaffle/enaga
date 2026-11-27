@@ -512,7 +512,9 @@ drive at high speed, is on branch `high-speed-spike` and passed on the unit (che
 DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
 high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
 clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
-records nothing while anything plays to the unit (open item).
+records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
+speed, `enaga::usb::send`) are on branch `usb-outputs`, passing on the emulator, owed on the unit (checklist step
+26).
 
 ## Open items
 
@@ -640,7 +642,9 @@ records nothing while anything plays to the unit (open item).
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
-     is for the API review.
+     is for the API review. **Clarified (2026-11-27):** 18 channels to the computer, the mix and eight stereo
+     outputs (Main, Out 1-8), and stereo back; 16 bits for now; at high speed only (full speed cannot carry it:
+     49 frames of 36 bytes is over a full-speed packet's 1,023). Log "USB outputs".
 - USB DRIVE speed: about 155 KiB/s writing on the unit (round 4). With the SD card's multi-block writes at about
   2,000 KiB/s, the time goes on USB: about 380 us a 64-byte packet, single-buffered (a NAK while the CPU empties
   the FIFO; how soon the computer retries is the computer's). To measure before changing anything: the read
@@ -3012,6 +3016,41 @@ the user's machine.
   before; the end of every high-speed recording logged `USB AUDIO IN L0 U0`. No `USB REQ` lines: Windows asked
   nothing the unit refused. The audio endpoints are different Windows devices at each speed (`Line (3- ...)`,
   `Line (4- ...)`).
+
+### USB outputs (2026-11-27)
+
+Branch `usb-outputs`. USB work step 4 as the user put it: 18 channels to the computer, the app's mix and eight
+stereo outputs, and stereo from it, 16 bits, at high speed. Performance first (the user).
+
+- **API** (proposed and agreed the same day; `docs/api.md` "USB outputs"): Main is the app's `out`, as before.
+  `enaga::usb::send(out, stereo, frames)` (audio context) adds a block to Out 1-8; sends to one Out add up, an Out
+  with none is silent, clipped at +-1.0. `enaga::usb::outputs()` is 8 while a computer records at high speed, else
+  0. Two functions appended to `enaga_host_t`; the C++ wrappers check `host().size`, so an app built with them runs
+  on older firmware (no-ops). ABI version unchanged. The PC test host: no computer (outputs() 0).
+- **Descriptors:** the UAC2 IN path's cluster is 18 channels with no spatial positions, named by strings 4-21
+  ("Main L" ... "Out 8 R"); 252-byte packets (7 frames of 36 bytes) every microframe. Its FIFO is 256 doubled, 512
+  of the 960 left; the path from the computer is unchanged (stereo, 28 bytes). One endpoint for all 18: the core
+  has four besides EP0, so eight stereo devices on the computer were never possible. Full speed keeps UAC1 stereo.
+- **The ring:** 9 words a frame, a stereo pair a word (Main, then Out 1-8), so a packet is a straight copy of
+  whole words into the FIFO: 54 writes a microframe (63 at 7 frames). At full speed only Main is written and sent.
+  `usb_audio_write` writes whole blocks (the ring a multiple of the block, the head moving a block at a time).
+- **The conversion** (each block, in the audio interrupt, after the app): 18 x 64 samples. The codec's bit-level
+  conversion (`to_word`, branch-free, about 3 cycles a sample in `audio_isr`'s unrolled loop) ran at 13-14 a
+  sample here: GCC left the loop rolled on one side of the CPU, ignoring `optimize("unroll-loops")` on a helper
+  (and with the loop inline in `usb_audio_write`, the attribute hit an internal compiler error in
+  `reorg_emit_nops`). Unrolled by hand four frames a pass, 11,575 cycles; with the conversion as C674x SPTRUNC
+  (float to int, which saturates in hardware: the clipping, checked by the test app's +-1.5 Out) and the hand
+  unroll, **3,455 cycles a block with all eight Outs sent (0.7 % of the CPU; 15,791 at first)**. NaN now gives
+  full scale on USB rather than silence (to the computer only; the codec keeps `to_word`).
+- **The packets** (each microframe, in the USB interrupt): the copy is 54-63 FIFO writes; the emulator does not
+  time peripheral accesses (320 cycles there), so the unit measures it. STATUS gains `USB_AUDIO_COST`: the last
+  and peak cycles of the block's conversion and of a packet's copy since the recording started. If the copy is
+  dear, EDMA can do it (the CPU then writes a few PaRAM words a microframe instead).
+- **Tests:** `tests/apps/outs` (Main 0.6 and a counter; Out k at k x 0.05, Out 1's right the counter, Out 5 never
+  sent, Out 6 at +-1.5, Out 8 sent as two halves) and `UsbOutputs` in `test_usb_audio`: the 18-channel
+  descriptors and names, every channel's level over 0.5 s (24,000 frames, none lost, the counters in step and
+  aligned across Main and Out 1), clipping, sums, silence, `outputs()` going 0 -> 8 -> 0 with the stream; at full
+  speed Main alone and `outputs()` 0. The stereo tests read Main out of the 36-byte frames at high speed.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

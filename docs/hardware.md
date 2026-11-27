@@ -744,4 +744,14 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     - The end of the recording logs `USB AUDIO IN L0 U0` (`tools/usb_debug.py log`).
     - Back to USB SPEED FULL: UAC1 as before.
 
+26. **USB outputs (branch `usb-outputs`), on Windows, USB SPEED HIGH (the default), rear port:** copy `outs/ENAGA/
+    APPS/OUTS` into the card's `/ENAGA/APPS` and start OUTS.
+    - The unit's recording device should have 18 channels (Windows' Sound control panel, Advanced: "18 channel,
+      16 bit, 48000 Hz", or as Windows words it).
+    - Record all 18 for 60 s: channel 1 (Main L) 0.6 of full scale; 2 (Main R) a rising counter; Out k (channels
+      2k+1, 2k+2) +-k x 0.05, except Out 1's right (the same counter as channel 2), Out 5 silent, Out 6 clipped at
+      full scale, Out 8 +-0.4. No gaps in the counter.
+    - `tools/usb_debug.py status` before and after: `USB_AUDIO_COST` (both numbers and peaks), `USB_ISR`,
+      `AUDIO_LOAD_PEAK`, the `USB_AUDIO_IN` counters.
+
 Afterwards the official update restores the unit ("Installing and recovery").
