@@ -498,8 +498,13 @@ E5 ("E5 plan"): steps 1-8 are merged (battery, SYNC polarity, USB DRIVE, USB aud
 third parts, an outside developer's list, the synth and menu on the toolkit) and released as 0.3.0 (2026-11-23).
 On the unit (session 6, Windows) USB DRIVE and USB audio work after four rounds of fixes: full speed, the SD
 remount, single-buffered bulk endpoints, one isochronous IN packet a frame. Still owed for the exit: a recording
-under a heavy app, checklist steps 7, 16, 17, 19 and 22, and the drive's write speed (about 155 KiB/s).
-Its card is staged by `tools/unit_card.py`.
+under a heavy app, checklist steps 7, 16, 17, 19 and 22, and the drive's write speed (about 155 KiB/s, now 0.9
+MiB/s on a good port). Its card is staged by `tools/unit_card.py`.
+
+Released as 0.4.0 (2026-11-26, log "Version 0.4.0"): the library additions and the API review's fixes, the USB
+debug port, USB DRIVE's speed, the faster and prebuilt DSP library, the audio interrupt's share, the build in the
+firmware and recording to WAV files. Still owed on a unit besides E5's exit: checklist step 23 (recording and the
+channels' timing).
 
 ## Open items
 
@@ -2792,3 +2797,12 @@ nothing showed it and each app had to convert, size and finish the file itself. 
   STEP 3 records the input and estimates the delay between its channels by correlation at -2..2 samples. On the
   emulator: 240,000 frames, none lost, ring at most 3 %, 0 bad, and `IN LAG -1`, which is how the channel timing
   question above turned up (the recorder's test found the right channel a frame ahead). Checklist step 23.
+
+### Version 0.4.0
+
+`VERSION`, `ENAGA_VERSION`, `bcdDevice` (0x0040) and the getting-started version go to 0.4.0; ABI_VERSION stays 0,
+so apps are rebuilt. Tagged v0.4.0 at 7487bbf and released by the workflow (run 45914932068), its first run with
+TI's compiler installed: the SDK carries `runtime/prebuilt` (cl6x 8.5.0.LTS). Checked from the downloads: every
+checksum; the SmplTrek image byte for byte the local build of 7487bbf; the sampler and recorder built from the
+SDK and toolchain alone, with no cl6x, identical (bar the name field) to the repository's cl6x builds, the build
+tool saying it linked the prebuilt library. The release page has a written description.
