@@ -115,7 +115,7 @@ changed.
 | SYNC OUT | ON, OFF (ON) | pulses at SYNC OUT, 2 to the quarter note |
 | POL IN | RISE, FALL (RISE) | the SYNC IN edge that counts, with the original firmware's meaning of each label |
 | POL OUT | RISE, FALL (RISE) | SYNC OUT's pulse: RISE idles low and pulses high, FALL the other way round |
-| USB SPEED | FULL, HIGH (FULL) | HIGH lets a high-speed port run the unit at high speed (no USB audio there until UAC2); a change reconnects |
+| USB SPEED | FULL, HIGH (FULL) | HIGH lets a high-speed port run the unit at high speed (USB audio there as UAC2); a change reconnects |
 
 The SETTINGS page shows nine rows and scrolls to keep the cursor on screen.
 
@@ -509,7 +509,9 @@ channels' timing).
 
 High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting); the first step, MIDI and the
 drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
-DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). Next: UAC2 stereo.
+DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
+high speed is on branch `uac2`, passing on the emulator (now modelling high speed) and owed on the unit (checklist
+step 25).
 
 ## Open items
 
@@ -625,7 +627,7 @@ DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed
      take UAC2 at high speed (Windows before 10 1703). Microsoft's OS 2.0 alternate enumeration could pick UAC1
      for Windows 8.1-10 1607 automatically; not unless someone asks. Spike first (MIDI and the drive at high
      speed, log "High speed: the spike"; passed on the unit 2026-11-27, log "High speed on the unit"), then UAC2
-     stereo, then the channels.
+     stereo (log "UAC2 stereo at high speed"), then the channels.
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
@@ -2943,6 +2945,40 @@ on the user's machine. **High speed works.** 100 MiB copies, each read back matc
 - `USB_AUDIO_IN UNDERRUNS` rose at each speed change or replug (0, 101, 754, 1082) and at no other time: the host
   stopping the stream at the disconnect. `LATE` stayed 0.
 - `SD SLOW 375 MS` and `378 MS` in the log during the full-speed mounts, as before.
+
+### UAC2 stereo at high speed (2026-11-27)
+
+Branch `uac2`. Step 2 of the high-speed order: USB audio at high speed as USB Audio Class 2.0, stereo each way,
+48 kHz, 16 bits (24 bits waits for the channels' step); full speed keeps UAC1 unchanged.
+
+- **The configuration at high speed:** three functions. MIDI in an interface association (AudioControl 0, a UAC1
+  header listing MIDI streaming 1, as MIDI 1.0 requires), UAC2 in another (AudioControl 2 with protocol 0x20, a
+  clock source 1: internal, fixed, frequency and validity readable; USB streaming 2 -> line 3, line 4 -> USB
+  streaming 5; streaming interfaces 3 and 4, PCM in 2-byte subslots), then the drive (5). With interface
+  associations the device class is 0xEF / 2 / 1 at high speed; at full speed it stays 0 (the qualifier gives the
+  other speed's). Endpoints 0x03 (adaptive) and 0x83 (asynchronous) at 28 bytes every microframe; their FIFOs
+  32 bytes doubled, 128 in all, within the 960 left.
+- **`usb_audio.c`:** the interface numbers and packet size follow the speed found at SET_CONFIGURATION (TinyUSB
+  calls the drivers' reset before it records the bus reset's speed, so not there); it also takes the UAC2
+  AudioControl interface and answers the clock's requests: CUR 48,000 (4 bytes), RANGE one subrange, validity 1,
+  a SET taken and another rate logged. Packets still move on SOF in the interrupt, now 8,000 a second: 6 frames,
+  5 or 7 to follow the computer, the IN ring's average over 256 packets (32 ms, as at full speed). The FIFOs are
+  sized from the endpoint descriptors.
+- **The interrupt's length:** TinyUSB's handler re-checks for endpoint interrupts that came in while it worked.
+  At high speed the host refills the drive's freed FIFO half before the CPU has read the other, so one interrupt
+  ran a whole 8 KiB transfer: 330-350 us on the unit (log "High speed on the unit"), past two SOFs. The port's
+  `musb_dcd_int_pending` now stops reporting after 40 us; what is left stays pending in the wrapper and interrupts
+  again at once, SOF first. The emulator's host does not get ahead of the CPU (the longest interrupt there is
+  9 us), so the unit must show it (checklist step 25).
+- **A first token:** at high speed a host may ask the IN endpoint in the microframe of SET_INTERFACE, before the
+  first SOF loads a packet; that underrun is no longer counted late (the end of a recording logged L1).
+- **Tests:** the emulator now models high speed (125 us microframes, 512-byte bulk, isochronous intervals; the
+  emulator agent's work, uncommitted in its tree on 2026-11-27). `test_usb_audio`, `test_usb_drive` and
+  `test_usb_debug` run at both speeds (a subclass with USB SPEED HIGH on the card): the UAC2 descriptors and
+  clock requests, the loop through the app, a computer clock 1000 ppm fast and slow, a heavy callback, stopping,
+  unplugging; a 512 KiB drive write and read with both audio streams running and no packet lost; the debug port's
+  STATUS, screen and log in 512-byte packets.
+- USB SPEED stays FULL by default until the unit has passed step 25.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 
