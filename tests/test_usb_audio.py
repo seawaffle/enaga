@@ -304,6 +304,60 @@ class UsbAudioHighSpeed(UsbAudio):
         rows = self.stream(self.ms(300))
         self.assertGreater(sum(1 for r in rows if r["status"] == "data"), 290 * self.PER_MS)
 
+    def test_streams_beside_a_drive_copy(self):
+        """USB DRIVE stops the app but not USB audio: a 512 KiB write and read at high speed while both streams run
+        lose no packet either way (the drive's interrupt work is bounded, musb_enaga.h)."""
+        self.emu.cpu.gpio_input(3, 0, True)                                     # POWER up (active low)
+        self.start()
+        self.stream(self.ms(200))
+        self.emu.key(19, True)                                                  # F1 + POWER: the menu
+        self.run_ms(30)
+        self.emu.cpu.gpio_input(3, 0, False)
+        self.run_ms(60)
+        self.emu.cpu.gpio_input(3, 0, True)
+        self.emu.key(19, False)
+        self.run_ms(30)
+        for key in (25, 25, 23):                                                # DOWN, DOWN, OK: USB DRIVE
+            self.emu.key(key, True)
+            self.run_ms(30)
+            self.emu.key(key, False)
+            self.run_ms(30)
+        self.stream(self.ms(300))
+        self.assertEqual(self.emu.word("menu_drive"), 1)
+        out, self.sent = packets(self.sent, self.ms(3000))                      # the computer keeps playing
+        self.emu.cpu.usb_iso_stream_out(EP_OUT, out)
+        self.emu.cpu.usb_iso_collect(EP_IN)
+        before = self.emu.cpu.usb_state()
+        counts = [self.word(n) for n in ("usb_audio_in_late", "usb_audio_out_overruns")]
+        data = bytes(range(256)) * 2048
+        tag = 0
+        for command, payload, length in (([0x00] * 6, b"", 0), ([0x00] * 6, b"", 0),     # TEST UNIT READY: attention
+                                         ([0x2A, 0, 0, 0, 0x10, 0, 0, 4, 0, 0], data, 0),  # WRITE (10): 1,024 sectors
+                                         ([0x28, 0, 0, 0, 0x10, 0, 0, 4, 0, 0], b"", len(data))):  # READ (10)
+            tag += 1
+            cbw = struct.pack("<IIIBBB", 0x43425355, tag, len(payload) or length, 0x80 if length else 0, 0, len(command))
+            self.assertEqual(self.emu.cpu.usb_out(0x02, cbw + bytes(command).ljust(16, b"\0"))["status"], "ok")
+            for i in range(0, len(payload), 16384):
+                self.assertEqual(self.emu.cpu.usb_out(0x02, payload[i:i + 16384])["status"], "ok")
+            got = b""
+            while len(got) < length:
+                r = self.emu.cpu.usb_in(0x82, min(16384, length - len(got)), timeout_ms=500)
+                self.assertEqual(r["status"], "ok")
+                got += bytes(r["data"])
+            self.assertEqual(got, data if length else b"")
+            r = self.emu.cpu.usb_in(0x82, 13, timeout_ms=500)                   # the status
+            self.assertEqual(r["status"], "ok")
+        self.assertEqual(self.emu.word("usb_drive_errors"), 0)
+        rows = self.emu.cpu.usb_iso_collect(EP_IN)
+        self.assertGreater(len(rows), 8 * 50)                                   # the copy took 50 ms or more
+        self.assertEqual({r["status"] for r in rows}, {"data"})
+        after = self.emu.cpu.usb_state()
+        self.assertEqual([after[k] - before[k] for k in ("iso_errors", "iso_overruns", "iso_underruns", "iso_missed")],
+                         [0, 0, 0, 0])
+        self.assertEqual([self.word(n) for n in ("usb_audio_in_late", "usb_audio_out_overruns")], counts)
+        print(f"\nemulator: drive copy beside audio, {len(rows)} microframes, USB_ISR max "
+              f"{self.word('usb_isr_max_us')} us")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -58,6 +58,7 @@ static u8 high_speed;                          /* a packet every microframe: 6 f
 static u32 out_ring[USB_OUT_RING], in_ring[USB_IN_RING];   /* frames: left in the low half, right in the high */
 static volatile u32 out_head, out_tail, in_head, in_tail;
 static volatile u8 out_alt, in_alt, out_primed, in_primed;
+static u8 in_loaded;                                       /* the IN stream has loaded its first packet */
 static float out_pos, out_fill, out_ratio = 1.0f;          /* audio interrupt only */
 static volatile u32 out_arrived, in_written;               /* TSC at the last OUT packet, the last block written */
 static float in_level;                                     /* USB interrupt only: the IN ring's level, averaged */
@@ -215,9 +216,10 @@ static void service_in(void)
     csrl = csr->tx_csrl;
     if (csrl & MUSB_TXCSRL1_UNDRN) {         /* cleared without writing TXPKTRDY back, which would commit a packet */
         csr->tx_csrl = (u8)(csrl & ~(MUSB_TXCSRL1_UNDRN | MUSB_TXCSRL1_TXRDY));
-        usb_audio_in_late++;
+        if (in_loaded) usb_audio_in_late++;  /* not a token before the first SOF loaded anything (at high speed
+                                              * a host may ask in the microframe of SET_INTERFACE itself) */
     }
-    if (!(csr->tx_csrl & MUSB_TXCSRL1_TXRDY)) load_in(fifo, csr);
+    if (!(csr->tx_csrl & MUSB_TXCSRL1_TXRDY)) { load_in(fifo, csr); in_loaded = 1; }
 }
 
 static void uac_sof(uint8_t rhport, uint32_t frame)
@@ -236,7 +238,7 @@ static const tusb_desc_endpoint_t *out_ep, *in_ep;
 static void stop(int itf)
 {
     if (itf == itf_out) { out_alt = 0; out_primed = 0; out_head = out_tail = 0; }
-    else { in_alt = 0; in_primed = 0; in_head = in_tail = 0; }
+    else { in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; }
     if (!out_alt && !in_alt) usbd_sof_enable(0, SOF_CONSUMER_AUDIO, false);
 }
 
@@ -245,7 +247,7 @@ static void uac_init(void) {}
 static void uac_reset(uint8_t rhport)
 {
     (void)rhport;
-    out_alt = in_alt = out_primed = in_primed = 0;
+    out_alt = in_alt = out_primed = in_primed = in_loaded = 0;
     out_head = out_tail = in_head = in_tail = 0;
     out_ep = in_ep = 0;
 }

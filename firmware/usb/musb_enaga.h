@@ -101,12 +101,17 @@ static inline void musb_dcd_int_handler_enter(uint8_t rhport)
     (void)rhport;
 }
 
+extern uint32_t enaga_musb_entered;           /* dcd_musb.c: the handler's start, for musb_dcd_int_pending */
+#define ENAGA_MUSB_RECHECK_US 40u
+
 /* The status the core's INTRUSB / INTRTX / INTRRX would give, from the wrapper; cleared there as it is read. */
+
 #define musb_dcd_int_status musb_dcd_int_status
 static inline void musb_dcd_int_status(uint8_t rhport, uint_fast8_t *usb, uint_fast8_t *tx, uint_fast8_t *rx)
 {
     uint32_t status = ENAGA_REG(ENAGA_USB0_INTMASKEDR);
     (void)rhport;
+    enaga_musb_entered = tsc_read();
     ENAGA_REG(ENAGA_USB0_INTCLRR) = status;
     *tx = (uint_fast8_t)(status & 0x1Fu);
     *rx = (uint_fast8_t)((status >> 8) & 0x1Eu);
@@ -115,11 +120,17 @@ static inline void musb_dcd_int_status(uint8_t rhport, uint_fast8_t *usb, uint_f
 
 /* The handler's re-check for packets that arrived while it worked (double buffering, a SETUP during bulk): the
  * transmit (is_rx 0) or receive endpoint bits pending in the wrapper, cleared there. In this mode the core's own
- * INTRTX / INTRRX must not be read, since a read clears them (SPRUH79C 33.4.23-33.4.27). */
+ * INTRTX / INTRRX must not be read, since a read clears them (SPRUH79C 33.4.23-33.4.27).
+ * Only for ENAGA_MUSB_RECHECK_US from the handler's start: at high speed the host refills a freed FIFO half before
+ * the CPU has read the other (512 bytes), so the loop ran a whole 8 KiB drive transfer, 330-350 us in one interrupt
+ * on the unit (2026-11-27), past two microframes' SOFs, which USB audio moves its packets on. After that the bits
+ * stay pending in the wrapper and interrupt again at once (the end of interrupt), where SOF goes first. */
 static inline uint_fast8_t musb_dcd_int_pending(uint8_t rhport, int is_rx)
 {
-    uint32_t bits = ENAGA_REG(ENAGA_USB0_INTMASKEDR) & (is_rx ? 0x1E00u : 0x1Fu);
+    uint32_t bits;
     (void)rhport;
+    if (tsc_read() - enaga_musb_entered > ENAGA_MUSB_RECHECK_US * 372u) return 0;
+    bits = ENAGA_REG(ENAGA_USB0_INTMASKEDR) & (is_rx ? 0x1E00u : 0x1Fu);
     ENAGA_REG(ENAGA_USB0_INTCLRR) = bits;
     return (uint_fast8_t)(is_rx ? bits >> 8 : bits);
 }
