@@ -735,8 +735,8 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     - The computer should list the audio device again, now through its USB Audio 2.0 driver (Device Manager: "USB
       Audio 2.0" or the device's name under Sound, video and game controllers), 2 channels, 48 kHz, 16 bits, both
       directions; MIDI and the debug port as in step 24, `USB_SPEED HIGH`.
-    - Record from it (CHECK plays its tone on the AUDIO page) and play to it, as in step 21: clean, in tune, no
-      clicks for a minute or more. `tools/usb_debug.py status` before and after: `USB_AUDIO_IN ... LATE` and
+    - Playback and recording as in step 21 (STEP 14 for the computer's input, STEP 1-3 for the tones): clean, in
+      tune, no clicks for a minute or more. `tools/usb_debug.py status` before and after: `USB_AUDIO_IN ... LATE` and
       `UNDERRUNS`, `USB_AUDIO_OUT ... OVERRUNS` and `UNDERRUNS` should not grow while streaming.
     - With the recording still running, open USB DRIVE and copy a large file to the card and back: the recording
       should stay clean, the counters as above, and `USB_ISR ... MAX_US` well under 125 (it was 330-350 during
