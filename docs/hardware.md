@@ -712,4 +712,15 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
       `/RECORD/TAKE001.WAV`, OK again stops; F1 changes the format between takes. Check the files play on the
       computer (USB DRIVE) and sound like the input.
 
+24. **High speed (branch `high-speed-spike`), on Windows, on a rear port:** SETTINGS, USB SPEED (the last line),
+    HIGH. The unit leaves the computer for a moment and comes back.
+    - It should run at high speed: `tools/usb_debug.py status` gives `USB_SPEED HIGH` (a USB tree viewer on the
+      computer shows the same). The audio device is gone (expected: no audio at high
+      speed yet); MIDI and the debug port should work as before (`tools/usb_debug.py log`, a MIDI monitor).
+    - USB DRIVE: copy a large file (100 MB or more) to the card and back, and time both. Then report the four
+      `USB_DRIVE_...` lines and `USB_ISR` from `tools/usb_debug.py status` taken before leaving the page.
+      Expected faster than full speed's 0.9 / 1.0 MiB/s, perhaps 2 writing and 4-7 reading.
+    - Back to USB SPEED FULL: the unit reconnects at full speed and the audio device returns.
+    - If HIGH never shows up as high speed, or the unit does not come back, report what the computer shows.
+
 Afterwards the official update restores the unit ("Installing and recovery").

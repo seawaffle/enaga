@@ -770,7 +770,9 @@ void dcd_remote_wakeup(uint8_t rhport) {
 void dcd_connect(uint8_t rhport)
 {
   musb_regs_t* musb_regs = MUSB_REGS(rhport);
-  musb_regs->power |= TUD_OPT_HIGH_SPEED ? MUSB_POWER_HSENAB : 0;
+  /* Enaga: high speed only when the port allows it (the USB SPEED setting); HSENAB is set by the core's reset */
+  if (TUD_OPT_HIGH_SPEED && musb_dcd_high_speed_allowed(rhport)) musb_regs->power |= MUSB_POWER_HSENAB;
+  else musb_regs->power &= (uint8_t) ~MUSB_POWER_HSENAB;
   musb_regs->power |= MUSB_POWER_SOFTCONN;
 }
 
@@ -825,8 +827,11 @@ bool dcd_edpt_open(uint8_t rhport, tusb_desc_endpoint_t const * ep_desc) {
    * interrupt loads the next, and a host's IN (or OUT) meanwhile is NAKed; Windows then waits about 0.4 ms
    * before trying again, and USB DRIVE moved one packet per 0.42 ms, 0.15 MiB/s (unit, 2026-11-25). Double-buffered
    * the next packet is already there. The TX side completes transfers without waiting for the FIFO to empty
-   * (process_epin_isr): waiting for that lost every IN completion before (unit session 6, round 3). */
-  TU_ASSERT(hwfifo_config(musb, epn, is_rx, mps, ep_desc->bmAttributes.xfer == TUSB_XFER_BULK));
+   * (process_epin_isr): waiting for that lost every IN completion before (unit session 6, round 3). The port may
+   * keep an endpoint single-buffered (musb_dcd_double_packet): at high speed the FIFO RAM holds two 512-byte
+   * packets for only some of them. */
+  TU_ASSERT(hwfifo_config(musb, epn, is_rx, mps, ep_desc->bmAttributes.xfer == TUSB_XFER_BULK
+                                                 && musb_dcd_double_packet(rhport, epn, mps)));
   musb->intren_ep[is_rx] |= TU_BIT(epn);
 
   return true;

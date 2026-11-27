@@ -77,6 +77,8 @@ void usb_init(void);
 void usb_isr(void);
 int  usb_poll(u32 ms);                        /* main loop: returns the MIDI bytes received */
 int  usb_configured(void);                    /* a host has configured the device */
+int  usb_speed_high(void);                    /* configured at high speed */
+void usb_set_high_speed(int on);              /* the USB SPEED setting: reconnects if it changed after usb_init */
 u32  usb_midi_tx_free(void);
 int  usb_midi_stalled(void);                   /* the host has stopped taking MIDI out */
 int  usb_midi_send(const u8 *data, u32 bytes);

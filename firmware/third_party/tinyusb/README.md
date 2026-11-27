@@ -28,3 +28,7 @@ Local changes, each marked `Enaga:` in the source:
   out (`tests/test_usb.py`), which is how USB audio hung computers that set the sampling rate.
 - `src/class/midi/midi_device.c`: real-time bytes (F8-FF) written as a stream go out as CIN 0xF (single byte), as
   USB MIDI 1.0 table 4-1 has them; TinyUSB sent them as CIN 0x5 (single-byte system common).
+- `src/portable/mentor/musb/dcd_musb.c`: `dcd_connect` sets HSENAB only when the port's
+  `musb_dcd_high_speed_allowed` says so, and clears it otherwise (the core's reset sets it), for the USB SPEED
+  setting; and bulk endpoints are double-buffered unless the port's `musb_dcd_double_packet` says no (MIDI at high
+  speed, for the FIFO RAM).

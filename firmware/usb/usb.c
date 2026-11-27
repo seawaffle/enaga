@@ -25,6 +25,13 @@
  * used by FatFs and the computer at once: the menu stops the app and unmounts it first (menu.c). Reads and writes run
  * in usb_poll, in the main loop, straight on the SD driver.
  *
+ * Speed (docs/design.md "High speed"): the USB SPEED setting. FULL connects at full speed with the configuration
+ * above. HIGH lets the core chirp, and a high-speed port then gets a second configuration: MIDI and the drive with
+ * 512-byte bulk packets, and no audio until USB audio speaks UAC2 at high speed (UAC1 there is undocumented on
+ * Windows, and too small for 8 channels). A full-speed port gets the full-speed one either way. Both are offered
+ * as USB 2.0 asks: the device qualifier and the other speed's configuration. A change of the setting reconnects
+ * (usb_set_high_speed): the computer sees the unit unplugged for USB_RECONNECT_MS.
+ *
  * USB IDs: ENAGA_USB_VID / ENAGA_USB_PID. Until the pid.codes product ID is granted these are TinyUSB's test
  * values, not for release (docs/design.md "Open items"). */
 
@@ -35,6 +42,7 @@
 
 u32 usb_tx_lost;                               /* MIDI out bytes dropped: the queue was full */
 int usb_phy_status = 1;                         /* 0 the PHY started; -1 it did not (PSC or PHY clock); 1 not yet */
+int usb_high_speed;                             /* the USB SPEED setting: HIGH (musb_enaga.h); read at each connect */
 
 int enaga_usb_phy_start(void)                  /* the original firmware's order (musb_enaga.h) */
 {
@@ -50,10 +58,10 @@ int enaga_usb_phy_start(void)                  /* the original firmware's order 
     while (!(REG32(ENAGA_CFGCHIP2) & (1u << 17)))   /* USB0PHYCLKGD: within 10 ms on the unit (HW-59) */
         if (tsc_read() - start > 50u * TICKS_PER_MS) return -1;
     REG32(ENAGA_USB0_INTCLRR) = ENAGA_USB0_SOURCES;
-    REG8(ENAGA_USB0 + 0x401) = 0x00;           /* POWER: HSENAB off. It is on after reset, and the original firmware
-                                                * writes 0x40 here; left on, the core chirps and a computer runs it at
-                                                * high speed, where the full-speed descriptors mean other things
-                                                * (bInterval 1 = 125 us, bulk at 64 bytes): unit session 6 */
+    REG8(ENAGA_USB0 + 0x401) = 0x00;           /* POWER: HSENAB off until dcd_connect, which sets it for USB SPEED
+                                                * HIGH. It is on after reset, and the original firmware writes 0x40
+                                                * here; on with full-speed descriptors only, a computer ran the unit at
+                                                * high speed, where they mean other things (unit session 6) */
     REG8(ENAGA_USB0 + 0x40B) = 0x27;           /* INTRUSBE: suspend, resume, reset, disconnect (no SOF) */
     REG32(ENAGA_USB0_INTMSKSETR) = ENAGA_USB0_SOURCES;
     usb_phy_status = 0;
@@ -356,9 +364,9 @@ int32_t tud_msc_scsi_cb(uint8_t lun, uint8_t const scsi_cmd[16], void *buffer, u
 
 /* ---- the stack ---- */
 
-void usb_init(void)
+void usb_init(void)                            /* after settings_load: usb_high_speed is the setting */
 {
-    const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_FULL };
+    const tusb_rhport_init_t init = { .role = TUSB_ROLE_DEVICE, .speed = TUSB_SPEED_HIGH };
     enaga_usb_phy_start();                     /* first: TinyUSB's dcd_init touches the core before its PHY hook,
                                                 * and the core must be powered on (PSC1) before any access */
     tusb_init(0, &init);
@@ -377,10 +385,28 @@ void usb_isr(void)
     if (us > usb_isr_max_us) usb_isr_max_us = us;
 }
 
+/* USB SPEED changed (settings.c): before usb_init, only noted; after, a reconnect, so the next bus reset chirps
+ * or not. Disconnected for USB_RECONNECT_MS, long enough for any computer to see the unit go. */
+#define USB_RECONNECT_MS 300u
+static u32 reconnect_at;                       /* timer_ms to connect again; 0 none waiting */
+
+void usb_set_high_speed(int on)
+{
+    if (on == usb_high_speed) return;
+    usb_high_speed = on;
+    if (!tud_inited()) return;
+    tud_disconnect();
+    reconnect_at = timer_ms() | 1u;
+}
+
 int usb_poll(u32 ms)                           /* main loop: returns the MIDI bytes received */
 {
     u8 buffer[64], cable;
     u32 n, i, got = 0;
+    if (reconnect_at && timer_ms() - reconnect_at >= USB_RECONNECT_MS) {
+        reconnect_at = 0;
+        tud_connect();
+    }
     tud_task_ext(0, false);
     drive_work();
     while ((n = tud_midi_n_demux_stream_read(0, &cable, buffer, sizeof buffer)) > 0) {
@@ -407,6 +433,8 @@ int usb_poll(u32 ms)                           /* main loop: returns the MIDI by
 
 int usb_configured(void) { return tud_mounted(); }
 
+int usb_speed_high(void) { return tud_mounted() && tud_speed_get() == TUSB_SPEED_HIGH; }
+
 /* ---- TinyUSB's hooks ---- */
 
 uint32_t tusb_time_millis_api(void) { return timer_ms(); }
@@ -430,9 +458,24 @@ static const tusb_desc_device_t device_descriptor = {
 
 const uint8_t *tud_descriptor_device_cb(void) { return (const uint8_t *)&device_descriptor; }
 
-/* One AudioControl interface for the audio function: its header lists MIDI streaming and the two audio streaming
- * interfaces (TinyUSB's MIDI driver takes the AudioControl interface with the MIDI streaming one right after it;
- * usb_audio.c takes 2 and 3). Then mass storage. */
+/* The device qualifier (USB 2.0 9.6.2): the device at the speed it is not running at, which is the same. */
+static const tusb_desc_device_qualifier_t device_qualifier = {
+    .bLength = sizeof(tusb_desc_device_qualifier_t),
+    .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
+    .bcdUSB = 0x0200,
+    .bDeviceClass = 0,
+    .bDeviceSubClass = 0,
+    .bDeviceProtocol = 0,
+    .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
+    .bNumConfigurations = 1,
+    .bReserved = 0,
+};
+
+const uint8_t *tud_descriptor_device_qualifier_cb(void) { return (const uint8_t *)&device_qualifier; }
+
+/* Full speed: one AudioControl interface for the audio function: its header lists MIDI streaming and the two audio
+ * streaming interfaces (TinyUSB's MIDI driver takes the AudioControl interface with the MIDI streaming one right
+ * after it; usb_audio.c takes 2 and 3). Then mass storage. */
 enum { ITF_AUDIO_CONTROL, ITF_MIDI_STREAMING, ITF_AUDIO_OUT, ITF_AUDIO_IN, ITF_DRIVE, ITF_COUNT };
 #define AC_LEN       (11 + 12 + 9 + 12 + 9)  /* header, then each direction's input and output terminal */
 #define MS_LEN       (9 + 7 + 2 * TUD_MIDI_DESC_JACK_LEN + 2 * TUD_MIDI_DESC_EP_LEN(2))
@@ -473,10 +516,45 @@ static const uint8_t configuration_descriptor[] = {
 };
 _Static_assert(sizeof configuration_descriptor == CONFIG_LENGTH, "the configuration's length");
 
+/* High speed: the AudioControl interface lists MIDI streaming alone; then mass storage. Bulk packets are 512 bytes,
+ * as high speed requires. */
+enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_DRIVE, HS_ITF_COUNT };
+#define HS_AC_LEN 9                            /* the header alone */
+#define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 9 + HS_AC_LEN + MS_LEN + TUD_MSC_DESC_LEN)
+
+static const uint8_t hs_configuration_descriptor[] = {
+    TUD_CONFIG_DESCRIPTOR(1, HS_ITF_COUNT, 0, HS_CONFIG_LENGTH, TUSB_DESC_CONFIG_ATT_SELF_POWERED, 100),
+    9, TUSB_DESC_INTERFACE, HS_ITF_AUDIO_CONTROL, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_CONTROL, 0, 0,
+    9, TUSB_DESC_CS_INTERFACE, 0x01, U16_TO_U8S_LE(0x0100), U16_TO_U8S_LE(HS_AC_LEN), 1, HS_ITF_MIDI_STREAMING,
+    9, TUSB_DESC_INTERFACE, HS_ITF_MIDI_STREAMING, 0, 2, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_MIDI_STREAMING, 0, 0,
+    7, TUSB_DESC_CS_INTERFACE, MIDI_CS_INTERFACE_HEADER, U16_TO_U8S_LE(0x0100),
+    U16_TO_U8S_LE(7 + 2 * TUD_MIDI_DESC_JACK_LEN + 2 * TUD_MIDI_DESC_EP_LEN(2)),
+    TUD_MIDI_DESC_JACK_DESC(1, 0),
+    TUD_MIDI_DESC_JACK_DESC(2, 3),
+    TUD_MIDI_DESC_EP(EP_MIDI_OUT, 512, 2), TUD_MIDI_JACKID_IN_EMB(1), TUD_MIDI_JACKID_IN_EMB(2),
+    TUD_MIDI_DESC_EP(EP_MIDI_IN, 512, 2), TUD_MIDI_JACKID_OUT_EMB(1), TUD_MIDI_JACKID_OUT_EMB(2),
+    TUD_MSC_DESCRIPTOR(HS_ITF_DRIVE, 0, EP_DRIVE_OUT, EP_DRIVE_IN, 512),
+};
+_Static_assert(sizeof hs_configuration_descriptor == HS_CONFIG_LENGTH, "the high-speed configuration's length");
+
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index)
 {
     (void)index;
-    return configuration_descriptor;
+    return tud_speed_get() == TUSB_SPEED_HIGH ? hs_configuration_descriptor : configuration_descriptor;
+}
+
+/* The configuration at the other speed, as OTHER_SPEED_CONFIGURATION (type 7). Asked for only by a high-speed-capable
+ * host; at full speed it says what high speed would give (USB 2.0 9.6.4). */
+const uint8_t *tud_descriptor_other_speed_configuration_cb(uint8_t index)
+{
+    static uint8_t other[sizeof configuration_descriptor > sizeof hs_configuration_descriptor
+                         ? sizeof configuration_descriptor : sizeof hs_configuration_descriptor];
+    const uint8_t *from = tud_speed_get() == TUSB_SPEED_HIGH ? configuration_descriptor : hs_configuration_descriptor;
+    u32 i, n = tud_speed_get() == TUSB_SPEED_HIGH ? sizeof configuration_descriptor : sizeof hs_configuration_descriptor;
+    (void)index;
+    for (i = 0; i < n; i++) other[i] = from[i];
+    other[1] = TUSB_DESC_OTHER_SPEED_CONFIG;
+    return other;
 }
 
 /* Strings: 0 the language (English, US), 1 the maker, 2 the product with the device's name ("Enaga SmplTrek"),

@@ -12,8 +12,9 @@
  * PHY and start-up: as the original firmware (smpltrek-re HW-12, docs/04-hardware-access.md "USB device"): CFGCHIP2
  * = 0x0972 (24 MHz reference, PHY clock from AUXCLK, data polarity normal, PHY PLL on, VBUS and session comparators
  * on, no OTG override), PSC1 module 1, CTRLR reset, the PHY's clock-good bit (CFGCHIP2 bit 17), then the masks.
- * Full speed: HSENAB in POWER is set by the core's reset and cleared in enaga_usb_phy_start, as the original firmware
- * does by writing POWER = 0x40 (TinyUSB only ORs SOFTCONN in, so it would stay on and the unit run at high speed). The event is 19 (USB0_INT), on CPU interrupt 10 (usb.c). */
+ * Speed: HSENAB in POWER is set by the core's reset; dcd_connect sets or clears it as the USB SPEED setting allows
+ * (musb_dcd_high_speed_allowed), and the next bus reset chirps for high speed or not. The event is 19 (USB0_INT), on
+ * CPU interrupt 10 (usb.c). */
 #ifndef MUSB_ENAGA_H
 #define MUSB_ENAGA_H
 
@@ -48,6 +49,22 @@ extern volatile uint32_t enaga_musb_out_packets[5], enaga_musb_out_gap_us[5];
  * packet is read, whether the next was already waiting (backlog: the interrupt was late) or not. */
 extern volatile uint32_t enaga_musb_in_empty[5], enaga_musb_in_queued[5], enaga_musb_out_backlog[5], enaga_musb_out_alone[5];
 extern int usb_phy_status;                    /* usb.c: 0 once started */
+extern int usb_high_speed;                    /* usb.c: the USB SPEED setting allows high speed */
+
+static inline int musb_dcd_high_speed_allowed(uint8_t rhport)
+{
+    (void)rhport;
+    return usb_high_speed;
+}
+
+/* Bulk FIFOs hold two packets, except MIDI's (endpoint 1) at high speed: two 512-byte packets each for MIDI and the
+ * drive both ways, with EP0, would not leave room for audio in the 4 KiB (docs/design.md "High speed"). The drive's
+ * stay double-buffered, as its speed needs. */
+static inline int musb_dcd_double_packet(uint8_t rhport, unsigned epnum, unsigned mps)
+{
+    (void)rhport;
+    return !(epnum == 1 && mps > 64);
+}
 
 static inline void musb_dcd_phy_init(uint8_t rhport)
 {
