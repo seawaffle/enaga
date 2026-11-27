@@ -1500,11 +1500,13 @@ The `_memory` functions give the floats of zeroed memory the `_init` functions n
 - **C++20** with `-fno-exceptions -fno-rtti`, and C11. The freestanding standard library: `<array>`,
   `<algorithm>`, `<span>`, `<optional>`, `<variant>`, `<type_traits>`, `<bit>`, `<atomic>`, `<numbers>`,
   `<cstdint>` and the like. No allocating containers (`std::vector`, `std::string`), no iostreams.
-- **`<atomic>`: 32-bit types only for read-modify-write.** `fetch_add`, `exchange` and `compare_exchange` on
-  32-bit types work, and are atomic against the audio interrupt (GCC puts the load, change and store in branch
-  delay slots, where the C674x takes no interrupt). On 8- and 16-bit types they compile but fail to link
-  (`__atomic_fetch_add_1`, `__atomic_compare_exchange_1`, ...), as there is no libatomic. Loads and stores work at
-  any size.
+- **`<atomic>`: up to 32 bits.** `fetch_add` and the other read-modify-writes, `exchange` and `compare_exchange`
+  work on 8-, 16- and 32-bit types (and the older `__sync_*` built-ins), atomic against the audio interrupt: GCC
+  puts a 32-bit load, change and store in branch delay slots, where the C674x takes no interrupt, and the runtime
+  does the narrower ones as a 32-bit compare-exchange of the word holding them. Loads and stores work at any size.
+  64-bit read-modify-write still fails to link (`__atomic_fetch_add_8`, ...). The toolchains of v0.4.0 and
+  earlier miscompiled `compare_exchange` (a loop around it could spin forever), and the runtime had no 8- or 16-bit
+  read-modify-write: rebuild with the new toolchain and SDK.
 - **Memory:** `new`, `delete`, `malloc` and `free` work on the app's heap (everything above the image, about
   124 MiB). Running out in `new` calls `fatal("out of memory")`; `new (std::nothrow)` (from `<new>`) and `malloc`
   return `nullptr` instead.

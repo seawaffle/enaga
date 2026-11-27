@@ -179,6 +179,98 @@ int64_t __c6xabi_remlli(int64_t n, int64_t d) {   // the sign of the dividend, a
 
 void abort(void) { enaga::fatal("abort"); }
 
+// Atomic read-modify-write on bytes and halfwords. GCC's C6000 back end does it inline for 32-bit words only (the
+// load, change and store in a branch's delay slots, where the C674x takes no interrupt) and calls libatomic's
+// __atomic_*_1/_2 and libgcc's __sync_*_1/_2 for the narrower ones; neither library is linked. These are a 32-bit
+// compare-exchange, which GCC does inline in the same way, of the aligned word holding the value, retried if
+// anything in that word changed meanwhile (the other context's write to a neighbour too, which is kept): atomic
+// against the audio interrupt, as the 32-bit operations are. Plain loads and stores of every size are already
+// atomic, and test-and-set is inline. --gc-sections drops whatever an app does not use. The memory orders are
+// all sequentially consistent here: one core, and the compare-exchange is a full barrier for the compiler.
+// They are defined under other names and given the library's by asm labels, as GCC treats the names as builtins.
+extern "C++" {
+namespace {
+template <typename T> struct Lane {
+    volatile uint32_t *word;
+    unsigned shift;
+    uint32_t mask;
+    explicit Lane(volatile void *p) {
+        uintptr_t at = reinterpret_cast<uintptr_t>(p);
+        word = reinterpret_cast<volatile uint32_t *>(at & ~uintptr_t(3));
+        shift = unsigned(at & 3) * 8;                // little-endian: the byte at offset k is bits 8k up
+        mask = uint32_t(T(~T(0))) << shift;
+    }
+    T of(uint32_t w) const { return T(w >> shift); }
+    uint32_t with(uint32_t w, T v) const { return (w & ~mask) | (uint32_t(v) << shift); }
+    bool swap(uint32_t &seen, uint32_t next) const {
+        return __atomic_compare_exchange_n(word, &seen, next, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    }
+};
+
+template <typename T, typename Op> T change(volatile void *p, Op op, bool want_new) {
+    Lane<T> lane(p);
+    uint32_t seen = *lane.word;
+    T before, after;
+    do {
+        before = lane.of(seen);
+        after = op(before);
+    } while (!lane.swap(seen, lane.with(seen, after)));
+    return want_new ? after : before;
+}
+
+template <typename T> bool compare_exchange(volatile void *p, T *expected, T desired) {
+    Lane<T> lane(p);
+    uint32_t seen = *lane.word;
+    for (;;) {
+        T now = lane.of(seen);
+        if (now != *expected) { *expected = now; return false; }
+        if (lane.swap(seen, lane.with(seen, desired))) return true;
+    }
+}
+}  // namespace
+}  // extern "C++"
+
+#define ENAGA_ATOMIC_OPS(N, T)                                                                                        \
+    T enaga_atomic_exchange_##N(volatile void *p, T v, int) __asm__("__atomic_exchange_" #N);                        \
+    T enaga_atomic_exchange_##N(volatile void *p, T v, int) { return change<T>(p, [v](T) { return v; }, false); }   \
+    bool enaga_atomic_compare_exchange_##N(volatile void *p, void *e, T d, bool, int, int)                          \
+        __asm__("__atomic_compare_exchange_" #N);                                                                    \
+    bool enaga_atomic_compare_exchange_##N(volatile void *p, void *e, T d, bool, int, int) {                        \
+        return compare_exchange<T>(p, static_cast<T *>(e), d);                                                       \
+    }                                                                                                                 \
+    T enaga_sync_val_cas_##N(volatile void *p, T o, T n) __asm__("__sync_val_compare_and_swap_" #N);                 \
+    T enaga_sync_val_cas_##N(volatile void *p, T o, T n) { compare_exchange<T>(p, &o, n); return o; }               \
+    bool enaga_sync_bool_cas_##N(volatile void *p, T o, T n) __asm__("__sync_bool_compare_and_swap_" #N);           \
+    bool enaga_sync_bool_cas_##N(volatile void *p, T o, T n) { return compare_exchange<T>(p, &o, n); }              \
+    T enaga_sync_lock_tas_##N(volatile void *p, T v) __asm__("__sync_lock_test_and_set_" #N);                        \
+    T enaga_sync_lock_tas_##N(volatile void *p, T v) { return change<T>(p, [v](T) { return v; }, false); }
+#define ENAGA_ATOMIC_OP(N, T, NAME, EXPR)                                                                             \
+    T enaga_atomic_fetch_##NAME##_##N(volatile void *p, T v, int) __asm__("__atomic_fetch_" #NAME "_" #N);           \
+    T enaga_atomic_fetch_##NAME##_##N(volatile void *p, T v, int) {                                                  \
+        return change<T>(p, [v](T x) { return T(EXPR); }, false);                                                    \
+    }                                                                                                                 \
+    T enaga_atomic_##NAME##_fetch_##N(volatile void *p, T v, int) __asm__("__atomic_" #NAME "_fetch_" #N);           \
+    T enaga_atomic_##NAME##_fetch_##N(volatile void *p, T v, int) {                                                  \
+        return change<T>(p, [v](T x) { return T(EXPR); }, true);                                                     \
+    }                                                                                                                 \
+    T enaga_sync_fetch_##NAME##_##N(volatile void *p, T v) __asm__("__sync_fetch_and_" #NAME "_" #N);                \
+    T enaga_sync_fetch_##NAME##_##N(volatile void *p, T v) { return change<T>(p, [v](T x) { return T(EXPR); }, false); } \
+    T enaga_sync_##NAME##_fetch_##N(volatile void *p, T v) __asm__("__sync_" #NAME "_and_fetch_" #N);                \
+    T enaga_sync_##NAME##_fetch_##N(volatile void *p, T v) { return change<T>(p, [v](T x) { return T(EXPR); }, true); }
+#define ENAGA_ATOMIC_SIZE(N, T)                                                                                       \
+    ENAGA_ATOMIC_OPS(N, T)                                                                                            \
+    ENAGA_ATOMIC_OP(N, T, add, x + v)                                                                                 \
+    ENAGA_ATOMIC_OP(N, T, sub, x - v)                                                                                 \
+    ENAGA_ATOMIC_OP(N, T, and, x & v)                                                                                 \
+    ENAGA_ATOMIC_OP(N, T, or, x | v)                                                                                  \
+    ENAGA_ATOMIC_OP(N, T, xor, x ^ v)                                                                                 \
+    ENAGA_ATOMIC_OP(N, T, nand, ~(x & v))
+ENAGA_ATOMIC_SIZE(1, uint8_t)
+ENAGA_ATOMIC_SIZE(2, uint16_t)
+#undef ENAGA_ATOMIC_SIZE
+#undef ENAGA_ATOMIC_OP
+#undef ENAGA_ATOMIC_OPS
+
 // C++ ABI. Guards assume one context (statics are not initialised from the audio callback).
 void __cxa_pure_virtual(void) { enaga::fatal("pure virtual call"); }
 void __cxa_deleted_virtual(void) { enaga::fatal("deleted virtual call"); }

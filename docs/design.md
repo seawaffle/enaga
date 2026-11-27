@@ -2806,3 +2806,32 @@ TI's compiler installed: the SDK carries `runtime/prebuilt` (cl6x 8.5.0.LTS). Ch
 checksum; the SmplTrek image byte for byte the local build of 7487bbf; the sampler and recorder built from the
 SDK and toolchain alone, with no cl6x, identical (bar the name field) to the repository's cl6x builds, the build
 tool saying it linked the prebuilt library. The release page has a written description.
+
+### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
+
+`std::atomic<uint8_t>` and `<uint16_t>` read-modify-writes compiled but failed to link: GCC's C6000 back end does
+only 32-bit words inline (in a branch's delay slots, where the C674x takes no interrupt) and calls libatomic's
+`__atomic_*_1/_2` and libgcc's `__sync_*_1/_2` for narrower types, and neither is linked. The runtime now has them
+(`runtime/runtime.cpp`): a 32-bit compare-exchange of the aligned word holding the value, retried if anything in
+the word changed, so a neighbouring byte written meanwhile is kept. Defined under other names with asm labels, as
+GCC treats the library names as builtins. Loads, stores and test-and-set were already inline and atomic; 64-bit
+read-modify-write still has no library (`__atomic_*_8`).
+- **GCC's compare-and-swap was miscompiled.** Its pattern (`*sync_compare_and_swapsi`, `config/c6x/sync.md`)
+  wrote the comparison's predicate into operand 2, the expected value, which it declares only as an input; its own
+  scratch predicate (operand 4) went unused. Wherever the allocator kept the expected value in that register, the
+  code after the swap compared the 0/1 predicate with the loaded word: a compare-exchange loop on a 32-bit atomic
+  then never ended (unless the value was 0 or 1). `exchange` is built from the same pattern and was correct only by
+  allocation luck. The runtime's first narrow atomics hung on it on the emulator. Fixed by
+  `tools/patches/gcc-13.3.0-tic6x-cas-predicate.patch` (the predicate into the scratch), applied by
+  `build_tic6x_gcc.sh`; the release workflow's toolchain cache key covers `tools/patches/`, so the next release
+  builds and packages the patched compiler. Toolchains of v0.4.0 and earlier have the bug.
+- **No effect on existing code:** the firmware and all five examples are byte-identical built by the old and new
+  compiler, and identical with and without the runtime's additions (`--gc-sections` drops what an app does not
+  use).
+- **Test** (`test_atomics.py`, `tests/apps/atomics`): every operation's result, wrapping, compare-exchange's two
+  outcomes, the `__sync` forms and the neighbouring bytes at every offset in one context; then `audio()` and the
+  main loop race on a byte and a halfword counter (fetch_add, and a compare-exchange loop) for 1.2 million main-side
+  and about 31,000 audio-side updates: none lost. The control, a plain 32-bit counter raced the same way, loses
+  thousands. A plain increment loop turned out to be atomic by accident (GCC fits the load, add and store into the
+  loop branch's delay slots, and a pending branch holds interrupts off), so the control's read and write straddle
+  a call to straight-line code.
