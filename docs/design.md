@@ -508,8 +508,8 @@ firmware and recording to WAV files. Still owed on a unit besides E5's exit: che
 channels' timing).
 
 High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting); the first step, MIDI and the
-drive at high speed, is on branch `high-speed-spike`, emulator-tested as far as its host allows and owed on the
-unit (checklist step 24).
+drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
+DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). Next: UAC2 stereo.
 
 ## Open items
 
@@ -624,7 +624,8 @@ unit (checklist step 24).
      high speed, chosen by the speed the port negotiates; a USB SPEED setting (FULL, HIGH) for hosts that cannot
      take UAC2 at high speed (Windows before 10 1703). Microsoft's OS 2.0 alternate enumeration could pick UAC1
      for Windows 8.1-10 1607 automatically; not unless someone asks. Spike first (MIDI and the drive at high
-     speed, log "High speed: the spike"), then UAC2 stereo, then the channels.
+     speed, log "High speed: the spike"; passed on the unit 2026-11-27, log "High speed on the unit"), then UAC2
+     stereo, then the channels.
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
@@ -640,6 +641,8 @@ unit (checklist step 24).
   0.67 MiB/s writing, 0.92 reading; the front port's chipset controller was the slowness. The SD card now overlaps
   the USB transfer (log, "The card beside the packets"): on the unit 0.92 MiB/s writing and 1.02 reading (audio
   off), 0.80 and 0.84 (on), near full speed's ceiling. Full speed is done; more needs high speed (step 3).
+  At high speed (USB SPEED HIGH, 2026-11-27, log "High speed on the unit"): 3.0 MiB/s writing, 6.9 reading, the
+  card the limit.
   - Earlier plan: the user started a Claude session on the Windows PC with a read-only brief: raw sectors 0-63 and
     the partition start over USB vs a card reader, a USBPcap capture of drive mount / playback / recording, and
     scripted play / record tests. Debug from its evidence. Also ask whether STATUS showed a crash row.
@@ -2910,3 +2913,33 @@ speed, UAC2 at high speed (later), and a USB SPEED setting.
   accept bulk packets of up to 512 bytes (the endpoint's wMaxPacketSize), as `usb_enumerate` now caps them at 64.
 - **On the unit** (checklist step 24): USB SPEED HIGH on a rear port; check the speed (`USB_SPEED`), MIDI and the
   debug port, then time a copy to and from USB DRIVE with the `USB_DRIVE_...` lines; back to FULL, audio returns.
+
+### High speed on the unit (2026-11-27)
+
+Checklist step 24, on Windows 11 (build 26200), build 1842a5a; `~/smpltrek-debug/high-speed/FINDINGS-high-speed.md`
+on the user's machine. **High speed works.** 100 MiB copies, each read back matching the source's hash:
+
+| Copy | Port | Write MiB/s | Read MiB/s | Mount s |
+|---|---|---|---|---|
+| Full speed, audio off | rear (AMD 15B7) | 0.909 | 1.016 | 8.1, 7.9 |
+| High speed | rear | 2.993 | 6.940 | 1.7, 1.7 |
+| High speed, again | rear | 2.809 | 6.938 | 1.7, 1.7 |
+| High speed | front (AMD 43FC) | 2.967 | 6.976 | 1.7, 1.6 |
+
+- `USB_SPEED HIGH` after USB SPEED HIGH; Windows re-enumerated with no prompt or warning (the mass storage
+  interface becomes MI_02, a new disk instance, `wpdfs.inf` installed once). The audio endpoints left and came
+  back with FULL (one under a new endpoint ID); MIDI's devices kept their IDs. The debug port's large packets
+  (`screen`, `log`) work at high speed. No eject failed; `USB_DRIVE ERRORS`, `CRASH`, `USB_MIDI_LOST` and SD errors
+  0 throughout (66 `status` runs).
+- **The card is now the limit, not USB.** Reading, `R SD_MS` is 11.9 s of 14.4 (the card gives about 8.4 MiB/s at
+  the 23 MHz data clock, `mmcsd.c`); writing, `W SD_MS` is 28.3 s of 33.4 (about 3.5 MiB/s, the card's busy
+  time). Faster still would mean the card's high-speed mode (CMD6, 46.5 MHz) or longer multi-block writes; not
+  planned.
+- **The interrupt during high-speed writes:** `USB_ISR MAX_US` rose to 327-347 us (5-8 at full speed; 15 while
+  reading), 4.0 s of interrupt time in a 33 s write (12%). The OUT path reads 512-byte packets from the FIFO in the
+  interrupt, several per entry when they back up (`OUT_BACKLOG` +174,000). Harmless now (no audio at high speed),
+  but **for UAC2:** an interrupt that long spans almost three microframes; look at it before audio and the drive
+  share high speed (the USB DRIVE page stops the app, but USB audio keeps running).
+- `USB_AUDIO_IN UNDERRUNS` rose at each speed change or replug (0, 101, 754, 1082) and at no other time: the host
+  stopping the stream at the disconnect. `LATE` stayed 0.
+- `SD SLOW 375 MS` and `378 MS` in the log during the full-speed mounts, as before.
