@@ -54,6 +54,7 @@ class UsbAudio(unittest.TestCase):
     N, PER_MS = 48, 1                            # frames a packet, packets a millisecond
     ITF_OUT, ITF_IN = 2, 3
     IN_FRAME = 4                                 # bytes a frame to the computer: Main
+    ALT_IN = 1                                   # the IN interface's alternate setting that streams
     SETTINGS = "USB SPEED=FULL\n"               # SETTINGS.TXT on the card (HIGH is the default)
 
     def setUp(self):
@@ -91,7 +92,7 @@ class UsbAudio(unittest.TestCase):
             out_packets, self.sent = packets(self.sent, self.ms(4))        # kept in hand: the host never runs dry
             self.emu.cpu.usb_iso_stream_out(EP_OUT, out_packets)
         if into:
-            self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 1)["status"], "ok")
+            self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, self.ALT_IN)["status"], "ok")
             self.emu.cpu.usb_iso_stream_in(EP_IN, 100_000 * self.PER_MS, wait=False)   # a token every (micro)frame
 
     def stream(self, sizes):
@@ -245,12 +246,12 @@ class UsbAudio(unittest.TestCase):
         in the FIFO beside the next one."""
         self.usb_input()
         before = self.emu.cpu.usb_state()["iso_double_sends"]
-        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 1)["status"], "ok")
+        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, self.ALT_IN)["status"], "ok")
         self.run_ms(1)                           # SOFs load packets; no token takes them
         self.assertGreater(self.emu.cpu.usb_state()["endpoints"][2]["tx_packets"], 0)
         self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
         self.assertEqual(self.emu.cpu.usb_state()["endpoints"][2]["tx_packets"], 0)   # both halves flushed
-        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 1)["status"], "ok")
+        self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, self.ALT_IN)["status"], "ok")
         self.emu.cpu.usb_iso_stream_in(EP_IN, 100_000 * self.PER_MS, wait=False)
         rows = self.listen(100)
         self.assertEqual(self.emu.cpu.usb_state()["iso_double_sends"], before)
@@ -274,10 +275,10 @@ class UsbAudio(unittest.TestCase):
 
 class UsbAudioHighSpeed(UsbAudio):
     """The same at high speed (USB SPEED HIGH): USB Audio Class 2.0, a packet of 6 frames every microframe, the
-    streaming interfaces 3 and 4 after MIDI's function."""
+    streaming interfaces 3 and 4 after MIDI's function. To the computer stereo (alternate setting 1, Main), as
+    Windows' shared mode records it."""
     N, PER_MS = 6, 8
     ITF_OUT, ITF_IN = 3, 4
-    IN_FRAME = 36                                # Main and Out 1-8
     SETTINGS = "USB SPEED=HIGH\n"
 
     def test_descriptors(self):
@@ -285,7 +286,8 @@ class UsbAudioHighSpeed(UsbAudio):
         eps = [(e["address"], e["type"], e["max_packet"], e["alternate"], e["interval"])
                for e in self.enumeration["endpoints"]]
         self.assertIn((EP_OUT, "isochronous", 28, 1, 1), eps)                  # 7 frames, every microframe
-        self.assertIn((EP_IN, "isochronous", 252, 1, 1), eps)                 # 7 frames of 18 channels
+        self.assertIn((EP_IN, "isochronous", 28, 1, 1), eps)                  # 7 frames of stereo
+        self.assertIn((EP_IN, "isochronous", 252, 2, 1), eps)                 # 7 frames of 18 channels
         config = self.enumeration["configuration"]
         self.assertEqual(config[4], 6)                                          # six interfaces
         self.assertIn(bytes([8, 0x0B, 0, 2, 1, 1, 0, 0]), config)               # MIDI's function: 0 and 1
@@ -295,7 +297,11 @@ class UsbAudioHighSpeed(UsbAudio):
         self.assertIn(bytes([8, 0x24, 0x0A, 1, 0x01, 0x05]), config)            # the clock: internal, fixed
         self.assertIn(bytes([6, 0x24, 0x02, 1, 2, 16]), config)                 # PCM, 2-byte subslots, 16 bits
         self.assertIn(bytes([7, 5, EP_OUT, 0x09, 28, 0, 1]), config)            # isochronous, adaptive
-        self.assertIn(bytes([7, 5, EP_IN, 0x05, 252, 0, 1]), config)            # isochronous, asynchronous
+        self.assertIn(bytes([7, 5, EP_IN, 0x05, 28, 0, 1]), config)             # isochronous, asynchronous
+        self.assertIn(bytes([7, 5, EP_IN, 0x05, 252, 0, 1]), config)
+        self.assertIn(bytes([9, 4, 4, 2, 1, 1, 2, 0x20]), config)               # audio in, alternate setting 2
+        fifo = {e["number"]: e["tx_fifo"] for e in self.emu.cpu.usb_state()["endpoints"]}[3]
+        self.assertEqual((fifo["packet"], fifo["packets"]), (256, 2))           # sized for 18 channels, once
         self.assertIn(bytes([9, 4, 5, 0, 2, 8, 6, 0x50]), config)               # the drive is interface 5
         device = self.emu.cpu.usb_control((0x80, 6, 0x0100, 0), 18)
         self.assertEqual(bytes(device["data"])[4:7], bytes([0xEF, 2, 1]))      # functions in associations
@@ -381,6 +387,13 @@ class UsbAudioHighSpeed(UsbAudio):
 
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+
+class UsbAudioHighSpeedAll(UsbAudioHighSpeed):
+    """The same with all 18 channels to the computer (alternate setting 2, Main and Out 1-8): Main is the first
+    pair of each 36-byte frame."""
+    IN_FRAME = 36
+    ALT_IN = 2
+
 class UsbOutputs(unittest.TestCase):
     """Main and Out 1-8 to the computer (enaga::usb::send, outputs): 18 channels at high speed, Main alone at full
     speed. The app is tests/apps/outs."""
@@ -410,6 +423,7 @@ class UsbOutputs(unittest.TestCase):
         enumeration = self.begin("HIGH")
         eps = [(e["address"], e["max_packet"]) for e in enumeration["endpoints"]]
         self.assertIn((EP_IN, 252), eps)                                        # 7 frames of 18 channels
+        self.assertIn((EP_IN, 28), eps)                                         # and of stereo
         self.assertIn((EP_OUT, 28), eps)                                        # stereo from the computer
         config = enumeration["configuration"]
         self.assertIn(bytes([16, 0x24, 0x01, 5, 0, 1, 1, 0, 0, 0, 18, 0, 0, 0, 0, 4]), config)   # 18, no positions
@@ -417,7 +431,7 @@ class UsbOutputs(unittest.TestCase):
                          ["Main L", "Main R", "Out 1 L", "Out 1 R", "Out 8 L", "Out 8 R"])
         self.run_ms(50)
         self.assertEqual(self.emu.report()["log"][-1], "O0")                    # nobody records yet
-        self.assertEqual(self.emu.cpu.usb_set_interface(4, 1)["status"], "ok")
+        self.assertEqual(self.emu.cpu.usb_set_interface(4, 2)["status"], "ok")
         self.emu.cpu.usb_iso_stream_in(EP_IN, 8 * 2000, wait=False)
         self.run_ms(500)
         self.assertEqual(self.emu.report()["log"][-1], "O8")
@@ -453,6 +467,30 @@ class UsbOutputs(unittest.TestCase):
         self.assertEqual(self.emu.cpu.usb_set_interface(4, 0)["status"], "ok")
         self.run_ms(50)
         self.assertEqual(self.emu.report()["log"][-1], "O0")
+
+    def test_stereo_at_high_speed(self):
+        """Alternate setting 1, what Windows' shared mode records: Main alone, and outputs() 0."""
+        self.begin("HIGH")
+        self.assertEqual(self.emu.cpu.usb_set_interface(4, 1)["status"], "ok")
+        self.emu.cpu.usb_iso_stream_in(EP_IN, 8 * 1000, wait=False)
+        self.run_ms(300)
+        self.emu.cpu.usb_iso_collect(EP_IN)
+        self.run_ms(200)
+        rows = self.emu.cpu.usb_iso_collect(EP_IN)
+        self.assertEqual({len(r["data"]) for r in rows}, {24})                  # 6 frames of Main
+        self.assertEqual({fr[0] for fr in frames(rows)}, {int(0.6 * 32768)})
+        self.assertEqual({(b[1] - a[1]) % 30000 for a, b in zip(frames(rows), frames(rows)[1:])}, {1})
+        log = self.emu.report()["log"]
+        self.assertIn("O0", log)
+        self.assertNotIn("O8", log)
+        self.assertEqual(self.emu.cpu.usb_set_interface(4, 2)["status"], "ok")   # straight to all 18
+        self.emu.cpu.usb_iso_stream_in(EP_IN, 8 * 1000, wait=False)
+        self.run_ms(300)
+        self.emu.cpu.usb_iso_collect(EP_IN)
+        self.run_ms(100)
+        rows = self.emu.cpu.usb_iso_collect(EP_IN)
+        self.assertEqual({len(r["data"]) for r in rows}, {216})
+        self.assertEqual(self.emu.report()["log"][-1], "O8")
 
     def test_main_alone_at_full_speed(self):
         self.begin("FULL")

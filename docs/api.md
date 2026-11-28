@@ -229,7 +229,7 @@ track or voice each, so a DAW can record them separately, sample-aligned with Ma
 | Function | Context | Does |
 |---|---|---|
 | `void enaga::usb::send(int out, const float *stereo, uint32_t frames)` | audio | adds `frames` frames of interleaved stereo (L R L R, like `out`) to Out `out` (1-8) for this block. Calls for the same Out add up; an Out nothing is sent to is silent. Before VOLUME, clipped at ±1.0. Does nothing while no computer takes it |
-| `int enaga::usb::outputs()` | any | `ENAGA_USB_OUTPUTS` (8) while a computer records from the unit at high speed, else 0. For skipping work nobody hears |
+| `int enaga::usb::outputs()` | any | `ENAGA_USB_OUTPUTS` (8) while a computer records all 18 channels from the unit, else 0. For skipping work nobody hears |
 
 ```cpp
 void audio(const float *, float *out, uint32_t frames) override {
@@ -243,8 +243,12 @@ void audio(const float *, float *out, uint32_t frames) override {
 }
 ```
 
-At full speed (USB SPEED FULL, or a computer port that is not high speed) the computer records Main alone, as a
-stereo device, and `outputs()` is 0. The computer's audio to the unit stays stereo either way (`ENAGA_INPUT_USB`).
+At high speed the unit offers the computer both: stereo (Main alone) and all 18 channels, and the program recording
+picks one. Windows' own audio engine (its "shared mode", which most everyday programs and the default recording
+device use) takes at most eight channels, so those programs get the stereo Main; programs that open the device
+themselves (WASAPI exclusive, WDM-KS, or an ASIO driver built on them, as DAWs do) can take all 18. While a computer
+records stereo, `outputs()` is 0 and sends go nowhere. At full speed (USB SPEED FULL, or a computer port that is not
+high speed) the computer records Main alone, as a stereo device, and `outputs()` is 0. The computer's audio to the unit stays stereo either way (`ENAGA_INPUT_USB`).
 On older firmware `send` does nothing and `outputs()` is 0.
 
 ## Input

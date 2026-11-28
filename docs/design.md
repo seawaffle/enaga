@@ -515,16 +515,18 @@ clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SP
 records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
 speed, `enaga::usb::send`) are on branch `usb-outputs`: on the unit (checklist step 26) all 18 channels arrived
 intact and cheaply, but 31 of 54 recording starts were dead (babble: a packet left in the FIFO, fixed, owed on the
-unit again), and Windows' shared mode cannot open more than eight channels (open item).
+unit again), and Windows' shared mode cannot open more than eight channels, so the IN interface now also offers
+stereo (alternate setting 1; the 18 channels are 2). Both owed on the unit (checklist step 27).
 
 ## Open items
 
-- **Windows' shared mode and 18 channels (2026-11-27, log "USB outputs on the unit"):** Windows' audio engine
-  takes at most eight channels in shared mode (Microsoft's USB Audio 2.0 driver page), so WASAPI shared, MME and
-  DirectSound cannot record the 18-channel device, and the Sound control panel shows no format for it. WASAPI
-  exclusive and WDM-KS can (and ASIO through those). Programs that only record in shared mode (and Windows itself
-  as a default recording device) get nothing at high speed. The user's call whether that is acceptable or the
-  device should offer stereo Main to shared mode some other way (an alternate setting, or a second interface).
+- **Windows' shared mode and 18 channels (2026-11-27, logs "USB outputs on the unit", "Stereo beside the 18
+  channels"):** Windows' audio engine takes at most eight channels in shared mode (Microsoft's USB Audio 2.0
+  driver page), so WASAPI shared, MME and DirectSound could not record the 18-channel device. The IN interface now
+  offers stereo (Main) as alternate setting 1 and the 18 channels as 2. Microsoft's page does not say whether its
+  driver exposes alternate settings with different channel counts, or which one shared mode then takes: the unit
+  will show it (checklist step 27). If Windows mishandles it, the fallback is a separate stereo interface (another
+  endpoint and FIFO RAM, taken from the drive's or MIDI's).
 
 - **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
   (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
@@ -3086,6 +3088,19 @@ Checklist step 26 on Windows 11, build 6b534af (findings kept outside the reposi
 - **Smaller:** the OUTS test app drew nothing, so the menu's picture stayed and the unit looked hung; it now shows
   a line. USB SPEED read FULL at the start because the last session had saved it (as meant). `USB_AUDIO_COST`'s
   peaks reset at each stream start, so read 0 between streams (as meant).
+
+### Stereo beside the 18 channels (2026-11-27)
+
+The user's choice after the open item on shared mode: the UAC2 IN interface gets two streaming alternate settings,
+1 stereo (Main, front left and right, 28-byte packets) and 2 all 18 channels (252), so programs on Windows' shared
+mode get a normal stereo device and those that open the device themselves get Main and Out 1-8. Stereo first, as
+the ordinary case. The input terminal's cluster stays 18; each alternate setting's AS_GENERAL gives its own (UAC2
+allows a stream's cluster to be a subset). One FIFO, sized for the largest (256 doubled, as before):
+`uac_open` now allocates once per endpoint, not once per endpoint descriptor. `outputs()` is 8 only on
+alternate setting 2, and the Outs are neither converted nor sent on 1. TinyUSB acknowledges a SET_INTERFACE that
+a class driver declines (an alternate setting beyond those listed), so it is left at that. Tests: the stereo and
+18-channel cases run the whole UAC2 suite each (`UsbAudioHighSpeed`, `UsbAudioHighSpeedAll`), and
+`test_stereo_at_high_speed` checks Main alone, `outputs()` 0, and a switch straight to 2.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

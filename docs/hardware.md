@@ -754,8 +754,10 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     - `tools/usb_debug.py status` before and after: `USB_AUDIO_COST` (both numbers and peaks), `USB_ISR`,
       `AUDIO_LOAD_PEAK`, the `USB_AUDIO_IN` counters.
 
-27. **USB outputs, the restart fix (branch `usb-outputs`), on Windows, USB SPEED HIGH:** 18-channel recordings
-    (WDM-KS or WASAPI exclusive) started and stopped 50 times with OUTS running: every start delivers audio, no
-    babble. One 60 s recording against step 26's levels; `USB_AUDIO_COST` as in step 26.
+27. **USB outputs, the restart fix and stereo beside the 18 channels (branch `usb-outputs`), on Windows, USB
+    SPEED HIGH:** Windows' Sound control panel shows the recording device as stereo (Advanced tab back), and a
+    shared-mode program records Main from it. 18-channel recordings (WDM-KS or WASAPI exclusive) started and stopped
+    50 times with OUTS running: every start delivers audio, no babble. One 60 s recording against step 26's levels;
+    `USB_AUDIO_COST` as in step 26.
 
 Afterwards the official update restores the unit ("Installing and recovery").

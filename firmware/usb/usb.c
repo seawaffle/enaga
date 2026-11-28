@@ -534,8 +534,9 @@ _Static_assert(sizeof configuration_descriptor == CONFIG_LENGTH, "the configurat
 
 /* High speed: three functions, each in an interface association. MIDI: a UAC1 AudioControl interface listing MIDI
  * streaming alone, as MIDI 1.0 asks. Audio: USB Audio Class 2.0 (usb_audio.c), a clock source, stereo from the
- * computer and 18 channels to it (Main and Out 1-8, named by strings STRING_CHANNELS on: no spatial positions),
- * packets every microframe (6 frames, 7 at most: 252 bytes to the computer). Then mass storage. Bulk packets are
+ * computer and to it stereo (alternate setting 1) or 18 channels (2: Main and Out 1-8, named by strings
+ * STRING_CHANNELS on: no spatial positions), packets every microframe (6 frames, 7 at most: 252 bytes for 18).
+ * Then mass storage. Bulk packets are
  * 512 bytes, as high speed requires. */
 #define USB_IN_CHANNELS (2 * (1 + ENAGA_USB_OUTPUTS))
 #define STRING_CHANNELS 4
@@ -543,9 +544,9 @@ enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_
        HS_ITF_COUNT };
 #define HS_AC_LEN    9                         /* the header alone */
 #define UAC2_AC_LEN  (9 + 8 + 2 * (17 + 12))   /* header, clock, each direction's input and output terminal */
-#define UAC2_AS_LEN  (9 + 9 + 16 + 6 + 7 + 8)
-#define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 8 + 9 + HS_AC_LEN + MS_LEN + 8 + 9 + UAC2_AC_LEN + 2 * UAC2_AS_LEN + \
-                          TUD_MSC_DESC_LEN)
+#define UAC2_ALT_LEN (9 + 16 + 6 + 7 + 8)
+#define HS_CONFIG_LENGTH (TUD_CONFIG_DESC_LEN + 8 + 9 + HS_AC_LEN + MS_LEN + 8 + 9 + UAC2_AC_LEN + 2 * 9 + \
+                          3 * UAC2_ALT_LEN + TUD_MSC_DESC_LEN)
 
 /* A cluster: _channels channels, _config their spatial positions (0: none), _names the string of the first one's
  * name (the others follow). */
@@ -553,11 +554,12 @@ enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_
     U16_TO_U8S_LE(_type), 0, 1, _channels, U32_TO_U8S_LE(_config), _names, U16_TO_U8S_LE(0), 0
 #define UAC2_TERMINAL_OUT(_id, _type, _source)  12, TUSB_DESC_CS_INTERFACE, 0x03, _id, U16_TO_U8S_LE(_type), 0, \
     _source, 1, U16_TO_U8S_LE(0), 0
-/* A UAC2 streaming interface: alternate 0 with no endpoint, alternate 1 with PCM, the cluster's channels in 2-byte
- * subslots of 16 bits, one isochronous endpoint of 7 frames every microframe (bInterval 1). */
-#define UAC2_STREAMING(_itf, _terminal, _ep, _sync, _channels, _config, _names) \
-    9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
-    9, TUSB_DESC_INTERFACE, _itf, 1, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
+/* A UAC2 streaming interface: alternate 0 with no endpoint, then each streaming alternate setting with PCM, the
+ * cluster's channels in 2-byte subslots of 16 bits, one isochronous endpoint of 7 frames every microframe
+ * (bInterval 1). */
+#define UAC2_IDLE(_itf) 9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0
+#define UAC2_STREAMING(_itf, _alt, _terminal, _ep, _sync, _channels, _config, _names) \
+    9, TUSB_DESC_INTERFACE, _itf, _alt, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
     16, TUSB_DESC_CS_INTERFACE, 0x01, _terminal, 0, 1, U32_TO_U8S_LE(0x00000001), _channels, U32_TO_U8S_LE(_config), \
     _names, \
     6, TUSB_DESC_CS_INTERFACE, 0x02, 1, 2, 16, \
@@ -584,8 +586,13 @@ static const uint8_t hs_configuration_descriptor[] = {
     UAC2_TERMINAL_OUT(3, 0x0603, 2),           /* -> line connector: the app's input */
     UAC2_TERMINAL_IN(4, 0x0603, USB_IN_CHANNELS, 0, STRING_CHANNELS),   /* line connector: the app's Main and Outs */
     UAC2_TERMINAL_OUT(5, 0x0101, 4),           /* -> USB streaming, to the computer */
-    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE, 2, 0x3, 0),
-    UAC2_STREAMING(HS_ITF_AUDIO_IN, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, USB_IN_CHANNELS, 0,
+    UAC2_IDLE(HS_ITF_AUDIO_OUT),
+    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 1, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE, 2, 0x3, 0),
+    /* To the computer: alternate 1 stereo (Main, front left and right), for Windows' shared mode, which takes at
+     * most eight channels; alternate 2 all 18, for programs that open the device themselves. */
+    UAC2_IDLE(HS_ITF_AUDIO_IN),
+    UAC2_STREAMING(HS_ITF_AUDIO_IN, 1, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, 2, 0x3, 0),
+    UAC2_STREAMING(HS_ITF_AUDIO_IN, 2, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, USB_IN_CHANNELS, 0,
                    STRING_CHANNELS),
     TUD_MSC_DESCRIPTOR(HS_ITF_DRIVE, 0, EP_DRIVE_OUT, EP_DRIVE_IN, 512),
 };
