@@ -759,5 +759,12 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     shared-mode program records Main from it. 18-channel recordings (WDM-KS or WASAPI exclusive) started and stopped
     50 times with OUTS running: every start delivers audio, no babble. One 60 s recording against step 26's levels;
     `USB_AUDIO_COST` as in step 26.
+    Done 2026-11-28 (design log "Stereo and the restart fix on the unit"): shared mode records the stereo; starts
+    still dead about half the time; one blue screen.
+28. **Feeding the IN FIFO (branch `usb-outputs`, diagnostic), on Windows, USB SPEED HIGH, OUTS running, nothing
+    else recording from the unit:** for each of `usb_debug.py in-mode 0` to `3`, in two rounds, 25 one-second
+    18-channel WDM-KS starts, each followed by `status`: good or dead, and `USB_IN_AT_SOF` and `USB_IN_WAIT` for
+    each. A mode with no dead start then gets a 60 s recording, stereo through shared mode, and a recording while
+    playing. Then the full-speed check left from step 27.
 
 Afterwards the official update restores the unit ("Installing and recovery").

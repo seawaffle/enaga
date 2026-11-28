@@ -13,6 +13,7 @@ firmware/usb/usb_debug.c.
     python3 -B tools/usb_debug.py turn VALUE -3           # a knob (A-D, VALUE), by detents
     python3 -B tools/usb_debug.py pad 5 --velocity 90     # a pad pressed and let go
     python3 -B tools/usb_debug.py release                 # everything held from the computer let go
+    python3 -B tools/usb_debug.py in-mode 2               # how USB audio IN streams feed the FIFO (diagnostic)
     python3 -B tools/usb_debug.py ports                   # the MIDI ports seen, to pick one with --port
 
 Each input answers once a frame has been drawn after it, so a `screen` straight after shows its effect. Scripts
@@ -32,7 +33,7 @@ import zlib
 from pathlib import Path
 
 HELLO, LOG, LOST, STATUS, SCREEN, PEEK, ERROR = 0, 1, 2, 3, 4, 5, 0x7F
-KEY, TURN, PAD, PRESSURE, RELEASE = 6, 7, 8, 9, 10
+KEY, TURN, PAD, PRESSURE, RELEASE, IN_MODE = 6, 7, 8, 9, 10, 11
 
 # enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it
 KEYS = {"PUSH_B": 0, "PUSH_A": 1, "PUSH_C": 2, "PUSH_D": 3, "PUSH_VALUE": 4, "SELECT_LEFT": 8, "SELECT_RIGHT": 9,
@@ -135,6 +136,13 @@ class Client:
         if len(data) < 5 + 5 * words:
             raise RuntimeError(f"peek: the answer holds {max(0, (len(data) - 5) // 5)} of the {words} words asked for")
         return [unnumber(data[5 + 5 * i:10 + 5 * i]) for i in range(words)]
+
+    def in_mode(self, mode):
+        """How the next USB audio IN stream feeds its FIFO, 0-3 (firmware/usb/usb_audio.c), a diagnostic."""
+        if not 0 <= mode <= 3:
+            raise ValueError(f"in-mode: 0 to 3, not {mode}")
+        self.ask(IN_MODE, bytes([mode]))
+        return self.answer(IN_MODE, lambda got: got)[0][0]
 
     # ---- Remote input: each call returns once the unit has drawn a frame after it ----
 
@@ -408,6 +416,8 @@ def main(argv=None):
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
+    in_mode = sub.add_parser("in-mode", help="how USB audio IN streams feed the FIFO, 0-3 (a diagnostic)")
+    in_mode.add_argument("mode", type=int)
     args = ap.parse_args(argv)
     if args.command == "ports":
         list_ports()
@@ -440,6 +450,8 @@ def run(client, args):
         address = int(args.address, 0) if args.address[:1].isdigit() else elf_symbol(args.elf, args.address)
         for i, word in enumerate(client.peek(address, args.words)):
             print(f"{address + 4 * i:08X}  {word:08X}  {word}")
+    elif args.command == "in-mode":
+        print(f"USB_IN_MODE {client.in_mode(args.mode)}")
     elif args.command in ("press", "turn", "pad", "release"):
         try:
             if args.command == "press":

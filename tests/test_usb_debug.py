@@ -98,7 +98,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 2")
+        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 3")
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
@@ -181,6 +181,15 @@ class UsbDebug(Emulated):
             self.client.ask(0x33)
             self.client.answer(0x33, lambda got: got)
 
+    def test_in_mode(self):
+        self.assertEqual(self.client.in_mode(3), 3)
+        self.assertEqual(self.emu.word("usb_audio_in_mode"), 3)
+        self.assertIn("USB_IN_MODE 3", self.client.status())
+        with self.assertRaisesRegex(RuntimeError, "NOT ALLOWED"):
+            self.client.ask(0x0B, bytes([4]))
+            self.client.answer(0x0B, lambda got: got)
+        self.assertEqual(self.client.in_mode(0), 0)
+
     def test_a_computer_that_stops_reading_does_not_hold_midi(self):
         self.client.log(True)
         for i in range(40):                                              # lines pile up; nobody reads
@@ -197,7 +206,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 2")           # and the port still answers
+        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 3")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""

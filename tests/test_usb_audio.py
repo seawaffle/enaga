@@ -258,6 +258,26 @@ class UsbAudio(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows[1:] if r["status"] != "data"], [])   # the first may beat the SOF
         self.assertTrue(all(len(r["data"]) <= (self.N + 1) * self.IN_FRAME for r in rows))
 
+    def test_every_in_mode_streams(self):
+        """The FIFO feeding modes of the diagnostic (usb_audio_in_mode, unit step 28) each record without gaps."""
+        self.usb_input()
+        for mode in range(4):
+            with self.subTest(mode=mode):
+                self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], mode.to_bytes(4, "little"))
+                self.start(out=False)
+                self.listen(50)
+                late = self.word("usb_audio_in_late")
+                rows = self.listen(500)
+                self.assertEqual({r["status"] for r in rows}, {"data"})
+                self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 500 * 48 * self.IN_FRAME)
+                self.assertEqual(self.word("usb_audio_in_late") - late, 0)
+                self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
+                at_sof = struct.unpack("<3I", self.emu.cpu.read(self.emu.names["usb_audio_at_sof"], 12))
+                if self.PER_MS == 8:                 # STATUS USB_IN_AT_SOF: the stream's SOFs (full speed: mode 0)
+                    self.assertGreater(sum(at_sof), 4000)
+                    self.assertEqual(self.word("usb_audio_wait_timeouts"), 0)
+        self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], bytes(4))
+
     def test_unplugging_while_streaming(self):
         self.usb_input()
         self.start()

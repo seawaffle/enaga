@@ -514,19 +514,26 @@ high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-1
 clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
 records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
 speed, `enaga::usb::send`) are on branch `usb-outputs`: on the unit (checklist step 26) all 18 channels arrived
-intact and cheaply, but 31 of 54 recording starts were dead (babble: a packet left in the FIFO, fixed, owed on the
-unit again), and Windows' shared mode cannot open more than eight channels, so the IN interface now also offers
-stereo (alternate setting 1; the 18 channels are 2). Both owed on the unit (checklist step 27).
+intact and cheaply, but 31 of 54 recording starts were dead (babble), and Windows' shared mode cannot open more
+than eight channels, so the IN interface now also offers stereo (alternate setting 1; the 18 channels are 2). On
+the unit (checklist step 27, log "Stereo and the restart fix on the unit") shared mode records the stereo, but
+the dead starts remain (54 of 104: emptying the FIFO was not the fix), and the PC blue-screened once when an
+18-channel recording started under a running stereo stream (open items). A diagnostic build chooses how the IN
+FIFO is fed (log "Feeding the IN FIFO: a diagnostic"), owed on the unit (checklist step 28).
 
 ## Open items
 
-- **Windows' shared mode and 18 channels (2026-11-27, logs "USB outputs on the unit", "Stereo beside the 18
-  channels"):** Windows' audio engine takes at most eight channels in shared mode (Microsoft's USB Audio 2.0
-  driver page), so WASAPI shared, MME and DirectSound could not record the 18-channel device. The IN interface now
-  offers stereo (Main) as alternate setting 1 and the 18 channels as 2. Microsoft's page does not say whether its
-  driver exposes alternate settings with different channel counts, or which one shared mode then takes: the unit
-  will show it (checklist step 27). If Windows mishandles it, the fallback is a separate stereo interface (another
-  endpoint and FIFO RAM, taken from the drive's or MIDI's).
+- **Dead 18-channel starts (2026-11-27, logs "USB outputs on the unit", "Stereo and the restart fix on the
+  unit"):** about half of Windows' 18-channel starts at high speed are babble from first packet to last, in
+  streaks; not the stale packet first suspected. Diagnostic build: log "Feeding the IN FIFO: a diagnostic",
+  checklist step 28.
+
+- **A second format under a running stream (2026-11-28, log "Stereo and the restart fix on the unit"):** with
+  stereo and 18 channels as alternate settings of one interface, Windows' driver switched the interface under a
+  running stereo stream when another client asked for 18 channels, the stereo then arrived damaged, and once the PC
+  blue-screened (WDF_VIOLATION). Shared mode does get the stereo (the Advanced tab is back). Choices: keep it and
+  say not to open 18 channels while anything records stereo; a separate stereo interface (its own endpoint, about
+  64 bytes of FIFO RAM, both streams able to run at once); or 18 channels alone, without shared mode.
 
 - **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
   (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
@@ -3101,6 +3108,46 @@ alternate setting 2, and the Outs are neither converted nor sent on 1. TinyUSB a
 a class driver declines (an alternate setting beyond those listed), so it is left at that. Tests: the stereo and
 18-channel cases run the whole UAC2 suite each (`UsbAudioHighSpeed`, `UsbAudioHighSpeedAll`), and
 `test_stereo_at_high_speed` checks Main alone, `outputs()` 0, and a switch straight to 2.
+
+### Stereo and the restart fix on the unit (2026-11-28)
+
+Checklist step 27 on Windows 11, build 326be66 (findings kept outside the repository).
+
+- **The two formats work as hoped:** the Sound control panel's recording device has its Advanced tab again (2
+  channels, 16 bit, 48 kHz, the only format), and WASAPI shared, MME and DirectSound record stereo (the unit is
+  asked for alternate setting 1). WDM-KS records 18 channels (`O8`) or stereo, whichever it is asked for; WASAPI
+  exclusive initialises with 18 or 2 (PortAudio still refuses 18, judging by the 2-channel mix format).
+- **The PC blue-screened once** (`0x10D`, WDF_VIOLATION, with usbaudio2 in the dump) as a WDM-KS 18-channel
+  recording started while the audio engine was already streaming the stereo format (some program had been
+  recording from the unit since it started). Not repeated; afterwards no 18-channel start was made while a stream
+  ran (104 starts, no further crash). Before it, a WASAPI probe's exclusive 18-channel `Initialize` had switched
+  the interface to 2 and back twice under the running stereo stream, and the stereo then arrived damaged (packets
+  of 4-28 bytes instead of 24, babble, about 58 % of the frames); after the reboot stereo was clean. Microsoft's
+  driver lets a second client move the interface to another alternate setting under a running stream: open item.
+- **Dead starts are not fixed:** 54 of 104 18-channel starts dead, in streaks, with the same babble two
+  microframes of four from the first packet to the last, and the same SET_INTERFACE 2, 0, 2 within 2 ms in good
+  and dead starts alike. Emptying the FIFO at the stop changed nothing, so the stale packet was not the cause.
+  With USBPcap capturing, 21 of 22 starts were good (29 of 82 without), which points at timing. A good start's
+  first packets: one, two empty, then one every microframe; a dead one's: empty, one, two empty, then babble.
+- **Cost:** `WRITE` 3,548-4,684 cycles a block; `LOAD` read 1,287-1,302 after 18-channel starts (869-905 in step
+  26; read between streams, so the last packet's). The USB interrupt averages 4.8 us at 18 channels, 3.0 stereo.
+- Steps 6-8 (60 s, play and record, full speed) were not run: the brief stopped at dead starts.
+
+### Feeding the IN FIFO: a diagnostic (2026-11-28)
+
+The suspicion after step 27: the host's IN token arriving while the SOF interrupt is still loading the packet.
+At 18 channels the load is 54 words (about 4 us), at stereo 6 (under 1); the token's place in the microframe is
+the host's and holds for a stream, which would make a start good or dead as a whole, in streaks, and change with a
+capture driver in the path. The emulator shows the two phases: there the SOF finds the FIFO empty at stereo (the
+token came first) and one packet waiting at 18 channels. Also possible: the load writes TXCSRL as `TXPKTRDY`
+alone, which writes 0 to FIFONOTEMPTY, a write-0-to-clear bit (Linux's MUSB driver writes those bits back as 1).
+
+So a build where the debug port chooses how IN streams are fed (`usb_debug.py in-mode N`, taken at each stream
+start, high speed only; STATUS `USB_IN_MODE`): 0 as before; 1 the load leaves the write-0-to-clear bits alone; 2
+a packet waiting at the SOF is let go first, the load waiting up to 40 us for the microframe's token; 3 as 2,
+single-buffered. And two measures of the last stream of 0.5 s or more: `USB_IN_AT_SOF` (what each SOF found:
+the FIFO empty, one packet, both halves) and `USB_IN_WAIT` (modes 2-3: average and longest wait, timeouts). Test
+`test_every_in_mode_streams` at both speeds; debug protocol 3. Owed on the unit (checklist step 28).
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 
