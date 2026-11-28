@@ -259,9 +259,10 @@ class UsbAudio(unittest.TestCase):
         self.assertTrue(all(len(r["data"]) <= (self.N + 1) * self.IN_FRAME for r in rows))
 
     def test_every_in_mode_streams(self):
-        """The FIFO feeding modes of the diagnostic (usb_audio_in_mode, unit step 28) each record without gaps."""
+        """The FIFO feeding modes (usb_audio_in_mode, unit steps 28-29) each record without gaps; 4, the default,
+        loads on the endpoint's interrupt. Needs the emulator to send one packet a token (relayed 2026-11-28)."""
         self.usb_input()
-        for mode in range(4):
+        for mode in range(5):
             with self.subTest(mode=mode):
                 self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], mode.to_bytes(4, "little"))
                 self.start(out=False)
@@ -276,7 +277,7 @@ class UsbAudio(unittest.TestCase):
                 if self.PER_MS == 8:                 # STATUS USB_IN_AT_SOF: the stream's SOFs (full speed: mode 0)
                     self.assertGreater(sum(at_sof), 4000)
                     self.assertEqual(self.word("usb_audio_wait_timeouts"), 0)
-        self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], bytes(4))
+        self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], (4).to_bytes(4, "little"))
 
     def test_unplugging_while_streaming(self):
         self.usb_input()

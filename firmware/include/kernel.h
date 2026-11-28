@@ -90,7 +90,7 @@ int  usb_audio_outputs(void);                 /* ENAGA_USB_OUTPUTS while recorde
 extern u32 usb_audio_write_cycles, usb_audio_write_peak, usb_audio_load_cycles, usb_audio_load_peak;
 int  usb_audio_out_streaming(void);
 int  usb_audio_in_streaming(void);
-extern int usb_audio_in_mode;                 /* how IN streams feed the FIFO, 0-3 (usb_audio.c), a diagnostic */
+extern int usb_audio_in_mode;                 /* how IN streams feed the FIFO, 0-4 (usb_audio.c; 4 by default), a diagnostic */
 extern u32 usb_audio_at_sof[3], usb_audio_wait_us, usb_audio_wait_max_us, usb_audio_wait_timeouts;
 extern u32 usb_audio_out_packets, usb_audio_out_overruns, usb_audio_out_underruns;
 extern u32 usb_audio_in_packets, usb_audio_in_late, usb_audio_in_underruns;

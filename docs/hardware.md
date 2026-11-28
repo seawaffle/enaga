@@ -766,5 +766,11 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     18-channel WDM-KS starts, each followed by `status`: good or dead, and `USB_IN_AT_SOF` and `USB_IN_WAIT` for
     each. A mode with no dead start then gets a 60 s recording, stereo through shared mode, and a recording while
     playing. Then the full-speed check left from step 27.
+    Done 2026-11-28 (design log "Feeding the IN FIFO on the unit"): modes 2 and 3 no dead start in 100 each, but
+    costly; full speed still records nothing while playing, and lost packets without.
+29. **IN loads on the endpoint's interrupt (mode 4, the default; branch `usb-outputs`), on Windows, OUTS running,
+    nothing else recording:** at HIGH, 50 one-second 18-channel starts with `status` after each, 20 quick starts,
+    60 s of 18 channels with and without playing, beside a drive copy, and stereo shared while playing: no dead
+    start, `USB_ISR` near step 26's. At FULL, stereo with and without playing, in mode 4 and mode 0.
 
 Afterwards the official update restores the unit ("Installing and recovery").

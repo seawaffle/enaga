@@ -138,9 +138,9 @@ class Client:
         return [unnumber(data[5 + 5 * i:10 + 5 * i]) for i in range(words)]
 
     def in_mode(self, mode):
-        """How the next USB audio IN stream feeds its FIFO, 0-3 (firmware/usb/usb_audio.c), a diagnostic."""
-        if not 0 <= mode <= 3:
-            raise ValueError(f"in-mode: 0 to 3, not {mode}")
+        """How the next USB audio IN stream feeds its FIFO, 0-4 (firmware/usb/usb_audio.c), a diagnostic."""
+        if not 0 <= mode <= 4:
+            raise ValueError(f"in-mode: 0 to 4, not {mode}")
         self.ask(IN_MODE, bytes([mode]))
         return self.answer(IN_MODE, lambda got: got)[0][0]
 
@@ -416,7 +416,7 @@ def main(argv=None):
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
-    in_mode = sub.add_parser("in-mode", help="how USB audio IN streams feed the FIFO, 0-3 (a diagnostic)")
+    in_mode = sub.add_parser("in-mode", help="how USB audio IN streams feed the FIFO, 0-4 (a diagnostic; 4 by default)")
     in_mode.add_argument("mode", type=int)
     args = ap.parse_args(argv)
     if args.command == "ports":

@@ -186,9 +186,9 @@ class UsbDebug(Emulated):
         self.assertEqual(self.emu.word("usb_audio_in_mode"), 3)
         self.assertIn("USB_IN_MODE 3", self.client.status())
         with self.assertRaisesRegex(RuntimeError, "NOT ALLOWED"):
-            self.client.ask(0x0B, bytes([4]))
+            self.client.ask(0x0B, bytes([5]))
             self.client.answer(0x0B, lambda got: got)
-        self.assertEqual(self.client.in_mode(0), 0)
+        self.assertEqual(self.client.in_mode(4), 4)
 
     def test_a_computer_that_stops_reading_does_not_hold_midi(self):
         self.client.log(True)

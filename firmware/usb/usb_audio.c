@@ -82,10 +82,14 @@ static u8 in_loaded;                                       /* the IN stream has 
  *   2  as 0, but a packet waiting at the SOF is let go first: the load waits (up to IN_WAIT_US) for the
  *      microframe's token to take it, so it never overlaps the token
  *   3  as 2, single-buffered: no second half at all (TXPKTRDY then reads 1 with the one packet: TWO below)
- * At full speed every mode is 0. */
-#define IN_MODES        4u
+ *   4  as 2 without the wait: the endpoint's transmit interrupt, which comes when a packet leaves a full FIFO
+ *      (TXPKTRDY 1 to 0), loads the next at once; the SOF loads only into an empty FIFO, to start
+ * Unit step 28: 0 and 1 had half their starts dead, 2 and 3 none in 100 each, but their wait doubled the USB
+ * interrupt's time, and with stereo recorded while playing it ran to IN_WAIT_US in nearly every microframe (the
+ * token came later). At full speed 2 and 3 are 0. */
+#define IN_MODES        5u
 #define IN_WAIT_US      40u
-int usb_audio_in_mode;
+int usb_audio_in_mode = 4;
 static u8 in_mode;                                         /* the running stream's */
 /* What the SOF found in the FIFO (empty; one packet; both halves), and mode 2-3's waits, over the last stream that
  * ran 0.5 s or more (STATUS USB_IN_AT_SOF, USB_IN_WAIT): the token before or after the SOF's interrupt. */
@@ -322,7 +326,7 @@ static void service_in(void)
     }
     held = packets_held(csr->tx_csrl);
     at_sof[held]++;
-    if (in_mode >= 2 && held) {              /* a packet waits for this microframe's token: let it go first */
+    if ((in_mode == 2 || in_mode == 3) && held) {   /* a packet waits for this microframe's token: let it go first */
         u32 t0 = tsc_read(), waited;
         while (packets_held(csr->tx_csrl) >= held && tsc_read() - t0 < IN_WAIT_US * (TICKS_PER_MS / 1000u)) {}
         waited = tsc_read() - t0;
@@ -330,7 +334,21 @@ static void service_in(void)
         wait_cycles += waited;
         if (waited > wait_max) wait_max = waited;
     }
-    if (!(csr->tx_csrl & MUSB_TXCSRL1_TXRDY)) { load_in(fifo, csr); in_loaded = 1; }
+    if (in_mode == 4 ? !held : !(csr->tx_csrl & MUSB_TXCSRL1_TXRDY)) { load_in(fifo, csr); in_loaded = 1; }
+}
+
+/* USB interrupt, mode 4: a packet left the full FIFO, so the next goes into the half it freed, well before the
+ * next microframe's token. */
+void usb_audio_tx_isr(void)
+{
+    u8 index = musb->index;
+    if (!in_alt || in_mode != 4) return;
+    musb->index = USB_AUDIO_EP_IN & 0x0F;
+    if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) {
+        load_in(&musb->fifo[USB_AUDIO_EP_IN & 0x0F], &musb->indexed_csr);
+        in_loaded = 1;
+    }
+    musb->index = index;
 }
 
 static void uac_sof(uint8_t rhport, uint32_t frame)
@@ -373,6 +391,7 @@ static void stop(int itf)
             usb_audio_wait_timeouts = wait_timeouts;
         }
         in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; flush_in();
+        musb->intr_txen &= (u16)~USB_AUDIO_TX_BIT;
     }
     if (!out_alt && !in_alt) usbd_sof_enable(0, SOF_CONSUMER_AUDIO, false);
 }
@@ -534,9 +553,11 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
             usbd_edpt_iso_activate(rhport, ep);
             musb->index = tu_edpt_number(ep->bEndpointAddress);
             if (tu_edpt_dir(ep->bEndpointAddress) == TUSB_DIR_IN) {
-                musb->intr_txen &= (u16)~(1u << tu_edpt_number(ep->bEndpointAddress));   /* served on SOF */
                 musb->indexed_csr.tx_csrh |= 0x20;                       /* TXCSRH MODE: transmit */
-                in_mode = (u8)(high_speed && usb_audio_in_mode < (int)IN_MODES ? usb_audio_in_mode : 0);
+                in_mode = (u8)(usb_audio_in_mode < (int)IN_MODES ? usb_audio_in_mode : 0);
+                if (!high_speed && (in_mode == 2 || in_mode == 3)) in_mode = 0;   /* their wait is for microframes */
+                if (in_mode == 4) musb->intr_txen |= (u16)USB_AUDIO_TX_BIT;   /* usb_audio_tx_isr */
+                else musb->intr_txen &= (u16)~USB_AUDIO_TX_BIT;               /* served on SOF */
                 if (in_mode == 3) musb->fifo_size[0] &= (u8)~MUSB_FIFOSZ_DOUBLE_PACKET;   /* TXFIFOSZ: one packet */
                 musb->power |= MUSB_POWER_ISOUP;
                 at_sof[0] = at_sof[1] = at_sof[2] = wait_cycles = wait_max = wait_timeouts = 0;

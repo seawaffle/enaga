@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "usb_c6748.h"
+#include "usb_audio.h"
 
 #define MUSB_CFG_SHARED_FIFO       0
 #define MUSB_CFG_DYNAMIC_FIFO      1
@@ -113,7 +114,8 @@ static inline void musb_dcd_int_status(uint8_t rhport, uint_fast8_t *usb, uint_f
     (void)rhport;
     enaga_musb_entered = tsc_read();
     ENAGA_REG(ENAGA_USB0_INTCLRR) = status;
-    *tx = (uint_fast8_t)(status & 0x1Fu);
+    if (status & USB_AUDIO_TX_BIT) usb_audio_tx_isr();   /* audio's, never TinyUSB's (usb_audio.c) */
+    *tx = (uint_fast8_t)(status & 0x1Fu & ~USB_AUDIO_TX_BIT);
     *rx = (uint_fast8_t)((status >> 8) & 0x1Eu);
     *usb = (uint_fast8_t)((status >> 16) & 0xFFu);
 }
@@ -132,6 +134,7 @@ static inline uint_fast8_t musb_dcd_int_pending(uint8_t rhport, int is_rx)
     if (tsc_read() - enaga_musb_entered > ENAGA_MUSB_RECHECK_US * 372u) return 0;
     bits = ENAGA_REG(ENAGA_USB0_INTMASKEDR) & (is_rx ? 0x1E00u : 0x1Fu);
     ENAGA_REG(ENAGA_USB0_INTCLRR) = bits;
+    if (bits & USB_AUDIO_TX_BIT && !is_rx) { usb_audio_tx_isr(); bits &= ~USB_AUDIO_TX_BIT; }
     return (uint_fast8_t)(is_rx ? bits >> 8 : bits);
 }
 

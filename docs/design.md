@@ -519,14 +519,23 @@ than eight channels, so the IN interface now also offers stereo (alternate setti
 the unit (checklist step 27, log "Stereo and the restart fix on the unit") shared mode records the stereo, but
 the dead starts remain (54 of 104: emptying the FIFO was not the fix), and the PC blue-screened once when an
 18-channel recording started under a running stereo stream (open items). A diagnostic build chooses how the IN
-FIFO is fed (log "Feeding the IN FIFO: a diagnostic"), owed on the unit (checklist step 28).
+FIFO is fed (log "Feeding the IN FIFO: a diagnostic"); on the unit (checklist step 28) loading after the token
+fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the IN endpoint's interrupt now does
+the load (log "IN loads on the endpoint's interrupt"), owed on the unit (checklist step 29).
 
 ## Open items
 
-- **Dead 18-channel starts (2026-11-27, logs "USB outputs on the unit", "Stereo and the restart fix on the
-  unit"):** about half of Windows' 18-channel starts at high speed are babble from first packet to last, in
-  streaks; not the stale packet first suspected. Diagnostic build: log "Feeding the IN FIFO: a diagnostic",
-  checklist step 28.
+- **Dead 18-channel starts (2026-11-27, logs "USB outputs on the unit" to "IN loads on the endpoint's
+  interrupt"):** half of Windows' 18-channel starts were babble: the SOF's load overlapping the host's token.
+  Loading after the token fixed it on the unit (step 28); the interrupt-driven load (mode 4) is owed (step 29).
+
+- **The emulator's double send (2026-11-28, log "Feeding the IN FIFO on the unit"):** its rule that a
+  double-buffered isochronous FIFO with both packets ready sends both in one token (babble) is contradicted by
+  step 28; relayed to smpltrek-re. Until it changes, 35 of 41 USB audio tests fail there.
+
+- **Full speed: lost packets with nothing playing (2026-11-28, log "Feeding the IN FIFO on the unit"):** a 30 s
+  stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Mode
+  4 applies at full speed; step 29 checks it.
 
 - **A second format under a running stream (2026-11-28, log "Stereo and the restart fix on the unit"):** with
   stereo and 18 channels as alternate settings of one interface, Windows' driver switched the interface under a
@@ -3148,6 +3157,40 @@ a packet waiting at the SOF is let go first, the load waiting up to 40 us for th
 single-buffered. And two measures of the last stream of 0.5 s or more: `USB_IN_AT_SOF` (what each SOF found:
 the FIFO empty, one packet, both halves) and `USB_IN_WAIT` (modes 2-3: average and longest wait, timeouts). Test
 `test_every_in_mode_streams` at both speeds; debug protocol 3. Owed on the unit (checklist step 28).
+
+### Feeding the IN FIFO on the unit (2026-11-28)
+
+Checklist step 28 on Windows 11, build 32dc9e2 (findings kept outside the repository). 25 one-second 18-channel
+WDM-KS starts per mode in each of two rounds (0-3, then 3-0):
+
+- **Modes 2 and 3 (the load after the microframe's token) had no dead start in 100 each**, then 20 quick starts,
+  60 s of 18 channels, the same while playing, and stereo shared and WDM-KS, all clean. Modes 0 and 1 had 22 and
+  25 dead of 50 (mode 0 clean in round 2, which streaks allow). So the cause is the load overlapping the token,
+  not FIFONOTEMPTY's write.
+- **`USB_IN_AT_SOF` did not tell good starts from dead ones:** nearly every SOF found one packet waiting in both
+  kinds (the token after the interrupt's start); dead starts never had EMPTY below 18, good ones often 0-5.
+- **In mode 2 the SOF found both halves full in nearly every microframe and the core still sent one packet a
+  token, cleanly.** This contradicts the emulator's rule (from unit session 6) that two packets ready leave
+  together as babble (relayed for smpltrek-re: one packet a token).
+- **The cost of waiting:** the USB interrupt took 9-9.7 us against 4.9, `MAX_US` 48, `AUDIO_LOAD_PEAK` up to 104;
+  and with stereo recorded while playing the token came later than 40 us after the SOF, so the wait timed out in
+  nearly every microframe (44 us an interrupt, a third of the processor).
+- **Full speed (modes not applied):** recording while playing still delivers nothing (open item), and a recording
+  with nothing playing lost 2.77 s of 30 in two bursts, every other 1 ms packet, though the unit counted one each
+  millisecond (new).
+
+### IN loads on the endpoint's interrupt (2026-11-28)
+
+Mode 4, now the default: the load after the token without waiting for it. The C6748's core interrupts when
+TXPKTRDY goes from 1 to 0, which for a full double-buffered FIFO is a packet leaving, so the IN endpoint's transmit
+interrupt now loads the next packet into the half just freed, about 125 us before the next token. The SOF loads only
+into an empty FIFO, to start (the load then frees the other half at once, whose interrupt fills it). The wrapper's
+bit for the endpoint is taken in `musb_dcd_int_status` / `musb_dcd_int_pending` before TinyUSB sees it
+(`usb_audio_tx_isr`); the core's TX enable for it is set only while a mode 4 stream runs. Mode 4 applies at full
+speed too (2 and 3 do not), where the same overlap may be behind the lost packets. Two interrupts a microframe
+(about 2.5 us each on the emulator). The modes stay selectable (`in-mode`) until the unit has shown 4 (checklist
+step 29). The tests pass on an emulator sending one packet a token; on the current emulator 35 of 41 USB audio tests
+fail on its double-send rule.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

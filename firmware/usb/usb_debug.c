@@ -29,7 +29,7 @@
  *   08 PAD <pad 0-14> <velocity>              08, likewise; velocity 1-127 presses, 0 releases
  *   09 PRESSURE <pad> <0-127>                 09, likewise; the pad must be held from here
  *   0A RELEASE                                0A, likewise: every key and pad held from here let go
- *   0B IN_MODE <mode 0-3>                     0B <mode>: how the next USB audio IN stream feeds its FIFO, a
+ *   0B IN_MODE <mode 0-4>                     0B <mode>: how the next USB audio IN stream feeds its FIFO, a
  *                                                diagnostic (usb_audio.c usb_audio_in_mode); 7F 0B if out of range
  *   anything else                             7F <command> "UNKNOWN"
  *
@@ -341,7 +341,7 @@ static void start(const u8 *request, u32 request_bytes)
         break;
     }
     case IN_MODE:
-        if (request_bytes != 2 || request[1] >= 4)    /* usb_audio.c IN_MODES */ {
+        if (request_bytes != 2 || request[1] >= 5)    /* usb_audio.c IN_MODES */ {
             error(IN_MODE, "NOT ALLOWED");
             answering = -1;
             return;

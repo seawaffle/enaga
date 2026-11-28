@@ -52,7 +52,7 @@ Things to know:
 | `turn ENCODER DETENTS` | a knob, A-D or VALUE, by detents. Negative values turn it anticlockwise |
 | `pad PAD` | pad 0-14 pressed and let go. `--velocity 1-127` (default 100), `--hold MS` |
 | `release` | lets go of everything held from the computer |
-| `in-mode N` | how the next USB audio IN stream feeds its FIFO (0-3, `firmware/usb/usb_audio.c`), a diagnostic |
+| `in-mode N` | how the next USB audio IN stream feeds its FIFO (0-4, 4 by default, `firmware/usb/usb_audio.c`), a diagnostic |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
 | `ports` | the MIDI ports the system shows |
 
@@ -213,7 +213,7 @@ bytes, a 14-bit value in 2.
 | `08` | PAD <pad: 0-14> <velocity: 1-127, 0 releases> | `08`, likewise |
 | `09` | PRESSURE <pad> <0-127> | `09`, likewise |
 | `0A` | RELEASE | `0A`, likewise |
-| `0B` | IN_MODE <mode: 0-3> | `0B` <mode>: how the next USB audio IN stream feeds its FIFO, a diagnostic |
+| `0B` | IN_MODE <mode: 0-4> | `0B` <mode>: how the next USB audio IN stream feeds its FIFO, a diagnostic |
 
 A refused request is answered `7F <command> "<reason>"`, and an unknown command `7F <command> "UNKNOWN"`. The unit
 answers one request at a time: a new one waits for the message under way to finish, then replaces the rest of the
