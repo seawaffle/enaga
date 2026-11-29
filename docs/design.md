@@ -523,8 +523,8 @@ FIFO is fed (log "Feeding the IN FIFO: a diagnostic"); on the unit (checklist st
 fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the IN endpoint's interrupt now does
 the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist step 29) 70 of 70 starts good and
 every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
-unit, and the diagnostic removed"). Left before a merge: the user's choice on stereo beside the 18 channels
-(open item "A second format under a running stream").
+unit, and the diagnostic removed"). By the user's choice the stereo and the 18 channels are now two recording
+devices that may run at once (log "Two recording devices"), owed on the unit (checklist step 30).
 
 ## Open items
 
@@ -535,13 +535,6 @@ unit, and the diagnostic removed"). Left before a merge: the user's choice on st
 - **Full speed: lost packets with nothing playing (2026-11-28, log "Feeding the IN FIFO on the unit"):** a 30 s
   stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Not
   seen in step 29 (four recordings, loaded on the interrupt or on the SOF).
-
-- **A second format under a running stream (2026-11-28, log "Stereo and the restart fix on the unit"):** with
-  stereo and 18 channels as alternate settings of one interface, Windows' driver switched the interface under a
-  running stereo stream when another client asked for 18 channels, the stereo then arrived damaged, and once the PC
-  blue-screened (WDF_VIOLATION). Shared mode does get the stereo (the Advanced tab is back). Choices: keep it and
-  say not to open 18 channels while anything records stereo; a separate stereo interface (its own endpoint, about
-  64 bytes of FIFO RAM, both streams able to run at once); or 18 channels alone, without shared mode.
 
 - **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
   (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
@@ -3210,6 +3203,30 @@ Checklist step 29 on Windows 11, build 26095be (findings kept outside the reposi
 So the load on the endpoint's interrupt stays, at both speeds, and the diagnostic goes: modes 0-3, the debug
 port's IN_MODE (protocol 4) and STATUS `USB_IN_MODE`, `USB_IN_AT_SOF` and `USB_IN_WAIT`. Test
 `test_packets_load_on_the_endpoints_interrupt` (two interrupts a packet, no late packet) at both speeds.
+
+### Two recording devices (2026-11-28)
+
+The user's choice after step 27's blue screen: stereo and 18 channels as two streaming interfaces, two recording
+devices on the computer that may run at once, instead of alternate settings of one. The 18 channels keep Main as
+their first pair, so a DAW records the mix and the stems from one device, sample-aligned (a DAW usually opens one
+input device; two Windows devices need not line up).
+
+- **Descriptors (high speed):** the UAC2 function has interfaces 2-5: AudioControl, audio out (3), stereo to the
+  computer (4, endpoint 0x83, 28 bytes) and all 18 (5, endpoint 0x84, 252 bytes); the drive moves to 6. Each
+  stream has its own line input terminal with a cluster as its own (2 channels front left and right; 18 without
+  positions, named as before) and its own USB streaming terminal, both named by a string ("Main" 22, "Multitrack"
+  23) so the computer can tell the devices apart. Full speed is unchanged (stereo, endpoint 0x83).
+- **One IN ring, two readers:** `usb_audio_write` writes Main always and Out 1-8 while the 18 channels stream; each
+  stream has its own tail, priming and level (`struct in_stream`), loads its packets on its own endpoint's transmit
+  interrupt (the wrapper's bits 3 and 4, `usb_audio_tx_isr`), and logs its start and end (`USB AUDIO IN ...`,
+  `USB AUDIO IN18 ...`, each with its own L and U counts). A block is not written while a running stream's ring is
+  full, as before. `outputs()` is 8 while the 18 channels stream.
+- **Cost:** nothing more while one device records. Both at once add the stereo stream's loads and interrupts
+  (about 4 % of the processor by step 29's figures; on the emulator 12,000 interrupts in 0.5 s for 8,000 packets,
+  some serving both). FIFO RAM: endpoint 3 now 64 bytes, 4 512; 3,776 of 4,096 bytes in all. Endpoint 4 was the
+  core's last.
+- Tests: `UsbAudioHighSpeedAll` runs the UAC2 suite on interface 5 and endpoint 0x84; `test_stereo_and_eighteen_at_once`
+  starts the 18 under a running stereo stream, stops and restarts the stereo beside it, and checks both whole.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

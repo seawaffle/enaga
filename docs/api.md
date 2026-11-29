@@ -243,11 +243,12 @@ void audio(const float *, float *out, uint32_t frames) override {
 }
 ```
 
-At high speed the unit offers the computer both: stereo (Main alone) and all 18 channels, and the program recording
-picks one. Windows' own audio engine (its "shared mode", which most everyday programs and the default recording
-device use) takes at most eight channels, so those programs get the stereo Main; programs that open the device
-themselves (WASAPI exclusive, WDM-KS, or an ASIO driver built on them, as DAWs do) can take all 18. While a computer
-records stereo, `outputs()` is 0 and sends go nowhere. At full speed (USB SPEED FULL, or a computer port that is not
+At high speed the computer sees two recording devices from the unit, which may record at the same time: "Main",
+stereo, and "Multitrack", all 18 channels. Windows' own audio engine (its "shared mode", which most everyday
+programs and the default recording device use) takes at most eight channels, so those programs record Main;
+programs that open the device themselves (WASAPI exclusive, WDM-KS, or an ASIO driver built on them, as DAWs do)
+can record Multitrack, whose first pair is Main again. While nothing records Multitrack, `outputs()` is 0 and sends
+go nowhere. At full speed (USB SPEED FULL, or a computer port that is not
 high speed) the computer records Main alone, as a stereo device, and `outputs()` is 0. The computer's audio to the unit stays stereo either way (`ENAGA_INPUT_USB`).
 On older firmware `send` does nothing and `outputs()` is 0.
 

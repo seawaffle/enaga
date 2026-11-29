@@ -17,10 +17,11 @@
  *     terminal 3 -> USB streaming terminal 4, endpoint 0x83, asynchronous. Both 196 bytes (49 frames at most).
  *     No feature unit, so computers use their own volume.
  *   - At high speed (usb.c) the audio is a function of its own, after MIDI's: a UAC2 AudioControl interface (2)
- *     with a clock source (1, the codec's crystal, 48 kHz fixed), USB streaming 2 -> line out 3 and line 4 -> USB
- *     streaming 5, then audio out (3) and audio in (4), the same endpoints at 28 bytes (7 frames at most). Audio
- *     in has two alternate settings: 1 stereo (Main), 2 all 18 channels (Main and Out 1-8, 252 bytes), because
- *     Windows' shared mode takes at most eight channels and would otherwise get nothing. This
+ *     with a clock source (1, the codec's crystal, 48 kHz fixed), USB streaming 2 -> line out 3, line 4 -> USB
+ *     streaming 5 (stereo, "Main") and line 6 -> USB streaming 7 (18 channels, "Multitrack"), then audio out (3)
+ *     and the two streams to the computer: stereo (4, endpoint 0x83, 28 bytes: 7 frames at most) and all 18
+ *     channels (5, endpoint 0x84, 252 bytes; Main and Out 1-8), because Windows' shared mode takes at most eight
+ *     channels and would otherwise get nothing. This
  *     driver takes the AudioControl interface too, and answers the clock's requests (UAC2 5.2.5.1): its frequency
  *     (CUR 48,000, RANGE the one rate; a SET is taken and another rate logged) and its validity (always valid).
  *   - This file is a TinyUSB class driver for the streaming interfaces: it claims them, allocates their FIFOs
@@ -55,10 +56,9 @@
 #define FRAME_BYTES     4u                     /* 16-bit left, 16-bit right: a pair, one word */
 #define IN_PAIRS        9u                     /* to the computer at high speed: Main and Out 1-8, a frame 9 words */
 #define BLOCK           64u                    /* the audio block (AUDIO_FRAMES): what usb_audio_write gets */
-#define ALT_ALL         2u                     /* at high speed, the IN interface's alternate setting with all 18
-                                                * channels; 1 is stereo (Main), which Windows' shared mode can take */
+#define NO_ITF          0xFFu
 
-static u8 itf_control, itf_out = 2, itf_in = 3; /* the interfaces at the speed configured (uac_reset) */
+static u8 itf_control, itf_out = 2, itf_in = 3, itf_all = NO_ITF;   /* the interfaces at the speed configured */
 static u8 high_speed;                          /* a packet every microframe: 6 frames, not 48 */
 
 static u32 out_ring[USB_OUT_RING];                         /* frames: left in the low half, right in the high */
@@ -68,12 +68,32 @@ static u32 out_ring[USB_OUT_RING];                         /* frames: left in th
 static u32 in_ring[USB_IN_RING * IN_PAIRS];
 static float out_sends[ENAGA_USB_OUTPUTS][2 * BLOCK];       /* Out 1-8 for this block (usb_audio_send) */
 static u32 sent;                                           /* the Outs added to this block: bit k for Out k + 1 */
-static volatile u32 out_head, out_tail, in_head, in_tail;
-static volatile u8 out_alt, in_alt, out_primed, in_primed;
-static u8 in_loaded;                                       /* the IN stream has loaded its first packet */
+static volatile u32 out_head, out_tail, in_head;
+static volatile u8 out_alt, out_primed;
 static float out_pos, out_fill, out_ratio = 1.0f;          /* audio interrupt only */
 static volatile u32 out_arrived, in_written;               /* TSC at the last OUT packet, the last block written */
-static float in_level;                                     /* USB interrupt only: the IN ring's level, averaged */
+
+/* The streams to the computer, each its own interface and endpoint, reading the one IN ring from its own tail:
+ * stereo (Main), at both speeds, for any program; and at high speed all 18 channels (Main and Out 1-8), for programs
+ * that open the device themselves (Windows' shared mode takes at most eight channels). Both may run at once. They
+ * were alternate settings of one interface until Windows switched it under a running stereo stream when another
+ * program asked for 18 channels, and once blue-screened (unit step 27). */
+enum { IN_MAIN, IN_ALL, IN_STREAMS };
+struct in_stream {
+    u8 ep;                                     /* endpoint number */
+    u8 pairs;                                  /* words a frame sent: 1 (Main) or IN_PAIRS */
+    volatile u8 alt, primed;
+    u8 loaded;                                 /* has loaded its first packet */
+    volatile u32 tail;
+    float level;                               /* USB interrupt only: the ring's level for it, averaged */
+    u32 late, underruns;                       /* this stream's, for its end's log line */
+    const char *name;                          /* in the log: "USB AUDIO <name> ON" */
+    const tusb_desc_endpoint_t *desc;
+};
+static struct in_stream ins[IN_STREAMS] = {
+    {USB_AUDIO_EP_IN & 0x0F, 1, 0, 0, 0, 0, 0.0f, 0, 0, "IN", 0},
+    {USB_AUDIO_EP_ALL & 0x0F, IN_PAIRS, 0, 0, 0, 0, 0.0f, 0, 0, "IN18", 0},
+};
 
 /* Ring levels at a steady phase. Packets come every 1 ms (48 frames) and blocks every 1.33 ms (64 frames), so a ring's
  * raw count saw-tooths by up to a block depending on which came last. Counting the frames the other side has made or
@@ -86,11 +106,10 @@ static u32 frames_since(u32 tsc)
 
 u32 usb_audio_out_packets, usb_audio_out_overruns, usb_audio_out_underruns;
 u32 usb_audio_in_packets, usb_audio_in_late, usb_audio_in_underruns;
-static u32 in_late_at, in_underruns_at;                    /* the counters when the IN stream started */
 float usb_audio_out_ratio;                    /* the resampling ratio in use, for the status page and tests */
 
 int usb_audio_out_streaming(void) { return out_alt; }
-int usb_audio_in_streaming(void) { return in_alt; }
+int usb_audio_in_streaming(void) { return ins[IN_MAIN].alt || ins[IN_ALL].alt; }
 
 /* ---- the audio interrupt's side ---- */
 
@@ -159,7 +178,7 @@ void usb_audio_send(u32 out, const float *stereo, u32 frames)
 {
     u32 i, bit = 1u << (out - 1u);
     float *to;
-    if (out - 1u >= ENAGA_USB_OUTPUTS || in_alt != ALT_ALL || !audio_in_callback || !stereo) return;
+    if (out - 1u >= ENAGA_USB_OUTPUTS || !ins[IN_ALL].alt || !audio_in_callback || !stereo) return;
     if (frames > BLOCK) frames = BLOCK;
     to = out_sends[out - 1u];
     if (sent & bit) {
@@ -171,7 +190,7 @@ void usb_audio_send(u32 out, const float *stereo, u32 frames)
     }
 }
 
-int usb_audio_outputs(void) { return in_alt == ALT_ALL ? (int)ENAGA_USB_OUTPUTS : 0; }
+int usb_audio_outputs(void) { return ins[IN_ALL].alt ? (int)ENAGA_USB_OUTPUTS : 0; }
 
 /* Audio interrupt, after the app's callback: the block into the IN ring, Main from `out` and, at high speed, each Out
  * from its sends or silence. Unrolled, as audio_isr: GCC overlaps passes of a float loop only when unrolled. */
@@ -197,14 +216,15 @@ void usb_audio_write(const float *out, u32 frames)
 {
     u32 i, k, mask = sent, *f, start = tsc_read();
     sent = 0;
-    if (!in_alt) return;
-    if (frames != BLOCK || in_head - in_tail + BLOCK > USB_IN_RING) {   /* not being taken */
-        usb_audio_in_underruns++;
-        return;
-    }
+    if (!ins[IN_MAIN].alt && !ins[IN_ALL].alt) return;
+    for (k = 0; k < IN_STREAMS; k++)
+        if (frames != BLOCK || (ins[k].alt && in_head - ins[k].tail + BLOCK > USB_IN_RING)) {   /* not being taken */
+            usb_audio_in_underruns++;
+            return;
+        }
     f = &in_ring[(in_head % USB_IN_RING) * IN_PAIRS];
     column(f, out);
-    if (in_alt == ALT_ALL)
+    if (ins[IN_ALL].alt)
         for (k = 0; k < ENAGA_USB_OUTPUTS; k++) {
             if (mask & 1u << k) column(f + 1 + k, out_sends[k]);
             else for (i = 0; i < BLOCK; i++) f[1 + k + i * IN_PAIRS] = 0;
@@ -240,37 +260,43 @@ static void service_out(void)
     }
 }
 
-static void load_in(volatile uint32_t *fifo, musb_ep_csr_t *csr)   /* one packet into a free FIFO half */
+static void load_in(struct in_stream *s)       /* one packet into a free FIFO half; INDEX at s->ep */
 {
-    u32 start = tsc_read(), n = high_speed ? 6u : 48u, i, avail = in_head - in_tail;
+    volatile uint32_t *fifo = &musb->fifo[s->ep];
+    u32 start = tsc_read(), n = high_speed ? 6u : 48u, i, avail = in_head - s->tail;
     u32 level = avail + frames_since(in_written);
-    if (!in_primed && level >= USB_IN_TARGET) {      /* start at the target: the oldest frames beyond it go */
-        in_primed = 1;
-        in_tail += level - USB_IN_TARGET < avail ? level - USB_IN_TARGET : 0;
-        avail = in_head - in_tail;
+    if (!s->primed && level >= USB_IN_TARGET) {      /* start at the target: the oldest frames beyond it go */
+        s->primed = 1;
+        s->tail += level - USB_IN_TARGET < avail ? level - USB_IN_TARGET : 0;
+        avail = in_head - s->tail;
         level = USB_IN_TARGET;
-        in_level = (float)USB_IN_TARGET;
+        s->level = (float)USB_IN_TARGET;
     }
-    if (in_primed) {
+    if (s->primed) {
         /* Averaged over about 32 packets: a SOF served late (behind the app's callback) makes the ring look a packet
          * fuller for a moment, which is not drift. */
-        in_level += ((float)level - in_level) * (high_speed ? 1.0f / 256.0f : 1.0f / 32.0f);   /* 32 ms */
-        if (in_level > (float)(USB_IN_TARGET + USB_IN_SLACK)) n++;     /* the codec runs fast against the computer */
-        else if (in_level < (float)(USB_IN_TARGET - USB_IN_SLACK)) n--;
-        if (avail < n) { in_primed = 0; usb_audio_in_underruns++; }
+        s->level += ((float)level - s->level) * (high_speed ? 1.0f / 256.0f : 1.0f / 32.0f);   /* 32 ms */
+        if (s->level > (float)(USB_IN_TARGET + USB_IN_SLACK)) n++;     /* the codec runs fast against the computer */
+        else if (s->level < (float)(USB_IN_TARGET - USB_IN_SLACK)) n--;
+        if (avail < n) { s->primed = 0; s->underruns++; usb_audio_in_underruns++; }
     }
-    if (!in_primed) {
-        for (i = 0; i < (in_alt == ALT_ALL ? n * IN_PAIRS : n); i++) *fifo = 0;
-    } else if (in_alt == ALT_ALL) {            /* 9 words a frame, Main and Out 1-8 */
-        for (i = 0; i < n; i++, in_tail++) {
-            const u32 *p = &in_ring[(in_tail % USB_IN_RING) * IN_PAIRS];
+    if (!s->primed) {
+        for (i = 0; i < n * s->pairs; i++) *fifo = 0;
+    } else if (s->pairs == IN_PAIRS) {         /* 9 words a frame, Main and Out 1-8 */
+        u32 tail = s->tail;
+        for (i = 0; i < n; i++, tail++) {
+            const u32 *p = &in_ring[(tail % USB_IN_RING) * IN_PAIRS];
             fifo[0] = p[0]; fifo[0] = p[1]; fifo[0] = p[2]; fifo[0] = p[3]; fifo[0] = p[4];
             fifo[0] = p[5]; fifo[0] = p[6]; fifo[0] = p[7]; fifo[0] = p[8];
         }
-    } else {                                   /* Main alone: full speed, or stereo at high speed */
-        for (i = 0; i < n; i++, in_tail++) *fifo = in_ring[(in_tail % USB_IN_RING) * IN_PAIRS];
+        s->tail = tail;
+    } else {                                   /* Main alone */
+        u32 tail = s->tail;
+        for (i = 0; i < n; i++, tail++) *fifo = in_ring[(tail % USB_IN_RING) * IN_PAIRS];
+        s->tail = tail;
     }
-    csr->tx_csrl = MUSB_TXCSRL1_TXRDY;
+    musb->indexed_csr.tx_csrl = MUSB_TXCSRL1_TXRDY;
+    s->loaded = 1;
     usb_audio_in_packets++;
     usb_audio_load_cycles = tsc_read() - start;
     if (usb_audio_load_cycles > usb_audio_load_peak) usb_audio_load_peak = usb_audio_load_cycles;
@@ -289,30 +315,31 @@ static void load_in(volatile uint32_t *fifo, musb_ep_csr_t *csr)   /* one packet
  * The SOF clears an underrun (UNDERRUN, counted as late once the stream has loaded a packet) and loads only into an
  * empty FIFO: the first packet of a stream, or after the host stopped asking. The load frees the other half at
  * once, whose interrupt fills it. */
-static void service_in(void)
+static void service_in(struct in_stream *s)
 {
     musb_ep_csr_t *csr = &musb->indexed_csr;
     u8 csrl;
-    musb->index = USB_AUDIO_EP_IN & 0x0F;
+    musb->index = s->ep;
     csrl = csr->tx_csrl;
     if (csrl & MUSB_TXCSRL1_UNDRN) {         /* cleared without writing TXPKTRDY back, which would commit a packet */
         csr->tx_csrl = (u8)(csrl & ~(MUSB_TXCSRL1_UNDRN | MUSB_TXCSRL1_TXRDY));
-        if (in_loaded) usb_audio_in_late++;  /* not a token before the first SOF loaded anything (at high speed
-                                              * a host may ask in the microframe of SET_INTERFACE itself) */
+        if (s->loaded) { s->late++; usb_audio_in_late++; }   /* not a token before the first SOF loaded anything
+                                              * (at high speed a host may ask in the microframe of SET_INTERFACE) */
     }
-    if (!(csr->tx_csrl & MUSB_TXCSRL1_FIFONE)) { load_in(&musb->fifo[USB_AUDIO_EP_IN & 0x0F], csr); in_loaded = 1; }
+    if (!(csr->tx_csrl & MUSB_TXCSRL1_FIFONE)) load_in(s);
 }
 
-/* USB interrupt: a packet left the full IN FIFO, so the next goes into the half it freed, well before the next
- * token. */
-void usb_audio_tx_isr(void)
+/* USB interrupt: a packet left a full IN FIFO (`bits`, the wrapper's transmit bits of the IN endpoints), so the next
+ * goes into the half it freed, well before the next token. */
+void usb_audio_tx_isr(unsigned bits)
 {
     u8 index = musb->index;
-    if (!in_alt) return;
-    musb->index = USB_AUDIO_EP_IN & 0x0F;
-    if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) {
-        load_in(&musb->fifo[USB_AUDIO_EP_IN & 0x0F], &musb->indexed_csr);
-        in_loaded = 1;
+    u32 k;
+    for (k = 0; k < IN_STREAMS; k++) {
+        struct in_stream *s = &ins[k];
+        if (!(bits & 1u << s->ep) || !s->alt) continue;
+        musb->index = s->ep;
+        if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) load_in(s);
     }
     musb->index = index;
 }
@@ -322,13 +349,14 @@ static void uac_sof(uint8_t rhport, uint32_t frame)
     u8 index = musb->index;
     (void)rhport; (void)frame;
     if (out_alt) service_out();
-    if (in_alt) service_in();
+    if (ins[IN_MAIN].alt) service_in(&ins[IN_MAIN]);
+    if (ins[IN_ALL].alt) service_in(&ins[IN_ALL]);
     musb->index = index;
 }
 
 /* ---- the class driver ---- */
 
-static const tusb_desc_endpoint_t *out_ep, *in_ep[ALT_ALL + 1];   /* each alternate setting's endpoint */
+static const tusb_desc_endpoint_t *out_ep;
 
 /* Empties the IN FIFO, both halves. FLUSHFIFO drops one packet, and TinyUSB's flush (dcd_edpt_iso_activate) repeats
  * it only while TXPKTRDY reads 1, which with double buffering means both halves full: one packet stayed behind. Windows
@@ -336,23 +364,31 @@ static const tusb_desc_endpoint_t *out_ep, *in_ep[ALT_ALL + 1];   /* each altern
  * loaded meanwhile stayed. That was taken for the cause of the dead starts (unit step 26: 31 of 54 starts babble
  * from first packet to last), but with this flush they stayed (step 27: 54 of 104; service_in above). Kept:
  * a stream should not start behind old packets. FIFONOTEMPTY covers either half. */
-static void flush_in(void)
+static void flush_in(const struct in_stream *s)
 {
     u8 index = musb->index, i;
-    musb->index = USB_AUDIO_EP_IN & 0x0F;
+    musb->index = s->ep;
     for (i = 0; i < 2 && (musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_FIFONE); i++)
         musb->indexed_csr.tx_csrl = MUSB_TXCSRL1_FLUSH;
     musb->index = index;
 }
 
-static void stop(int itf)
+static struct in_stream *in_stream(u32 itf)
 {
+    return itf == itf_in ? &ins[IN_MAIN] : itf == itf_all ? &ins[IN_ALL] : 0;
+}
+
+static void stop(u32 itf)
+{
+    struct in_stream *s = in_stream(itf);
     if (itf == itf_out) { out_alt = 0; out_primed = 0; out_head = out_tail = 0; }
-    else {
-        in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; flush_in();
-        musb->intr_txen &= (u16)~USB_AUDIO_TX_BIT;
+    else if (s) {
+        s->alt = s->primed = s->loaded = 0;
+        flush_in(s);
+        musb->intr_txen &= (u16)~(1u << s->ep);
+        if (!ins[IN_MAIN].alt && !ins[IN_ALL].alt) in_head = 0;
     }
-    if (!out_alt && !in_alt) usbd_sof_enable(0, SOF_CONSUMER_AUDIO, false);
+    if (!out_alt && !usb_audio_in_streaming()) usbd_sof_enable(0, SOF_CONSUMER_AUDIO, false);
 }
 
 static void uac_init(void) {}
@@ -360,9 +396,11 @@ static void uac_init(void) {}
 static void uac_reset(uint8_t rhport)
 {
     (void)rhport;
-    out_alt = in_alt = out_primed = in_primed = in_loaded = 0;
-    out_head = out_tail = in_head = in_tail = 0;
-    out_ep = in_ep[1] = in_ep[ALT_ALL] = 0;
+    u32 k;
+    out_alt = out_primed = 0;
+    out_head = out_tail = in_head = 0;
+    out_ep = 0;
+    for (k = 0; k < IN_STREAMS; k++) { ins[k].alt = ins[k].primed = ins[k].loaded = 0; ins[k].desc = 0; }
 }
 
 static uint16_t uac_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint16_t max_len)
@@ -372,6 +410,7 @@ static uint16_t uac_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint1
     itf_control = high_speed ? 2 : 0;
     itf_out = high_speed ? 3 : 2;
     itf_in = high_speed ? 4 : 3;
+    itf_all = high_speed ? 5 : NO_ITF;
     if (itf->bInterfaceClass != TUSB_CLASS_AUDIO || itf->bAlternateSetting != 0) return 0;
     if (high_speed && itf->bInterfaceSubClass == AUDIO_SUBCLASS_CONTROL && itf->bInterfaceNumber == itf_control) {
         p = tu_desc_next(p);                   /* the UAC2 AudioControl interface: its entities, no endpoint */
@@ -379,27 +418,21 @@ static uint16_t uac_open(uint8_t rhport, tusb_desc_interface_t const *itf, uint1
         return (uint16_t)(p - (const uint8_t *)itf);
     }
     if (itf->bInterfaceSubClass != AUDIO_SUBCLASS_STREAMING ||
-        (itf->bInterfaceNumber != itf_out && itf->bInterfaceNumber != itf_in))
+        (itf->bInterfaceNumber != itf_out && !in_stream(itf->bInterfaceNumber)))
         return 0;
     {
-        u8 alt = 0;
-        uint16_t largest = 0;
-        const tusb_desc_endpoint_t *first = 0;
+        const tusb_desc_endpoint_t *ep = 0;
         p = tu_desc_next(p);                   /* past alternate setting 0, which has no endpoints */
         while (p < end && tu_desc_type(p) != TUSB_DESC_INTERFACE_ASSOCIATION &&
                !(tu_desc_type(p) == TUSB_DESC_INTERFACE &&
                  ((const tusb_desc_interface_t *)p)->bInterfaceNumber != itf->bInterfaceNumber)) {
-            if (tu_desc_type(p) == TUSB_DESC_INTERFACE) alt = ((const tusb_desc_interface_t *)p)->bAlternateSetting;
-            if (tu_desc_type(p) == TUSB_DESC_ENDPOINT && alt >= 1 && alt <= ALT_ALL) {
-                const tusb_desc_endpoint_t *ep = (const tusb_desc_endpoint_t *)p;
-                if (!first) first = ep;
-                if (tu_edpt_packet_size(ep) > largest) largest = tu_edpt_packet_size(ep);
-                if (itf->bInterfaceNumber == itf_out) out_ep = ep; else in_ep[alt] = ep;
-            }
+            if (tu_desc_type(p) == TUSB_DESC_ENDPOINT && !ep) ep = (const tusb_desc_endpoint_t *)p;   /* alternate 1 */
             p = tu_desc_next(p);
         }
-        /* One FIFO for the endpoint, sized for its largest alternate setting (activating one keeps the address) */
-        if (first) TU_ASSERT(usbd_edpt_iso_alloc(rhport, first->bEndpointAddress, largest), 0);
+        if (ep) {
+            if (itf->bInterfaceNumber == itf_out) out_ep = ep; else in_stream(itf->bInterfaceNumber)->desc = ep;
+            TU_ASSERT(usbd_edpt_iso_alloc(rhport, ep->bEndpointAddress, tu_edpt_packet_size(ep)), 0);
+        }
     }
     return (uint16_t)(p - (const uint8_t *)itf);
 }
@@ -486,56 +519,68 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
     static uint8_t current;
     if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS &&
         request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_ENDPOINT &&
-        (itf == USB_AUDIO_EP_OUT || itf == USB_AUDIO_EP_IN) && tu_u16_high(request->wValue) == 0x01)
+        (itf == USB_AUDIO_EP_OUT || itf == USB_AUDIO_EP_IN || itf == USB_AUDIO_EP_ALL) &&
+        tu_u16_high(request->wValue) == 0x01)
         return sampling_frequency(rhport, stage, request);
     if (high_speed && request->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS &&
         request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE && itf == itf_control)
         return clock_request(rhport, stage, request);
     if (request->bmRequestType_bit.type != TUSB_REQ_TYPE_STANDARD ||
-        request->bmRequestType_bit.recipient != TUSB_REQ_RCPT_INTERFACE || (itf != itf_out && itf != itf_in))
+        request->bmRequestType_bit.recipient != TUSB_REQ_RCPT_INTERFACE || (itf != itf_out && !in_stream(itf)))
         return stage == CONTROL_STAGE_SETUP ? refuse(request) : false;
     if (request->bRequest == TUSB_REQ_GET_INTERFACE) {
         if (stage != CONTROL_STAGE_SETUP) return true;
-        current = itf == itf_out ? out_alt : in_alt;
+        current = itf == itf_out ? out_alt : in_stream(itf)->alt;
         return tud_control_xfer(rhport, request, &current, 1);
     }
     if (request->bRequest != TUSB_REQ_SET_INTERFACE) return false;
     if (stage != CONTROL_STAGE_SETUP) return true;
-    if (alt > (itf == itf_in && high_speed ? ALT_ALL : 1)) return false;
+    if (alt > 1) return false;
     {
-        const tusb_desc_endpoint_t *ep = itf == itf_out ? out_ep : in_ep[alt];
+        struct in_stream *in = in_stream(itf);
+        const tusb_desc_endpoint_t *ep = in ? in->desc : out_ep;
         u32 gie = irq_global_disable();
-        int was_streaming = itf == itf_out ? out_alt : in_alt;
-        stop((int)itf);
+        int was_streaming = in ? in->alt : out_alt;
+        stop(itf);
         if (alt && ep) {
             u8 index = musb->index;
             usbd_edpt_iso_activate(rhport, ep);
             musb->index = tu_edpt_number(ep->bEndpointAddress);
-            if (tu_edpt_dir(ep->bEndpointAddress) == TUSB_DIR_IN) {
+            if (in) {
                 musb->indexed_csr.tx_csrh |= 0x20;                       /* TXCSRH MODE: transmit */
-                musb->intr_txen |= (u16)USB_AUDIO_TX_BIT;                  /* usb_audio_tx_isr */
+                musb->intr_txen |= (u16)(1u << in->ep);                  /* usb_audio_tx_isr */
                 musb->power |= MUSB_POWER_ISOUP;
-                in_late_at = usb_audio_in_late;
+                in->tail = in_head;                    /* empty: it fills to USB_IN_TARGET before it sends audio */
+                in->late = in->underruns = 0;
                 usb_audio_write_peak = usb_audio_load_peak = 0;
-                in_underruns_at = usb_audio_in_underruns;
+                in->alt = 1;
             } else {
                 musb->intr_rxen &= (u16)~(1u << tu_edpt_number(ep->bEndpointAddress));
+                out_alt = 1;
             }
             musb->index = index;
-            if (itf == itf_out) out_alt = 1; else in_alt = alt;
             usbd_sof_enable(rhport, SOF_CONSUMER_AUDIO, true);
         }
         if (gie) irq_global_enable();
-        log_line(itf == itf_out ? (alt ? "USB AUDIO OUT ON" : "USB AUDIO OUT OFF")
-                                : (alt ? "USB AUDIO IN ON" : "USB AUDIO IN OFF"));
-        if (itf == itf_in && alt == 0 && was_streaming) {   /* the stream's underruns (UNDERRUN) and ring gaps */
-            char line[24] = "USB AUDIO IN L";
-            int n = 14;
-            n = put_dec(line, n, usb_audio_in_late - in_late_at);
-            line[n++] = ' '; line[n++] = 'U';
-            n = put_dec(line, n, usb_audio_in_underruns - in_underruns_at);
+        if (!in) log_line(alt ? "USB AUDIO OUT ON" : "USB AUDIO OUT OFF");
+        else {
+            char line[32] = "USB AUDIO ";
+            int n = 10, k;
+            for (k = 0; in->name[k]; k++) line[n++] = in->name[k];
+            line[n++] = ' ';
+            if (alt) { line[n++] = 'O'; line[n++] = 'N'; }
+            else { line[n++] = 'O'; line[n++] = 'F'; line[n++] = 'F'; }
             line[n] = 0;
             log_line(line);
+            if (!alt && was_streaming) {           /* the stream's underruns (UNDERRUN) and ring gaps */
+                n -= 3;
+                line[n++] = 'L';
+                n = put_dec(line, n, in->late);
+                line[n++] = ' '; line[n++] = 'U';
+                n = put_dec(line, n, in->underruns);
+                line[n] = 0;
+                log_line(line);
+            }
         }
     }
     return tud_control_status(rhport, request);

@@ -774,5 +774,9 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     start, `USB_ISR` near step 26's. At FULL, stereo with and without playing, in mode 4 and mode 0.
     Done 2026-11-28 (design log "The IN load on the unit, and the diagnostic removed"): 70 of 70 starts good,
     everything clean; the full-speed faults did not show in either mode.
+30. **Two recording devices (branch `usb-outputs`), on Windows, USB SPEED HIGH, OUTS running:** the Sound control
+    panel lists "Main" (stereo, Advanced tab) and "Multitrack" (18); shared-mode programs record Main; WDM-KS records
+    Multitrack (50 starts, all good). Both at once, started in either order, while a shared-mode program records
+    Main: both whole, no blue screen; `USB_ISR` with both. Then a drive copy beside both.
 
 Afterwards the official update restores the unit ("Installing and recovery").

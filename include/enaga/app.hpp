@@ -71,8 +71,8 @@ namespace usb {
 inline void send(int out, const float *stereo, uint32_t frames) {
     if (host().size > offsetof(enaga_host_t, usb_send)) host().usb_send(uint32_t(out), stereo, frames);
 }
-// ENAGA_USB_OUTPUTS (8) while a computer records all 18 channels from the unit, else 0 (at full speed, or a computer
-// recording the stereo Main alone, as Windows' shared mode does). For skipping work nobody hears; send() is harmless either way. Any context.
+// ENAGA_USB_OUTPUTS (8) while a computer records all 18 channels from the unit (its Multitrack device), else 0 (at
+// full speed, or only the stereo Main device recorded, as Windows' shared mode does). For skipping work nobody hears; send() is harmless either way. Any context.
 inline int outputs() {
     return host().size > offsetof(enaga_host_t, usb_outputs) ? int(host().usb_outputs()) : 0;
 }

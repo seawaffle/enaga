@@ -114,8 +114,8 @@ static inline void musb_dcd_int_status(uint8_t rhport, uint_fast8_t *usb, uint_f
     (void)rhport;
     enaga_musb_entered = tsc_read();
     ENAGA_REG(ENAGA_USB0_INTCLRR) = status;
-    if (status & USB_AUDIO_TX_BIT) usb_audio_tx_isr();   /* audio's, never TinyUSB's (usb_audio.c) */
-    *tx = (uint_fast8_t)(status & 0x1Fu & ~USB_AUDIO_TX_BIT);
+    if (status & USB_AUDIO_TX_BITS) usb_audio_tx_isr(status & USB_AUDIO_TX_BITS);   /* audio's, not TinyUSB's */
+    *tx = (uint_fast8_t)(status & 0x1Fu & ~USB_AUDIO_TX_BITS);
     *rx = (uint_fast8_t)((status >> 8) & 0x1Eu);
     *usb = (uint_fast8_t)((status >> 16) & 0xFFu);
 }
@@ -134,7 +134,7 @@ static inline uint_fast8_t musb_dcd_int_pending(uint8_t rhport, int is_rx)
     if (tsc_read() - enaga_musb_entered > ENAGA_MUSB_RECHECK_US * 372u) return 0;
     bits = ENAGA_REG(ENAGA_USB0_INTMASKEDR) & (is_rx ? 0x1E00u : 0x1Fu);
     ENAGA_REG(ENAGA_USB0_INTCLRR) = bits;
-    if (bits & USB_AUDIO_TX_BIT && !is_rx) { usb_audio_tx_isr(); bits &= ~USB_AUDIO_TX_BIT; }
+    if (bits & USB_AUDIO_TX_BITS && !is_rx) { usb_audio_tx_isr(bits & USB_AUDIO_TX_BITS); bits &= ~USB_AUDIO_TX_BITS; }
     return (uint_fast8_t)(is_rx ? bits >> 8 : bits);
 }
 
