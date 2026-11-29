@@ -9,6 +9,7 @@ synth/ENAGA/APPS/SYNTH/APP.ENA  the synth (examples/synth), for the last step: r
 widgets/ENAGA/APPS/WIDGETS/APP.ENA  the UI toolkit's example (examples/widgets): copy its WIDGETS folder into the
                                 card's /ENAGA/APPS beside the others
 recorder/ENAGA/APPS/RECORDER/APP.ENA  the recorder example (examples/recorder): its RECORDER folder likewise
+outs/ENAGA/APPS/OUTS/APP.ENA    the USB outputs test app (tests/apps/outs): its OUTS folder likewise
 app/ENAGA/SDTEST.BIN (and synth/)  4 KiB of zeros: with it on the card each boot tests SD writes (CMD24, CMD25)
 
 Prints each file's size and SHA-256 so a copy on the card can be compared.
@@ -39,12 +40,14 @@ def main():
     synth = build_app.build(paths.ROOT / "examples" / "synth", paths.BUILD / "apps" / "synth", "SYNTH")["package"]
     widgets = build_app.build(paths.ROOT / "examples" / "widgets", paths.BUILD / "apps" / "widgets", "WIDGETS")["package"]
     recorder = build_app.build(paths.ROOT / "examples" / "recorder", paths.BUILD / "apps" / "recorder", "RECORDER")["package"]
+    outs = build_app.build(paths.ROOT / "tests" / "apps" / "outs", paths.BUILD / "apps" / "outs", "OUTS")["package"]
     shutil.rmtree(OUT, ignore_errors=True)
     files = {OUT / "install" / "SmplTrek.bin": firmware["image_path"].read_bytes(),
              OUT / "app" / "ENAGA" / "APPS" / "CHECK" / "APP.ENA": package,
              OUT / "synth" / "ENAGA" / "APPS" / "SYNTH" / "APP.ENA": synth,
              OUT / "widgets" / "ENAGA" / "APPS" / "WIDGETS" / "APP.ENA": widgets,
              OUT / "recorder" / "ENAGA" / "APPS" / "RECORDER" / "APP.ENA": recorder,
+             OUT / "outs" / "ENAGA" / "APPS" / "OUTS" / "APP.ENA": outs,
              # The write probe's file (files.c files_write_probe): its sectors take the SD write checks at each boot.
              OUT / "app" / "ENAGA" / "SDTEST.BIN": bytes(4096),
              OUT / "synth" / "ENAGA" / "SDTEST.BIN": bytes(4096)}

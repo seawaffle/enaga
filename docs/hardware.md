@@ -744,4 +744,46 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     - The end of the recording logs `USB AUDIO IN L0 U0` (`tools/usb_debug.py log`).
     - Back to USB SPEED FULL: UAC1 as before.
 
+26. **USB outputs (branch `usb-outputs`), on Windows, USB SPEED HIGH (the default), rear port:** copy `outs/ENAGA/
+    APPS/OUTS` into the card's `/ENAGA/APPS` and start OUTS.
+    - The unit's recording device should have 18 channels (Windows' Sound control panel, Advanced: "18 channel,
+      16 bit, 48000 Hz", or as Windows words it).
+    - Record all 18 for 60 s: channel 1 (Main L) 0.6 of full scale; 2 (Main R) a rising counter; Out k (channels
+      2k+1, 2k+2) +-k x 0.05, except Out 1's right (the same counter as channel 2), Out 5 silent, Out 6 clipped at
+      full scale, Out 8 +-0.4. No gaps in the counter.
+    - `tools/usb_debug.py status` before and after: `USB_AUDIO_COST` (both numbers and peaks), `USB_ISR`,
+      `AUDIO_LOAD_PEAK`, the `USB_AUDIO_IN` counters.
+
+27. **USB outputs, the restart fix and stereo beside the 18 channels (branch `usb-outputs`), on Windows, USB
+    SPEED HIGH:** Windows' Sound control panel shows the recording device as stereo (Advanced tab back), and a
+    shared-mode program records Main from it. 18-channel recordings (WDM-KS or WASAPI exclusive) started and stopped
+    50 times with OUTS running: every start delivers audio, no babble. One 60 s recording against step 26's levels;
+    `USB_AUDIO_COST` as in step 26.
+    Done 2026-11-28 (design log "Stereo and the restart fix on the unit"): shared mode records the stereo; starts
+    still dead about half the time; one blue screen.
+28. **Feeding the IN FIFO (branch `usb-outputs`, diagnostic), on Windows, USB SPEED HIGH, OUTS running, nothing
+    else recording from the unit:** for each of `usb_debug.py in-mode 0` to `3`, in two rounds, 25 one-second
+    18-channel WDM-KS starts, each followed by `status`: good or dead, and `USB_IN_AT_SOF` and `USB_IN_WAIT` for
+    each. A mode with no dead start then gets a 60 s recording, stereo through shared mode, and a recording while
+    playing. Then the full-speed check left from step 27.
+    Done 2026-11-28 (design log "Feeding the IN FIFO on the unit"): modes 2 and 3 no dead start in 100 each, but
+    costly; full speed still records nothing while playing, and lost packets without.
+29. **IN loads on the endpoint's interrupt (mode 4, the default; branch `usb-outputs`), on Windows, OUTS running,
+    nothing else recording:** at HIGH, 50 one-second 18-channel starts with `status` after each, 20 quick starts,
+    60 s of 18 channels with and without playing, beside a drive copy, and stereo shared while playing: no dead
+    start, `USB_ISR` near step 26's. At FULL, stereo with and without playing, in mode 4 and mode 0.
+    Done 2026-11-28 (design log "The IN load on the unit, and the diagnostic removed"): 70 of 70 starts good,
+    everything clean; the full-speed faults did not show in either mode.
+30. **Two recording devices (branch `usb-outputs`), on Windows, USB SPEED HIGH, OUTS running:** the Sound control
+    panel lists "Main" (stereo, Advanced tab) and "Multitrack" (18); shared-mode programs record Main; WDM-KS records
+    Multitrack (50 starts, all good). Both at once, started in either order, while a shared-mode program records
+    Main: both whole, no blue screen; `USB_ISR` with both. Then a drive copy beside both.
+    Done 2026-11-29 (design log "Two recording devices on the unit"): all starts good, both at once fine; gaps of
+    four packets now and then; both named "Line", Multitrack the default.
+31. **The gaps, and the two devices' names (branch `usb-outputs`), on Windows, USB SPEED HIGH:** Windows' names and
+    default for Main and Multitrack. Main alone and Multitrack alone, 60 s each, with `isoupdate 0` and `1` in
+    turn: gaps per minute and `USB_IN_LOAD` for each. If one setting has no gap, both at once and a play-and-record.
+    Done 2026-11-29 (design log "The gaps were ISOUPDATE"): no gap with ISOUPDATE off; Main "Line" and the default,
+    Multitrack "Digital Audio Interface".
+
 Afterwards the official update restores the unit ("Installing and recovery").

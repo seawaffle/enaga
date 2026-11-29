@@ -85,6 +85,9 @@ int  usb_midi_send(const u8 *data, u32 bytes);
 void usb_audio_read(float *in, u32 frames);   /* audio interrupt: the computer's audio (ENAGA_INPUT_USB) */
 void usb_audio_unread(void);                  /* audio interrupt, each block it is not read: drop what piles up */
 void usb_audio_write(const float *out, u32 frames);   /* audio interrupt: the app's output to the computer */
+void usb_audio_send(u32 out, const float *stereo, u32 frames);   /* the app's callback: Out 1-8 (enaga::usb::send) */
+int  usb_audio_outputs(void);                 /* ENAGA_USB_OUTPUTS while recorded at high speed, else 0 */
+extern u32 usb_audio_write_cycles, usb_audio_write_peak, usb_audio_load_cycles, usb_audio_load_peak;
 int  usb_audio_out_streaming(void);
 int  usb_audio_in_streaming(void);
 extern u32 usb_audio_out_packets, usb_audio_out_overruns, usb_audio_out_underruns;

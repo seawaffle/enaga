@@ -512,17 +512,36 @@ drive at high speed, is on branch `high-speed-spike` and passed on the unit (che
 DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
 high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
 clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
-records nothing while anything plays to the unit (open item).
+records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
+speed, `enaga::usb::send`) are on branch `usb-outputs`: on the unit (checklist step 26) all 18 channels arrived
+intact and cheaply, but 31 of 54 recording starts were dead (babble), and Windows' shared mode cannot open more
+than eight channels, so the IN interface now also offers stereo (alternate setting 1; the 18 channels are 2). On
+the unit (checklist step 27, log "Stereo and the restart fix on the unit") shared mode records the stereo, but
+the dead starts remain (54 of 104: emptying the FIFO was not the fix), and the PC blue-screened once when an
+18-channel recording started under a running stereo stream (open items). A diagnostic build chooses how the IN
+FIFO is fed (log "Feeding the IN FIFO: a diagnostic"); on the unit (checklist step 28) loading after the token
+fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the IN endpoint's interrupt now does
+the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist step 29) 70 of 70 starts good and
+every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
+unit, and the diagnostic removed"). By the user's choice the stereo and the 18 channels are now two recording
+devices that may run at once (log "Two recording devices"). On the unit (checklist step 30) both record, alone
+and at once, but lost four packets now and then: ISOUPDATE, now off, after which checklist step 31 recorded 625 s
+without a gap; Multitrack is now a digital audio interface, which Windows names apart from Main's "Line" (logs
+"Two recording devices on the unit", "The gaps were ISOUPDATE"). Left: full speed without ISOUPDATE on a unit.
 
 ## Open items
+
+- **Full speed: lost packets with nothing playing (2026-11-28, log "Feeding the IN FIFO on the unit"):** a 30 s
+  stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Not
+  seen in step 29 (four recordings, loaded on the interrupt or on the SOF).
 
 - **Full speed: no recording while playing (2026-11-27, log "UAC2 on the unit"):** on Windows 11 at full speed
   (UAC1), a recording from the unit delivers no audio for as long as anything plays to it, however the streams are
   opened, also across two programs; it resumes when the playing stops. The unit keeps sending IN packets every
   frame meanwhile (`USB_AUDIO_IN` counts, `LATE` 0) and nothing crashes. At high speed (UAC2) the same checks pass.
   Probably as old as USB audio: the branch changed nothing on the full-speed path, and no earlier session played
-  and recorded at once. Next, on the unit: the same check on 0.4.0 to confirm, then a USB capture (USBPcap) of a
-  full-speed record-while-playing to see whether Windows takes the IN packets as good.
+  and recorded at once. Seen again in step 28 (build 32dc9e2); in step 29 (26095be) recording while playing worked
+  four times out of four, loaded on the interrupt or on the SOF. If it comes back: a USB capture of it.
 
 - **The channels' timing (2026-11-26):** a buffer's word 0 is codec slot 1 and word 1 the next codec frame's slot
   0, so a frame's right sample may be taken 20.8 us after its left; the emulator models it so. If it holds on the
@@ -640,7 +659,9 @@ records nothing while anything plays to the unit (open item).
   4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
      Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
      need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
-     is for the API review.
+     is for the API review. **Clarified (2026-11-27):** 18 channels to the computer, the mix and eight stereo
+     outputs (Main, Out 1-8), and stereo back; 16 bits for now; at high speed only (full speed cannot carry it:
+     49 frames of 36 bytes is over a full-speed packet's 1,023). Log "USB outputs".
 - USB DRIVE speed: about 155 KiB/s writing on the unit (round 4). With the SD card's multi-block writes at about
   2,000 KiB/s, the time goes on USB: about 380 us a 64-byte packet, single-buffered (a NAK while the CPU empties
   the FIFO; how soon the computer retries is the computer's). To measure before changing anything: the read
@@ -3012,6 +3033,252 @@ the user's machine.
   before; the end of every high-speed recording logged `USB AUDIO IN L0 U0`. No `USB REQ` lines: Windows asked
   nothing the unit refused. The audio endpoints are different Windows devices at each speed (`Line (3- ...)`,
   `Line (4- ...)`).
+
+### USB outputs (2026-11-27)
+
+Branch `usb-outputs`. USB work step 4 as the user put it: 18 channels to the computer, the app's mix and eight
+stereo outputs, and stereo from it, 16 bits, at high speed. Performance first (the user).
+
+- **API** (proposed and agreed the same day; `docs/api.md` "USB outputs"): Main is the app's `out`, as before.
+  `enaga::usb::send(out, stereo, frames)` (audio context) adds a block to Out 1-8; sends to one Out add up, an Out
+  with none is silent, clipped at +-1.0. `enaga::usb::outputs()` is 8 while a computer records at high speed, else
+  0. Two functions appended to `enaga_host_t`; the C++ wrappers check `host().size`, so an app built with them runs
+  on older firmware (no-ops). ABI version unchanged. The PC test host: no computer (outputs() 0).
+- **Descriptors:** the UAC2 IN path's cluster is 18 channels with no spatial positions, named by strings 4-21
+  ("Main L" ... "Out 8 R"); 252-byte packets (7 frames of 36 bytes) every microframe. Its FIFO is 256 doubled, 512
+  of the 960 left; the path from the computer is unchanged (stereo, 28 bytes). One endpoint for all 18: the core
+  has four besides EP0, so eight stereo devices on the computer were never possible. Full speed keeps UAC1 stereo.
+- **The ring:** 9 words a frame, a stereo pair a word (Main, then Out 1-8), so a packet is a straight copy of
+  whole words into the FIFO: 54 writes a microframe (63 at 7 frames). At full speed only Main is written and sent.
+  `usb_audio_write` writes whole blocks (the ring a multiple of the block, the head moving a block at a time).
+- **The conversion** (each block, in the audio interrupt, after the app): 18 x 64 samples. The codec's bit-level
+  conversion (`to_word`, branch-free, about 3 cycles a sample in `audio_isr`'s unrolled loop) ran at 13-14 a
+  sample here: GCC left the loop rolled on one side of the CPU, ignoring `optimize("unroll-loops")` on a helper
+  (and with the loop inline in `usb_audio_write`, the attribute hit an internal compiler error in
+  `reorg_emit_nops`). Unrolled by hand four frames a pass, 11,575 cycles; with the conversion as C674x SPTRUNC
+  (float to int, which saturates in hardware: the clipping, checked by the test app's +-1.5 Out) and the hand
+  unroll, **3,455 cycles a block with all eight Outs sent (0.7 % of the CPU; 15,791 at first)**. NaN now gives
+  full scale on USB rather than silence (to the computer only; the codec keeps `to_word`).
+- **The packets** (each microframe, in the USB interrupt): the copy is 54-63 FIFO writes; the emulator does not
+  time peripheral accesses (320 cycles there), so the unit measures it. STATUS gains `USB_AUDIO_COST`: the last
+  and peak cycles of the block's conversion and of a packet's copy since the recording started. If the copy is
+  dear, EDMA can do it (the CPU then writes a few PaRAM words a microframe instead).
+- **Tests:** `tests/apps/outs` (Main 0.6 and a counter; Out k at k x 0.05, Out 1's right the counter, Out 5 never
+  sent, Out 6 at +-1.5, Out 8 sent as two halves) and `UsbOutputs` in `test_usb_audio`: the 18-channel
+  descriptors and names, every channel's level over 0.5 s (24,000 frames, none lost, the counters in step and
+  aligned across Main and Out 1), clipping, sums, silence, `outputs()` going 0 -> 8 -> 0 with the stream; at full
+  speed Main alone and `outputs()` 0. The stereo tests read Main out of the 36-byte frames at high speed.
+
+### USB outputs on the unit (2026-11-27)
+
+Checklist step 26 on Windows 11, build 6b534af (findings kept outside the repository).
+
+- **When a stream started, all 18 channels were right in every frame:** three 60 s recordings and one of 120 s
+  (WDM-KS, 16-bit), every level as the test app sets it (negative levels one LSB lower: the conversion rounds
+  down), the counters in step and Out 1's equal to Main's, `LATE 0`, no underruns; also while playing to the unit,
+  and beside a drive copy (write 2.87 MiB/s, read 6.75, `MAX_US` 65: as with stereo). Full speed: stereo as before.
+- **Cost:** `WRITE` 3,576-4,285 cycles a block (0.7-0.9 %), peak 5,050; `LOAD` 869-905 cycles a packet (2.4 us
+  every 125 us, about 1.9 % of the time), peak 1,211. The USB interrupt averages 4.7 us while 18 channels record
+  (3.0 with stereo). No case for EDMA.
+- **31 of 54 starts at high speed were dead:** Windows gave up after 0.8 s; a USB capture showed the unit's
+  packets as babble, two of every four microframes, from the first to the last. In streaks, never during a stream
+  that started well. Cause: Windows starts a recording with alternate settings 1, 0, 1 within 2.3 ms and asks for
+  nothing until the last. The SOFs between load both halves of the double-buffered FIFO; alternate setting 0 left
+  them there, and TinyUSB's flush on the next 1 repeats FLUSHFIFO only while TXPKTRDY reads 1, which with double
+  buffering means both halves full: one packet stayed. The stream then ran with a stale packet ahead of every new
+  one, the state unit session 6 showed is babble. The emulator does not show the babble (its double send needs both
+  halves free of ISOUPDATE) but does show the packets left (2 after alternate setting 0). Fix: stopping the IN
+  stream flushes until FIFONOTEMPTY clears (`flush_in`); test `test_a_stream_started_twice_in_a_row` at both
+  speeds. Whether the full-speed "no recording while playing" item shares this cause is worth checking.
+- **Windows' shared mode cannot open it** (open item): WASAPI shared, MME and DirectSound refuse 18 channels; only
+  WDM-KS and WASAPI exclusive work. Microsoft documents shared mode as limited to eight channels.
+- **Smaller:** the OUTS test app drew nothing, so the menu's picture stayed and the unit looked hung; it now shows
+  a line. USB SPEED read FULL at the start because the last session had saved it (as meant). `USB_AUDIO_COST`'s
+  peaks reset at each stream start, so read 0 between streams (as meant).
+
+### Stereo beside the 18 channels (2026-11-27)
+
+The user's choice after the open item on shared mode: the UAC2 IN interface gets two streaming alternate settings,
+1 stereo (Main, front left and right, 28-byte packets) and 2 all 18 channels (252), so programs on Windows' shared
+mode get a normal stereo device and those that open the device themselves get Main and Out 1-8. Stereo first, as
+the ordinary case. The input terminal's cluster stays 18; each alternate setting's AS_GENERAL gives its own (UAC2
+allows a stream's cluster to be a subset). One FIFO, sized for the largest (256 doubled, as before):
+`uac_open` now allocates once per endpoint, not once per endpoint descriptor. `outputs()` is 8 only on
+alternate setting 2, and the Outs are neither converted nor sent on 1. TinyUSB acknowledges a SET_INTERFACE that
+a class driver declines (an alternate setting beyond those listed), so it is left at that. Tests: the stereo and
+18-channel cases run the whole UAC2 suite each (`UsbAudioHighSpeed`, `UsbAudioHighSpeedAll`), and
+`test_stereo_at_high_speed` checks Main alone, `outputs()` 0, and a switch straight to 2.
+
+### Stereo and the restart fix on the unit (2026-11-28)
+
+Checklist step 27 on Windows 11, build 326be66 (findings kept outside the repository).
+
+- **The two formats work as hoped:** the Sound control panel's recording device has its Advanced tab again (2
+  channels, 16 bit, 48 kHz, the only format), and WASAPI shared, MME and DirectSound record stereo (the unit is
+  asked for alternate setting 1). WDM-KS records 18 channels (`O8`) or stereo, whichever it is asked for; WASAPI
+  exclusive initialises with 18 or 2 (PortAudio still refuses 18, judging by the 2-channel mix format).
+- **The PC blue-screened once** (`0x10D`, WDF_VIOLATION, with usbaudio2 in the dump) as a WDM-KS 18-channel
+  recording started while the audio engine was already streaming the stereo format (some program had been
+  recording from the unit since it started). Not repeated; afterwards no 18-channel start was made while a stream
+  ran (104 starts, no further crash). Before it, a WASAPI probe's exclusive 18-channel `Initialize` had switched
+  the interface to 2 and back twice under the running stereo stream, and the stereo then arrived damaged (packets
+  of 4-28 bytes instead of 24, babble, about 58 % of the frames); after the reboot stereo was clean. Microsoft's
+  driver lets a second client move the interface to another alternate setting under a running stream: open item.
+- **Dead starts are not fixed:** 54 of 104 18-channel starts dead, in streaks, with the same babble two
+  microframes of four from the first packet to the last, and the same SET_INTERFACE 2, 0, 2 within 2 ms in good
+  and dead starts alike. Emptying the FIFO at the stop changed nothing, so the stale packet was not the cause.
+  With USBPcap capturing, 21 of 22 starts were good (29 of 82 without), which points at timing. A good start's
+  first packets: one, two empty, then one every microframe; a dead one's: empty, one, two empty, then babble.
+- **Cost:** `WRITE` 3,548-4,684 cycles a block; `LOAD` read 1,287-1,302 after 18-channel starts (869-905 in step
+  26; read between streams, so the last packet's). The USB interrupt averages 4.8 us at 18 channels, 3.0 stereo.
+- Steps 6-8 (60 s, play and record, full speed) were not run: the brief stopped at dead starts.
+
+### Feeding the IN FIFO: a diagnostic (2026-11-28)
+
+The suspicion after step 27: the host's IN token arriving while the SOF interrupt is still loading the packet.
+At 18 channels the load is 54 words (about 4 us), at stereo 6 (under 1); the token's place in the microframe is
+the host's and holds for a stream, which would make a start good or dead as a whole, in streaks, and change with a
+capture driver in the path. The emulator shows the two phases: there the SOF finds the FIFO empty at stereo (the
+token came first) and one packet waiting at 18 channels. Also possible: the load writes TXCSRL as `TXPKTRDY`
+alone, which writes 0 to FIFONOTEMPTY, a write-0-to-clear bit (Linux's MUSB driver writes those bits back as 1).
+
+So a build where the debug port chooses how IN streams are fed (`usb_debug.py in-mode N`, taken at each stream
+start, high speed only; STATUS `USB_IN_MODE`): 0 as before; 1 the load leaves the write-0-to-clear bits alone; 2
+a packet waiting at the SOF is let go first, the load waiting up to 40 us for the microframe's token; 3 as 2,
+single-buffered. And two measures of the last stream of 0.5 s or more: `USB_IN_AT_SOF` (what each SOF found:
+the FIFO empty, one packet, both halves) and `USB_IN_WAIT` (modes 2-3: average and longest wait, timeouts). Test
+`test_every_in_mode_streams` at both speeds; debug protocol 3. Owed on the unit (checklist step 28).
+
+### Feeding the IN FIFO on the unit (2026-11-28)
+
+Checklist step 28 on Windows 11, build 32dc9e2 (findings kept outside the repository). 25 one-second 18-channel
+WDM-KS starts per mode in each of two rounds (0-3, then 3-0):
+
+- **Modes 2 and 3 (the load after the microframe's token) had no dead start in 100 each**, then 20 quick starts,
+  60 s of 18 channels, the same while playing, and stereo shared and WDM-KS, all clean. Modes 0 and 1 had 22 and
+  25 dead of 50 (mode 0 clean in round 2, which streaks allow). So the cause is the load overlapping the token,
+  not FIFONOTEMPTY's write.
+- **`USB_IN_AT_SOF` did not tell good starts from dead ones:** nearly every SOF found one packet waiting in both
+  kinds (the token after the interrupt's start); dead starts never had EMPTY below 18, good ones often 0-5.
+- **In mode 2 the SOF found both halves full in nearly every microframe and the core still sent one packet a
+  token, cleanly.** This contradicts the emulator's rule (from unit session 6) that two packets ready leave
+  together as babble (relayed for smpltrek-re: one packet a token).
+- **The cost of waiting:** the USB interrupt took 9-9.7 us against 4.9, `MAX_US` 48, `AUDIO_LOAD_PEAK` up to 104;
+  and with stereo recorded while playing the token came later than 40 us after the SOF, so the wait timed out in
+  nearly every microframe (44 us an interrupt, a third of the processor).
+- **Full speed (modes not applied):** recording while playing still delivers nothing (open item), and a recording
+  with nothing playing lost 2.77 s of 30 in two bursts, every other 1 ms packet, though the unit counted one each
+  millisecond (new).
+
+### IN loads on the endpoint's interrupt (2026-11-28)
+
+Mode 4, now the default: the load after the token without waiting for it. The C6748's core interrupts when
+TXPKTRDY goes from 1 to 0, which for a full double-buffered FIFO is a packet leaving, so the IN endpoint's transmit
+interrupt now loads the next packet into the half just freed, about 125 us before the next token. The SOF loads only
+into an empty FIFO, to start (the load then frees the other half at once, whose interrupt fills it). The wrapper's
+bit for the endpoint is taken in `musb_dcd_int_status` / `musb_dcd_int_pending` before TinyUSB sees it
+(`usb_audio_tx_isr`); the core's TX enable for it is set only while a mode 4 stream runs. Mode 4 applies at full
+speed too (2 and 3 do not), where the same overlap may be behind the lost packets. Two interrupts a microframe
+(about 2.5 us each on the emulator). The modes stay selectable (`in-mode`) until the unit has shown 4 (checklist
+step 29). The tests pass on an emulator sending one packet a token; on the current emulator 35 of 41 USB audio tests
+fail on its double-send rule.
+
+### The IN load on the unit, and the diagnostic removed (2026-11-28)
+
+Checklist step 29 on Windows 11, build 26095be (findings kept outside the repository), mode 4:
+
+- **Every 18-channel start good: 50 of 50 ten seconds apart, 20 of 20 back to back**, and the four long streams
+  after them; every channel as the test app sets it. The SOF found the FIFO full in 95-99 % of microframes.
+- **Cost:** 3.0 us an interrupt, two interrupts a packet (about 15,400 a second at 18 channels): 4.65 % of the time
+  while 18 channels record, 6.19 % with playing too, about 20 % more interrupt time than loading on the SOF and
+  40 % less than waiting for the token. `MAX_US` 15 (66 beside a drive copy, as before). Shared stereo while
+  playing, mode 2's worst case, was 3.0 us an interrupt.
+- **Clean:** 60 s of 18 channels with and without playing, 30 s of shared stereo while playing, WDM-KS stereo, and
+  60 s of 18 channels beside a 100 MiB drive copy (2.91 MiB/s).
+- **Full speed:** neither fault of step 28 showed, in mode 4 or mode 0 (two rounds each): recordings while
+  playing got audio throughout, and without playing no packet was lost. So they come and go, or something else
+  in these builds mattered; not answered.
+
+So the load on the endpoint's interrupt stays, at both speeds, and the diagnostic goes: modes 0-3, the debug
+port's IN_MODE (protocol 4) and STATUS `USB_IN_MODE`, `USB_IN_AT_SOF` and `USB_IN_WAIT`. Test
+`test_packets_load_on_the_endpoints_interrupt` (two interrupts a packet, no late packet) at both speeds.
+
+### Two recording devices (2026-11-28)
+
+The user's choice after step 27's blue screen: stereo and 18 channels as two streaming interfaces, two recording
+devices on the computer that may run at once, instead of alternate settings of one. The 18 channels keep Main as
+their first pair, so a DAW records the mix and the stems from one device, sample-aligned (a DAW usually opens one
+input device; two Windows devices need not line up).
+
+- **Descriptors (high speed):** the UAC2 function has interfaces 2-5: AudioControl, audio out (3), stereo to the
+  computer (4, endpoint 0x83, 28 bytes) and all 18 (5, endpoint 0x84, 252 bytes); the drive moves to 6. Each
+  stream has its own line input terminal with a cluster as its own (2 channels front left and right; 18 without
+  positions, named as before) and its own USB streaming terminal, both named by a string ("Main" 22, "Multitrack"
+  23) so the computer can tell the devices apart. Full speed is unchanged (stereo, endpoint 0x83).
+- **One IN ring, two readers:** `usb_audio_write` writes Main always and Out 1-8 while the 18 channels stream; each
+  stream has its own tail, priming and level (`struct in_stream`), loads its packets on its own endpoint's transmit
+  interrupt (the wrapper's bits 3 and 4, `usb_audio_tx_isr`), and logs its start and end (`USB AUDIO IN ...`,
+  `USB AUDIO IN18 ...`, each with its own L and U counts). A block is not written while a running stream's ring is
+  full, as before. `outputs()` is 8 while the 18 channels stream.
+- **Cost:** nothing more while one device records. Both at once add the stereo stream's loads and interrupts
+  (about 4 % of the processor by step 29's figures; on the emulator 12,000 interrupts in 0.5 s for 8,000 packets,
+  some serving both). FIFO RAM: endpoint 3 now 64 bytes, 4 512; 3,776 of 4,096 bytes in all. Endpoint 4 was the
+  core's last.
+- Tests: `UsbAudioHighSpeedAll` runs the UAC2 suite on interface 5 and endpoint 0x84; `test_stereo_and_eighteen_at_once`
+  starts the 18 under a running stereo stream, stops and restarts the stereo beside it, and checks both whole.
+
+### Two recording devices on the unit (2026-11-29)
+
+Checklist step 30 on Windows 11, build 3f2dd9c (findings kept outside the repository). No blue screen.
+
+- **Both devices record, alone and at once, in either order, with and without playing:** 50 of 50 and 10 of 10
+  Multitrack starts good, 20 of 20 while Main recorded, starting one never disturbed the other. Beside a drive copy
+  (2.77 MiB/s, `MAX_US` 65) both kept their streams.
+- **Cost:** Main alone 3.2 % of the time (15,800 interrupts a second at 2.0 us), Multitrack alone 4.6 %, both 6.1 %
+  (22,400 a second: interrupts serve both), 7.5 % while also playing. `AUDIO_LOAD_PEAK` 74.
+- **Windows names both "Line (Enaga SmplTrek)"**, ignoring the terminal and interface strings, and made the newly
+  seen Multitrack its default recording device. Multitrack also works in shared mode (an 18-channel float mix
+  format): the eight-channel limit did not hold for a device Windows had no stored format for. Both hang off the
+  one audio function (`MI_02`); MME and DirectSound list both as 18 channels.
+- **Gaps, new:** now and then 24 frames (four packets) go missing and Windows puts 14 zero frames in their place;
+  a capture shows two consecutive babbles on the endpoint. So the core occasionally sends both halves in one
+  packet. Main alone worst (about one every 2-3 s, also with WDM-KS), Multitrack about one a 20 s, Main beside
+  Multitrack rarely; some within 10 ms of the other stream's start or stop. None at full speed, none counted by
+  the unit. Step 29's build had none in its stereo and 18-channel recordings.
+
+### Two devices: a diagnostic of the gaps, and telling them apart (2026-11-29)
+
+Two suspects for the gaps, both about where a load falls in the microframe. A load at a microframe's very end,
+where ISOUPDATE then releases both halves at one SOF; or a load delayed past the next token, the overlap of step
+28 made rare. ISOUPDATE served loading on the SOF; with the FIFO kept full the host takes the older packet either
+way (step 28). So the debug port chooses it (`usb_debug.py isoupdate 0|1`, protocol 5; off by default, taken as a
+stream starts), and STATUS `USB_IN_LOAD MAIN` / `ALL` count each stream's interrupt loads by when they come after
+the SOF's interrupt (six 25 us bins, the last 125 us or later, and the latest). Test
+`test_with_and_without_isoupdate`.
+
+Telling the devices apart: Multitrack's input terminal is now a digital audio interface (0x0602), not a line,
+since Windows names by terminal type; and the streaming interfaces carry the names as interface strings. Whether
+Windows then names them differently, and which it makes the default, is for the unit (checklist step 31).
+
+### The gaps were ISOUPDATE (2026-11-29)
+
+Checklist step 31 on Windows 11, build e15f1a2 (findings kept outside the repository):
+
+- **ISOUPDATE off: no gap in 625 s** (365 s of Main, 260 s of Multitrack), including both at once, both while
+  playing, and 20 Multitrack starts during one Main recording (all good). **On: 22.5 gaps a minute on Main alone,
+  2.5 on Multitrack**, last session's shape. Cost the same either way: Main 3.2 % of the time, Multitrack 4.7 %,
+  both 6.8 %, both while playing 7.7 %.
+- The load times did not tell the settings apart: about 99 % of interrupt loads came within 25 us of the SOF's
+  interrupt and about 1 % 125 us or more after, under both. So the core lets both halves go at one SOF now and
+  then when it holds packets for it, whatever the load's moment; without holding, it sends one a token.
+- **Names:** Main is "Line (Enaga SmplTrek)" and now Windows' default recording device; Multitrack is "Digital
+  Audio Interface (Enaga SmplTrek)". The interface and terminal strings appear nowhere. MME cuts Multitrack's name
+  to 31 characters, "Digital Audio Interface (4- Ena".
+
+ISOUPDATE now stays off for IN streams, at both speeds, and the diagnostic is gone (the debug port's ISOUPDATE,
+protocol 6; STATUS `USB_IN_LOAD`). `test_packets_load_on_the_endpoints_interrupt` checks it off. smpltrek-re's
+emulator now sends one packet a token with both halves ready (its merge `usb-iso-one-packet`), and the suite passes
+on it. Full speed without ISOUPDATE is tested on the emulator only.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

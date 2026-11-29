@@ -30,6 +30,7 @@ extern "C" {
 #define ENAGA_SCREEN_H        128           /* canvas: row-major, one byte per pixel, grey 0 (black) to 15 */
 #define ENAGA_SAMPLE_RATE     48000u
 #define ENAGA_BLOCK_FRAMES    64u           /* audio callback block: 1.33 ms */
+#define ENAGA_USB_OUTPUTS     8u            /* stereo Outs to the computer besides Main, at high speed */
 
 /* Keys by bit number in the panel's 48-bit switch word (docs/hardware.md "Keys"). Bits 5-7 and 10-15 have
  * no switch. POWER is a separate input and never reaches an app. */
@@ -322,6 +323,13 @@ typedef struct enaga_host {
      * voltage over several seconds, with the user's BATTERY setting for the thresholds. At 0 Enaga warns, then
      * switches the unit off (stopping the app as POWER does) if it stays there. Main context. */
     int32_t (*battery)(void);
+    /* USB outputs: at high speed the computer records 9 stereo pairs from the unit, Main (the app's `out`, before
+     * VOLUME) and Out 1-8. usb_send: audio context only; adds `frames` frames of interleaved stereo float (as `out`)
+     * to Out `out` (1-8) for this block; calls for the same Out add up, an Out with none is silent, clipped at
+     * +-1.0. Ignored when nothing takes it. usb_outputs: any context; ENAGA_USB_OUTPUTS (8) while a computer
+     * records from the unit at high speed, else 0 (at full speed it records Main alone). */
+    void (*usb_send)(uint32_t out, const float *stereo, uint32_t frames);
+    int32_t (*usb_outputs)(void);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */
