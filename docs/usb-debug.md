@@ -102,6 +102,35 @@ How it behaves:
   script that crashes while holding a key doesn't leave it held. To hold longer, use `Client.wait` (below), which
   keeps the hold going. Unplugging USB lets go too.
 
+## The screen in a browser
+
+`tools/screen/` is a web page that shows the unit's display enlarged and live, with its keys, knobs and pads as
+buttons, over the same debug port:
+
+```sh
+python3 -B tools/screen/serve.py                 # serves the page on http://localhost:8765/ and opens it
+```
+
+Use Chrome or Edge: the page talks to the unit with Web MIDI. Click **Connect** and allow MIDI access when the
+browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works only on a secure page, which
+`localhost` is; that is why the page is served rather than opened as a file.
+
+- **The screen** is polled as fast as the port answers, about 20 frames a second (a screen takes about 50 ms).
+  **Size** and **Tint** change how it is drawn. **Save PNG** keeps the current frame at the chosen size, and
+  **Pause** stops polling.
+- **Input:**
+  - Buttons send keys, held for as long as you hold them, and **Menu** sends F1 + POWER.
+  - Knobs turn with the mouse wheel or the small arrows, and push when clicked.
+  - Pads send the velocity set below them.
+  - The keyboard works too; the page lists its keys. **Esc** lets go of everything.
+- As with scripts, the unit shows its small square while input comes from the page, and anything pressed on the
+  unit takes over.
+- **One program at a time:** on Windows' older MIDI stack only one program can hold the port. Close
+  `usb_debug.py` before connecting, and click **Disconnect** before using it again.
+
+The page's protocol code, `tools/screen/debug_port.js`, also runs under Node. `tests/test_screen_page.py` drives it
+against the firmware on the emulator.
+
 ## Scripts
 
 `usb_debug.py` is also a Python module. Put the folder holding it on the path (for example

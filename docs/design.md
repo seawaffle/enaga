@@ -3308,3 +3308,25 @@ read-modify-write still has no library (`__atomic_*_8`).
   thousands. A plain increment loop turned out to be atomic by accident (GCC fits the load, add and store into the
   loop branch's delay slots, and a pending branch holds interrupts off), so the control's read and write straddle
   a call to straight-line code.
+
+### The screen in a browser (2026-11-29)
+
+A web page that mirrors the unit's display and works its controls over the debug port, with no firmware change:
+`tools/screen/index.html`, served on localhost by `tools/screen/serve.py`, since Web MIDI with SysEx needs a secure
+page.
+
+- **The client** (`tools/screen/debug_port.js`) keeps the protocol's rule that a new request cuts short the answer
+  under way. Requests queue and go one at a time, input ahead of any screen still waiting. A screen is complete
+  when rows 0-127 have all come. The client has no timers: the page ticks it each animation frame, and the test
+  ticks it on emulated time.
+- **The page** finds the debug port as `usb_debug.py` does: HELLO to each Enaga output, debug-looking names first.
+  Inputs that don't answer are closed again, so the app's MIDI port stays free for other programs. It then polls
+  the screen whenever nothing else waits. That is about 20 frames a second on a unit (a screen took 50 ms in
+  session 6), with no added load on the unit beyond answering.
+- **Input:** keys held as long as the button or key is held; F1 + POWER for the menu; knobs on the mouse wheel;
+  pads with a velocity. Everything is let go when the page loses focus or closes.
+- **Tests:** `test_screen_page` runs the client under Node against the firmware on the emulator, relaying its
+  SysEx: hello, whole screens, the queue order, a refused POWER, the menu opening, a knob, and the last screen
+  equal to the display. The page itself was checked in headless Chromium against a stand-in port: it connects,
+  draws, and sends clicks, keys and wheel turns. The user tried it on a unit (2026-11-29).
+- Later, if the frame rate matters: a debug command sending only the rows changed since the last screen, packed.

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enaga Screen</title>
+<!-- The unit's display, enlarged, and its keys, knobs and pads, over the debug port (docs/usb-debug.md "The screen
+     in a browser"). Web MIDI with SysEx: Chrome or Edge, opened from localhost (python3 -B tools/screen/serve.py). -->
+<style>
+  :root {
+    --bg: #f4f3f0; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #d9d8d4;
+    --key: #ecebe7; --key-ink: #1d1d1f; --key-down: #c9c7c0; --accent: #d9480f; --bezel: #18181a; --ok: #2f9e44;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121214; --panel: #1b1b1e; --ink: #ececee; --muted: #9a9aa2; --line: #2c2c31;
+      --key: #2a2a2f; --key-ink: #ececee; --key-down: #43434a; --accent: #ff7a3d; --bezel: #050506; --ok: #51cf66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  #status { color: var(--muted); flex: 1; min-width: 200px; }
+  #status.live { color: var(--ok); }
+  #status.bad { color: var(--accent); }
+  button, select, input { font: inherit; color: inherit; }
+  .bar button, .bar select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  #display { display: flex; justify-content: center; }
+  .bezel { background: var(--bezel); padding: 14px; border-radius: 10px; max-width: 100%; }
+  canvas#screen { display: block; image-rendering: pixelated; image-rendering: crisp-edges; max-width: 100%; height: auto; }
+  #fps { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5em; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .group { display: grid; gap: 6px; }
+  .group > .title { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .k { background: var(--key); color: var(--key-ink); border: 1px solid var(--line); border-radius: 6px; min-width: 44px; height: 36px;
+       padding: 0 8px; cursor: pointer; user-select: none; touch-action: none; }
+  .k.down { background: var(--key-down); }
+  .k.step { min-width: 38px; }
+  .k.pad { width: 48px; height: 48px; border-radius: 8px; }
+  .knob { width: 56px; height: 56px; border-radius: 50%; font-weight: 600; }
+  .knobset { display: grid; justify-items: center; gap: 4px; }
+  .knobset .row { gap: 4px; }
+  .knobset .k:not(.knob) { min-width: 26px; height: 26px; padding: 0; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  details { color: var(--muted); }
+  details table { border-collapse: collapse; margin-top: 6px; }
+  details td { padding: 2px 12px 2px 0; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink); }
+  .note { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Enaga Screen</h1>
+    <span id="status">Not connected</span>
+    <div class="bar">
+      <button id="connect">Connect</button>
+      <label>Size <select id="scale"><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option></select></label>
+      <label>Tint <select id="tint"><option value="white">White</option><option value="amber">Amber</option><option value="green">Green</option></select></label>
+      <button id="pause">Pause</button>
+      <button id="save">Save PNG</button>
+      <span id="fps"></span>
+    </div>
+  </header>
+
+  <div id="display"><div class="bezel"><canvas id="screen" width="128" height="128"></canvas></div></div>
+
+  <section class="panel" id="controls">
+    <div class="cols">
+      <div class="group"><div class="title">Function</div>
+        <div class="row" id="fkeys"></div>
+        <div class="row"><button class="k" id="menu" title="F1 + POWER">Menu</button></div>
+      </div>
+      <div class="group"><div class="title">Navigate</div>
+        <div class="row"><span style="width:50px"></span><button class="k" data-key="UP">▲</button></div>
+        <div class="row"><button class="k" data-key="LEFT">◀</button><button class="k" data-key="OK">OK</button><button class="k" data-key="RIGHT">▶</button><button class="k" data-key="CLR">CLR</button></div>
+        <div class="row"><span style="width:50px"></span><button class="k" data-key="DOWN">▼</button></div>
+      </div>
+      <div class="group"><div class="title">Select · Octave</div>
+        <div class="row"><button class="k" data-key="SELECT_LEFT">SEL ◀</button><button class="k" data-key="SELECT_RIGHT">SEL ▶</button></div>
+        <div class="row"><button class="k" data-key="OCTAVE_LEFT">OCT ◀</button><button class="k" data-key="OCTAVE_RIGHT">OCT ▶</button></div>
+      </div>
+    </div>
+    <div class="group"><div class="title">Knobs: scroll to turn, click to push</div><div class="row" id="knobs"></div></div>
+    <div class="group"><div class="title">Steps</div><div class="row" id="steps"></div></div>
+    <div class="group"><div class="title">Pads</div>
+      <div class="row" id="pads"></div>
+      <div class="row"><label class="note">Velocity <input id="velocity" type="range" min="1" max="127" value="100"> <span id="velocityValue">100</span></label></div>
+    </div>
+    <details><summary>Keyboard</summary>
+      <table>
+        <tr><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></td><td>arrows</td><td><kbd>Enter</kbd></td><td>OK</td></tr>
+        <tr><td><kbd>Backspace</kbd></td><td>CLR</td><td><kbd>1</kbd>–<kbd>8</kbd></td><td>F1–F8</td></tr>
+        <tr><td><kbd>Q</kbd>–<kbd>I</kbd>, <kbd>A</kbd>–<kbd>K</kbd></td><td>steps 1–8, 9–16</td><td><kbd>[</kbd> <kbd>]</kbd></td><td>select</td></tr>
+        <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>octave</td><td><kbd>-</kbd> <kbd>=</kbd></td><td>VALUE knob</td></tr>
+        <tr><td><kbd>M</kbd></td><td>the menu (F1 + POWER)</td><td><kbd>Esc</kbd></td><td>let go of everything</td></tr>
+      </table>
+    </details>
+    <p class="note">While input comes from here the unit shows a small square at its top right (not in the picture).
+      Pressing anything on the unit takes over. The debug port has one user at a time on Windows' older MIDI
+      stack: close <code>usb_debug.py</code> first, and disconnect here before using it.</p>
+  </section>
+</main>
+
+<script src="debug_port.js"></script>
+<script>
+"use strict";
+const { DebugClient, KEYS, SIZE } = window.EnagaDebug;
+const $ = (id) => document.getElementById(id);
+const canvas = $("screen"), ctx = canvas.getContext("2d"), image = ctx.createImageData(SIZE, SIZE);
+const TINTS = { white: [1, 1, 1], amber: [1, 0.72, 0.25], green: [0.45, 1, 0.55] };
+let access = null, output = null, input = null, client = null, polling = true, frames = [], last = new Uint8Array(SIZE * SIZE);
+const held = new Set();
+
+/* ---- drawing ---- */
+function draw(frame) {
+  last = frame;
+  const t = TINTS[$("tint").value], d = image.data;
+  for (let i = 0; i < frame.length; i++) {
+    const g = frame[i] * 17;
+    d[4 * i] = g * t[0]; d[4 * i + 1] = g * t[1]; d[4 * i + 2] = g * t[2]; d[4 * i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  const now = performance.now();
+  frames.push(now);
+  while (frames.length && now - frames[0] > 1000) frames.shift();
+  $("fps").textContent = frames.length + " fps";
+}
+function setScale() { canvas.style.width = canvas.style.maxWidth = SIZE * +$("scale").value + "px"; }
+$("scale").onchange = setScale;
+$("tint").onchange = () => draw(last);
+setScale();
+draw(last);
+
+function status(text, kind) { const s = $("status"); s.textContent = text; s.className = kind || ""; }
+
+/* ---- the port ---- */
+const enagaFirst = (p) => /debug/i.test(p.name) ? 0 : /2/.test(p.name) ? 1 : 2;   /* as usb_debug.py */
+
+async function connect() {
+  if (!navigator.requestMIDIAccess) { status("This browser has no Web MIDI: use Chrome or Edge.", "bad"); return; }
+  if (!window.isSecureContext) { status("Web MIDI needs a secure page: open it from localhost (tools/screen/serve.py).", "bad"); return; }
+  status("Asking for MIDI access…");
+  try { access = access || await navigator.requestMIDIAccess({ sysex: true }); }
+  catch (e) { status("MIDI access refused: " + e.message, "bad"); return; }
+  access.onstatechange = (ev) => {
+    if (input && ev.port.id === input.id && ev.port.state === "disconnected") lost("The unit went away.");
+  };
+  const enaga = (p) => /enaga/i.test(p.name || "");
+  let outs = [...access.outputs.values()].filter(enaga), ins = [...access.inputs.values()].filter(enaga);
+  if (!outs.length || !ins.length) { status("No Enaga MIDI port: is the unit connected?", "bad"); return; }
+  outs.sort((a, b) => enagaFirst(a) - enagaFirst(b));
+  status("Looking for the debug port…");
+  for (const out of outs) {
+    const found = await probe(out, ins);
+    if (found) { attach(out, found.port, found.hello); return; }
+  }
+  status("No port answered: close other programs using the unit's MIDI ports (usb_debug.py) and try again.", "bad");
+}
+
+/* HELLO on `out`; which of `ins` answers within a second */
+function probe(out, ins) {
+  return new Promise(async (resolve) => {
+    const opened = [];
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      for (const p of opened) if (!value || p !== value.port) { p.onmidimessage = null; p.close(); }   /* free for others */
+      if (!value) out.close();
+      resolve(value);
+    };
+    for (const p of ins) {
+      try { await p.open(); } catch (e) { continue; }
+      opened.push(p);
+      p.onmidimessage = (ev) => {
+        const m = window.EnagaDebug.decode(ev.data);
+        if (m && m[0] === 0) finish({ port: p, hello: String.fromCharCode(...m[1]) });
+      };
+    }
+    try { await out.open(); out.send(window.EnagaDebug.request(0)); } catch (e) { finish(null); return; }
+    setTimeout(() => finish(null), 1000);
+  });
+}
+
+function attach(out, inp, hello) {
+  output = out; input = inp;
+  client = new DebugClient((bytes) => { try { output.send(bytes); } catch (e) { lost("Sending failed: " + e.message); } },
+                           () => performance.now());
+  input.onmidimessage = (ev) => client && client.receive(ev.data);
+  status(hello + " on " + output.name, "live");
+  $("connect").textContent = "Disconnect";
+}
+
+function lost(why, kind) {
+  if (client) client.reset(why);
+  client = null;
+  if (input) input.onmidimessage = null;
+  held.clear();
+  document.querySelectorAll(".k.down").forEach((b) => b.classList.remove("down"));
+  status(why, kind === undefined ? "bad" : kind);
+  $("connect").textContent = "Connect";
+}
+
+async function disconnect() {
+  if (client) { try { await client.release(); } catch (e) {} }
+  const o = output, i = input;
+  lost("Disconnected: the port is free for other programs.", "");
+  output = input = null;
+  try { await i.close(); await o.close(); } catch (e) {}
+}
+
+$("connect").onclick = () => client ? disconnect() : connect();
+$("pause").onclick = () => { polling = !polling; $("pause").textContent = polling ? "Pause" : "Resume"; };
+
+/* ticks, and a screen whenever nothing else waits */
+function loop() {
+  if (client) {
+    client.tick();
+    if (polling && client.idle() && !document.hidden)
+      client.screen().then(draw).catch((e) => { if (client) status(e.message, "bad"); });
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+setInterval(() => client && client.tick(), 50);   /* timeouts while the tab is in the background */
+
+/* ---- input ---- */
+function send(promise) { promise.catch((e) => client && status(e.message, "bad")); }
+function keyDown(name, el) {
+  if (!client || held.has(name)) return;
+  held.add(name); if (el) el.classList.add("down");
+  send(client.key(name, true));
+}
+function keyUp(name, el) {
+  if (!held.has(name)) return;
+  held.delete(name); if (el) el.classList.remove("down");
+  if (client) send(client.key(name, false));
+}
+function releaseAll() {
+  held.clear();
+  document.querySelectorAll(".k.down").forEach((b) => b.classList.remove("down"));
+  if (client) send(client.release());
+}
+function menu() {
+  if (!client) return;
+  send(client.key("F1", true)); send(client.key("POWER", true)); send(client.key("POWER", false)); send(client.key("F1", false));
+}
+function holdable(el, down, up) {
+  el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); down(); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(t, up);
+}
+function button(parent, label, cls) {
+  const b = document.createElement("button");
+  b.className = "k " + (cls || ""); b.textContent = label; parent.appendChild(b); return b;
+}
+
+for (let n = 1; n <= 8; n++) button($("fkeys"), "F" + n).dataset.key = "F" + n;
+for (let n = 1; n <= 16; n++) button($("steps"), String(n), "step").dataset.key = "STEP" + n;
+document.querySelectorAll(".k[data-key]").forEach((b) => holdable(b, () => keyDown(b.dataset.key, b), () => keyUp(b.dataset.key, b)));
+$("menu").onclick = menu;
+
+for (const [name, push] of [["A", "PUSH_A"], ["B", "PUSH_B"], ["C", "PUSH_C"], ["D", "PUSH_D"], ["VALUE", "PUSH_VALUE"]]) {
+  const set = document.createElement("div"); set.className = "knobset";
+  const knob = button(set, name === "VALUE" ? "VAL" : name, "knob");
+  holdable(knob, () => keyDown(push, knob), () => keyUp(push, knob));
+  let wheel = 0;
+  knob.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    wheel += e.deltaY;
+    const detents = Math.trunc(wheel / 50);
+    if (detents && client) { wheel -= detents * 50; send(client.turn(name, -detents)); }
+  }, { passive: false });
+  const row = document.createElement("div"); row.className = "row";
+  button(row, "◀").onclick = () => client && send(client.turn(name, -1));
+  button(row, "▶").onclick = () => client && send(client.turn(name, 1));
+  set.appendChild(row); $("knobs").appendChild(set);
+}
+
+for (let p = 0; p < 15; p++) {
+  const b = button($("pads"), String(p + 1), "pad");
+  holdable(b, () => { if (client) { b.classList.add("down"); send(client.pad(p, +$("velocity").value)); } },
+              () => { if (b.classList.contains("down")) { b.classList.remove("down"); if (client) send(client.pad(p, 0)); } });
+}
+$("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
+
+const KEYMAP = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "OK",
+  Backspace: "CLR", Delete: "CLR", "[": "SELECT_LEFT", "]": "SELECT_RIGHT", ",": "OCTAVE_LEFT", ".": "OCTAVE_RIGHT" };
+"12345678".split("").forEach((c, i) => KEYMAP[c] = "F" + (i + 1));
+"qwertyui".split("").forEach((c, i) => KEYMAP[c] = "STEP" + (i + 1));
+"asdfghjk".split("").forEach((c, i) => KEYMAP[c] = "STEP" + (i + 9));
+const buttonFor = (name) => document.querySelector('.k[data-key="' + name + '"]');
+const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
+window.addEventListener("keydown", (e) => {
+  if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === "Escape") { releaseAll(); return; }
+  if (k === "m" && !e.repeat) { menu(); e.preventDefault(); return; }
+  if ((k === "-" || k === "=") && client) { send(client.turn("VALUE", k === "=" ? 1 : -1)); e.preventDefault(); return; }
+  const name = KEYMAP[k];
+  if (!name) return;
+  e.preventDefault();
+  if (!e.repeat) keyDown(name, buttonFor(name));
+});
+window.addEventListener("keyup", (e) => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const name = KEYMAP[k];
+  if (name) keyUp(name, buttonFor(name));
+});
+/* nothing left held when the page goes away or loses focus */
+window.addEventListener("blur", () => { if (held.size) releaseAll(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && held.size) releaseAll(); });
+window.addEventListener("pagehide", () => { if (client) { try { output.send(window.EnagaDebug.request(10)); } catch (e) {} } });
+
+/* ---- saving ---- */
+$("save").onclick = () => {
+  const s = +$("scale").value, big = document.createElement("canvas");
+  big.width = big.height = SIZE * s;
+  const b = big.getContext("2d");
+  b.imageSmoothingEnabled = false;
+  b.drawImage(canvas, 0, 0, big.width, big.height);
+  big.toBlob((blob) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "enaga-screen-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".png";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, "image/png");
+};
+</script>
+</body>
+</html>
