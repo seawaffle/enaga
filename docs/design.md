@@ -507,27 +507,17 @@ debug port, USB DRIVE's speed, the faster and prebuilt DSP library, the audio in
 firmware and recording to WAV files. Still owed on a unit besides E5's exit: checklist step 23 (recording and the
 channels' timing).
 
-High speed: decided (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting); the first step, MIDI and the
-drive at high speed, is on branch `high-speed-spike` and passed on the unit (checklist step 24, 2026-11-27): USB
-DRIVE 3.0 MiB/s writing and 6.9 reading, the card now the limit (log "High speed on the unit"). UAC2 stereo at
-high speed is on branch `uac2` and passed on the unit (checklist step 25, 2026-11-27, log "UAC2 on the unit"):
-clean both ways and beside a drive copy, the longest USB interrupt 64 us. USB SPEED now defaults to HIGH. Found there: at full speed (UAC1) Windows
-records nothing while anything plays to the unit (open item). USB outputs (18 channels to the computer at high
-speed, `enaga::usb::send`) are on branch `usb-outputs`: on the unit (checklist step 26) all 18 channels arrived
-intact and cheaply, but 31 of 54 recording starts were dead (babble), and Windows' shared mode cannot open more
-than eight channels, so the IN interface now also offers stereo (alternate setting 1; the 18 channels are 2). On
-the unit (checklist step 27, log "Stereo and the restart fix on the unit") shared mode records the stereo, but
-the dead starts remain (54 of 104: emptying the FIFO was not the fix), and the PC blue-screened once when an
-18-channel recording started under a running stereo stream (open items). A diagnostic build chooses how the IN
-FIFO is fed (log "Feeding the IN FIFO: a diagnostic"); on the unit (checklist step 28) loading after the token
-fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the IN endpoint's interrupt now does
-the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist step 29) 70 of 70 starts good and
-every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
-unit, and the diagnostic removed"). By the user's choice the stereo and the 18 channels are now two recording
-devices that may run at once (log "Two recording devices"). On the unit (checklist step 30) both record, alone
-and at once, but lost four packets now and then: ISOUPDATE, now off, after which checklist step 31 recorded 625 s
-without a gap; Multitrack is now a digital audio interface, which Windows names apart from Main's "Line" (logs
-"Two recording devices on the unit", "The gaps were ISOUPDATE"). Left: full speed without ISOUPDATE on a unit.
+High speed is merged (UAC1 at full speed, UAC2 at high speed, a USB SPEED setting, HIGH by default): MIDI and the
+drive (checklist step 24: USB DRIVE 3.0 MiB/s writing, 6.9 reading), UAC2 stereo both ways (step 25), and since
+2026-11-29 USB outputs, 18 channels to the computer (`enaga::usb::send`, `outputs()`), as two recording devices
+that may run at once: Main, stereo, for any program, and Multitrack, Main and Out 1-8, for programs that open the
+device themselves. On the unit (steps 26-31, logs "USB outputs on the unit" to "The gaps were ISOUPDATE") every
+start delivers audio and recordings are whole, at about 3 % of the processor for Main, 5 % for Multitrack and 7 %
+for both; Windows names them "Line" (its default) and "Digital Audio Interface". Getting there: dead starts were
+the SOF's load overlapping the host's token (packets now load on the endpoint's interrupt), gaps were ISOUPDATE
+(now off), and one stereo-and-18 interface let Windows switch it under a running stream and blue-screen once (now
+two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-while-playing item. Also merged
+2026-11-29: the screen in a browser (`tools/screen`, log "The screen in a browser"), tried on a unit.
 
 ## Open items
 
