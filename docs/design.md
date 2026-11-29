@@ -3061,5 +3061,5 @@ page.
 - **Tests:** `test_screen_page` runs the client under Node against the firmware on the emulator, relaying its
   SysEx: hello, whole screens, the queue order, a refused POWER, the menu opening, a knob, and the last screen
   equal to the display. The page itself was checked in headless Chromium against a stand-in port: it connects,
-  draws, and sends clicks, keys and wheel turns. It has not yet run against a unit.
+  draws, and sends clicks, keys and wheel turns. The user tried it on a unit (2026-11-29).
 - Later, if the frame rate matters: a debug command sending only the rows changed since the last screen, packed.
