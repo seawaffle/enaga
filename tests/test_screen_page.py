@@ -1,0 +1,64 @@
+"""The screen page's protocol client (tools/screen/debug_port.js) against the firmware's debug port on the emulator:
+tests/screen_client.js runs the client under Node, and this relays its SysEx to and from the emulator's USB host,
+with the emulator's clock as its time. Hello, screens whole, input queued before a waiting screen, a refused
+request, the menu opened with F1 + POWER, a knob.
+
+    ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_screen_page
+"""
+import json
+import select
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "tools"))
+sys.path.insert(0, str(HERE))
+
+import build_app  # noqa: E402
+import paths  # noqa: E402
+from test_usb_debug import Emulated  # noqa: E402
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present() and shutil.which("node"),
+                     "needs ENAGA_EMULATOR, the toolchain and Node")
+class ScreenPage(Emulated):
+    def test_the_page_client_against_the_firmware(self):
+        node = subprocess.Popen(["node", str(HERE / "screen_client.js")], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.addCleanup(node.kill)
+        result, sent = None, 0
+        while result is None and self.transport.emulated_ms < 20_000:
+            while select.select([node.stdout], [], [], 0.05 if sent else 0.5)[0]:
+                m = json.loads(node.stdout.readline())
+                self.assertNotIn("error", m, m.get("error"))
+                if "send" in m:
+                    self.transport.send(bytes(m["send"]))
+                    sent += 1
+                if "result" in m:
+                    result = m["result"]
+                    break
+            if result is not None:
+                break
+            self.transport.run_ms(5)
+            for sysex in self.transport.receive(0):
+                node.stdin.write(json.dumps({"recv": list(sysex)}) + "\n")
+            node.stdin.write(json.dumps({"now": self.transport.emulated_ms}) + "\n")
+        self.assertIsNotNone(result, "the client did not finish")
+        self.assertRegex(result["hello"], r"^ENAGA \d+\.\d+\.\d+ \d+$")
+        self.assertEqual(result["first"]["length"], 128 * 128)
+        self.assertLessEqual(result["first"]["max"], 15)
+        self.assertEqual(result["order"], ["screen", "key", "screen"])             # the input before the next screen
+        self.assertRegex(result["refused"], "NOT ALLOWED")
+        self.assertEqual(self.emu.word("menu_active"), 1)                           # F1 + POWER opened the menu
+        self.assertGreater(result["changed"], 100)
+        from display import pixels
+        shown = [p // 17 for p in pixels(self.emu.cpu.oled_frame()[0])]
+        self.assertEqual(result["menu"], shown)                                    # the screen as the unit shows it
+        self.assertEqual(result["turned"], 0)                                      # TURN answered (no data)
+
+
+if __name__ == "__main__":
+    unittest.main()
