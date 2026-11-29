@@ -778,5 +778,10 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
     panel lists "Main" (stereo, Advanced tab) and "Multitrack" (18); shared-mode programs record Main; WDM-KS records
     Multitrack (50 starts, all good). Both at once, started in either order, while a shared-mode program records
     Main: both whole, no blue screen; `USB_ISR` with both. Then a drive copy beside both.
+    Done 2026-11-29 (design log "Two recording devices on the unit"): all starts good, both at once fine; gaps of
+    four packets now and then; both named "Line", Multitrack the default.
+31. **The gaps, and the two devices' names (branch `usb-outputs`), on Windows, USB SPEED HIGH:** Windows' names and
+    default for Main and Multitrack. Main alone and Multitrack alone, 60 s each, with `isoupdate 0` and `1` in
+    turn: gaps per minute and `USB_IN_LOAD` for each. If one setting has no gap, both at once and a play-and-record.
 
 Afterwards the official update restores the unit ("Installing and recovery").

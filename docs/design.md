@@ -524,9 +524,17 @@ fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the
 the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist step 29) 70 of 70 starts good and
 every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
 unit, and the diagnostic removed"). By the user's choice the stereo and the 18 channels are now two recording
-devices that may run at once (log "Two recording devices"), owed on the unit (checklist step 30).
+devices that may run at once (log "Two recording devices"). On the unit (checklist step 30) both record, alone
+and at once, but lose four packets now and then, and Windows names both "Line" and defaulted to Multitrack (log
+"Two recording devices on the unit"); a diagnostic build is owed (checklist step 31).
 
 ## Open items
+
+- **Gaps in the recordings (2026-11-29, logs "Two recording devices on the unit", "Two devices: a diagnostic"):**
+  four packets lost as two babbles now and then, most often on Main alone. Checklist step 31.
+
+- **The two devices' names and the default (2026-11-29, same logs):** Windows called both "Line" and made
+  Multitrack the default recording device. Checklist step 31 tries a different terminal type.
 
 - **The emulator's double send (2026-11-28, log "Feeding the IN FIFO on the unit"):** its rule that a
   double-buffered isochronous FIFO with both packets ready sends both in one token (babble) is contradicted by
@@ -3227,6 +3235,39 @@ input device; two Windows devices need not line up).
   core's last.
 - Tests: `UsbAudioHighSpeedAll` runs the UAC2 suite on interface 5 and endpoint 0x84; `test_stereo_and_eighteen_at_once`
   starts the 18 under a running stereo stream, stops and restarts the stereo beside it, and checks both whole.
+
+### Two recording devices on the unit (2026-11-29)
+
+Checklist step 30 on Windows 11, build 3f2dd9c (findings kept outside the repository). No blue screen.
+
+- **Both devices record, alone and at once, in either order, with and without playing:** 50 of 50 and 10 of 10
+  Multitrack starts good, 20 of 20 while Main recorded, starting one never disturbed the other. Beside a drive copy
+  (2.77 MiB/s, `MAX_US` 65) both kept their streams.
+- **Cost:** Main alone 3.2 % of the time (15,800 interrupts a second at 2.0 us), Multitrack alone 4.6 %, both 6.1 %
+  (22,400 a second: interrupts serve both), 7.5 % while also playing. `AUDIO_LOAD_PEAK` 74.
+- **Windows names both "Line (Enaga SmplTrek)"**, ignoring the terminal and interface strings, and made the newly
+  seen Multitrack its default recording device. Multitrack also works in shared mode (an 18-channel float mix
+  format): the eight-channel limit did not hold for a device Windows had no stored format for. Both hang off the
+  one audio function (`MI_02`); MME and DirectSound list both as 18 channels.
+- **Gaps, new:** now and then 24 frames (four packets) go missing and Windows puts 14 zero frames in their place;
+  a capture shows two consecutive babbles on the endpoint. So the core occasionally sends both halves in one
+  packet. Main alone worst (about one every 2-3 s, also with WDM-KS), Multitrack about one a 20 s, Main beside
+  Multitrack rarely; some within 10 ms of the other stream's start or stop. None at full speed, none counted by
+  the unit. Step 29's build had none in its stereo and 18-channel recordings.
+
+### Two devices: a diagnostic of the gaps, and telling them apart (2026-11-29)
+
+Two suspects for the gaps, both about where a load falls in the microframe. A load at a microframe's very end,
+where ISOUPDATE then releases both halves at one SOF; or a load delayed past the next token, the overlap of step
+28 made rare. ISOUPDATE served loading on the SOF; with the FIFO kept full the host takes the older packet either
+way (step 28). So the debug port chooses it (`usb_debug.py isoupdate 0|1`, protocol 5; off by default, taken as a
+stream starts), and STATUS `USB_IN_LOAD MAIN` / `ALL` count each stream's interrupt loads by when they come after
+the SOF's interrupt (six 25 us bins, the last 125 us or later, and the latest). Test
+`test_with_and_without_isoupdate`.
+
+Telling the devices apart: Multitrack's input terminal is now a digital audio interface (0x0602), not a line,
+since Windows names by terminal type; and the streaming interfaces carry the names as interface strings. Whether
+Windows then names them differently, and which it makes the default, is for the unit (checklist step 31).
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

@@ -277,6 +277,29 @@ class UsbAudio(unittest.TestCase):
         self.assertGreater(self.word("usb_isr_count") - isr, 1.9 * packets)
         self.assertEqual(self.word("usb_audio_in_late") - late, 0)
 
+    def test_with_and_without_isoupdate(self):
+        """POWER.ISOUPDATE chosen as a stream starts (usb_audio_isoupdate, a diagnostic for unit step 31): both ways
+        the stream is whole, and its interrupt loads are counted by when they came after the SOF."""
+        self.usb_input()
+        stream = 1 if self.EP == EP_ALL else 0
+        for on in (1, 0):
+            with self.subTest(isoupdate=on):
+                self.emu.cpu.write(self.emu.names["usb_audio_isoupdate"], on.to_bytes(4, "little"))
+                started = self.word("usb_audio_in_packets")
+                self.start(out=False)
+                self.listen(50)
+                self.assertEqual(self.emu.cpu.read(0x01E00401, 1)[0] >> 7, on)          # POWER.ISOUPDATE
+                late, loaded = self.word("usb_audio_in_late"), self.word("usb_audio_in_packets")
+                rows = self.listen(300)
+                self.assertEqual({r["status"] for r in rows}, {"data"})
+                self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 300 * 48 * self.IN_FRAME)
+                self.assertEqual(self.word("usb_audio_in_late") - late, 0)
+                self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
+                at = struct.unpack("<7I", self.emu.cpu.read(self.emu.names["usb_audio_load_at"] + 28 * stream, 28))
+                self.assertAlmostEqual(sum(at[:6]), self.word("usb_audio_in_packets") - started, delta=4)   # all but the SOF's first
+                self.assertLess(at[6], 125 if self.PER_MS == 8 else 1000)                # within its microframe
+        self.emu.cpu.write(self.emu.names["usb_audio_isoupdate"], bytes(4))
+
     def test_unplugging_while_streaming(self):
         self.usb_input()
         self.start()
@@ -318,8 +341,8 @@ class UsbAudioHighSpeed(UsbAudio):
         self.assertIn(bytes([7, 5, EP_OUT, 0x09, 28, 0, 1]), config)            # isochronous, adaptive
         self.assertIn(bytes([7, 5, EP_IN, 0x05, 28, 0, 1]), config)             # isochronous, asynchronous
         self.assertIn(bytes([7, 5, EP_ALL, 0x05, 252, 0, 1]), config)
-        self.assertIn(bytes([9, 4, 4, 1, 1, 1, 2, 0x20]), config)               # stereo to the computer: 4
-        self.assertIn(bytes([9, 4, 5, 1, 1, 1, 2, 0x20]), config)               # all 18: 5
+        self.assertIn(bytes([9, 4, 4, 1, 1, 1, 2, 0x20, 22]), config)           # stereo to the computer: 4, "Main"
+        self.assertIn(bytes([9, 4, 5, 1, 1, 1, 2, 0x20, 23]), config)           # all 18: 5, "Multitrack"
         self.assertNotIn(bytes([9, 4, 4, 2]), config)                           # one streaming setting each
         fifos = {e["number"]: e["tx_fifo"] for e in self.emu.cpu.usb_state()["endpoints"]}
         self.assertEqual([(fifos[n]["packet"], fifos[n]["packets"]) for n in (3, 4)], [(32, 2), (256, 2)])
@@ -454,7 +477,7 @@ class UsbOutputs(unittest.TestCase):
         self.assertEqual([self.string(i) for i in (4, 5, 6, 7, 20, 21)],
                          ["Main L", "Main R", "Out 1 L", "Out 1 R", "Out 8 L", "Out 8 R"])
         self.assertEqual([self.string(i) for i in (22, 23)], ["Main", "Multitrack"])   # the two devices' names
-        self.assertIn(bytes([17, 0x24, 0x02, 6, 0x03, 0x06, 0, 1, 18, 0, 0, 0, 0, 4, 0, 0, 23]), config)
+        self.assertIn(bytes([17, 0x24, 0x02, 6, 0x02, 0x06, 0, 1, 18, 0, 0, 0, 0, 4, 0, 0, 23]), config)   # digital
         self.assertIn(bytes([12, 0x24, 0x03, 5, 0x01, 0x01, 0, 4, 1, 0, 0, 22]), config)
         self.run_ms(50)
         self.assertEqual(self.emu.report()["log"][-1], "O0")                    # nobody records yet

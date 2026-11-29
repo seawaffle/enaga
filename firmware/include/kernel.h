@@ -90,6 +90,8 @@ int  usb_audio_outputs(void);                 /* ENAGA_USB_OUTPUTS while recorde
 extern u32 usb_audio_write_cycles, usb_audio_write_peak, usb_audio_load_cycles, usb_audio_load_peak;
 int  usb_audio_out_streaming(void);
 int  usb_audio_in_streaming(void);
+extern int usb_audio_isoupdate;               /* POWER.ISOUPDATE for IN streams, a diagnostic (usb_audio.c) */
+extern u32 usb_audio_load_at[2][7];          /* STATUS USB_IN_LOAD: Main's, all 18's; 6 bins of 25 us, the latest */
 extern u32 usb_audio_out_packets, usb_audio_out_overruns, usb_audio_out_underruns;
 extern u32 usb_audio_in_packets, usb_audio_in_late, usb_audio_in_underruns;
 extern float usb_audio_out_ratio;

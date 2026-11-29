@@ -561,9 +561,10 @@ enum { HS_ITF_AUDIO_CONTROL, HS_ITF_MIDI_STREAMING, HS_ITF_UAC2_CONTROL, HS_ITF_
 /* A UAC2 streaming interface: alternate 0 with no endpoint, then each streaming alternate setting with PCM, the
  * cluster's channels in 2-byte subslots of 16 bits, one isochronous endpoint of 7 frames every microframe
  * (bInterval 1). */
-#define UAC2_IDLE(_itf) 9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0
-#define UAC2_STREAMING(_itf, _alt, _terminal, _ep, _sync, _channels, _config, _names) \
-    9, TUSB_DESC_INTERFACE, _itf, _alt, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, 0, \
+#define UAC2_IDLE(_itf, _name) 9, TUSB_DESC_INTERFACE, _itf, 0, 0, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, \
+    _name
+#define UAC2_STREAMING(_itf, _alt, _terminal, _ep, _sync, _channels, _config, _names, _name) \
+    9, TUSB_DESC_INTERFACE, _itf, _alt, 1, TUSB_CLASS_AUDIO, AUDIO_SUBCLASS_STREAMING, 0x20, _name, \
     16, TUSB_DESC_CS_INTERFACE, 0x01, _terminal, 0, 1, U32_TO_U8S_LE(0x00000001), _channels, U32_TO_U8S_LE(_config), \
     _names, \
     6, TUSB_DESC_CS_INTERFACE, 0x02, 1, 2, 16, \
@@ -590,15 +591,17 @@ static const uint8_t hs_configuration_descriptor[] = {
     UAC2_TERMINAL_OUT(3, 0x0603, 2, 0),        /* -> line connector: the app's input */
     UAC2_TERMINAL_IN(4, 0x0603, 2, 0x3, 0, STRING_MAIN),   /* line connector: the app's Main */
     UAC2_TERMINAL_OUT(5, 0x0101, 4, STRING_MAIN),          /* -> USB streaming, to the computer */
-    UAC2_TERMINAL_IN(6, 0x0603, USB_IN_CHANNELS, 0, STRING_CHANNELS, STRING_MULTI),   /* Main and Out 1-8 */
+    /* Main and Out 1-8: a digital audio interface, not a line, so that Windows, which names recording devices by
+     * their terminal's type and not its string, tells the two apart (unit step 30: both "Line") */
+    UAC2_TERMINAL_IN(6, 0x0602, USB_IN_CHANNELS, 0, STRING_CHANNELS, STRING_MULTI),
     UAC2_TERMINAL_OUT(7, 0x0101, 6, STRING_MULTI),         /* -> USB streaming, to the computer */
-    UAC2_IDLE(HS_ITF_AUDIO_OUT),
-    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 1, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE, 2, 0x3, 0),
-    UAC2_IDLE(HS_ITF_AUDIO_IN),               /* to the computer: stereo, any program */
-    UAC2_STREAMING(HS_ITF_AUDIO_IN, 1, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, 2, 0x3, 0),
-    UAC2_IDLE(HS_ITF_AUDIO_ALL),              /* all 18, for programs that open the device themselves */
+    UAC2_IDLE(HS_ITF_AUDIO_OUT, 0),
+    UAC2_STREAMING(HS_ITF_AUDIO_OUT, 1, 2, USB_AUDIO_EP_OUT, TUSB_ISO_EP_ATT_ADAPTIVE, 2, 0x3, 0, 0),
+    UAC2_IDLE(HS_ITF_AUDIO_IN, STRING_MAIN),  /* to the computer: stereo, any program */
+    UAC2_STREAMING(HS_ITF_AUDIO_IN, 1, 5, USB_AUDIO_EP_IN, TUSB_ISO_EP_ATT_ASYNCHRONOUS, 2, 0x3, 0, STRING_MAIN),
+    UAC2_IDLE(HS_ITF_AUDIO_ALL, STRING_MULTI), /* all 18, for programs that open the device themselves */
     UAC2_STREAMING(HS_ITF_AUDIO_ALL, 1, 7, USB_AUDIO_EP_ALL, TUSB_ISO_EP_ATT_ASYNCHRONOUS, USB_IN_CHANNELS, 0,
-                   STRING_CHANNELS),
+                   STRING_CHANNELS, STRING_MULTI),
     TUD_MSC_DESCRIPTOR(HS_ITF_DRIVE, 0, EP_DRIVE_OUT, EP_DRIVE_IN, 512),
 };
 _Static_assert(sizeof hs_configuration_descriptor == HS_CONFIG_LENGTH, "the high-speed configuration's length");

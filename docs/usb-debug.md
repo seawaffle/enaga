@@ -52,6 +52,7 @@ Things to know:
 | `turn ENCODER DETENTS` | a knob, A-D or VALUE, by detents. Negative values turn it anticlockwise |
 | `pad PAD` | pad 0-14 pressed and let go. `--velocity 1-127` (default 100), `--hold MS` |
 | `release` | lets go of everything held from the computer |
+| `isoupdate 0` or `1` | ISOUPDATE for USB audio IN streams started from then (a diagnostic, off by default) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
 | `ports` | the MIDI ports the system shows |
 
@@ -212,6 +213,7 @@ bytes, a 14-bit value in 2.
 | `08` | PAD <pad: 0-14> <velocity: 1-127, 0 releases> | `08`, likewise |
 | `09` | PRESSURE <pad> <0-127> | `09`, likewise |
 | `0A` | RELEASE | `0A`, likewise |
+| `0B` | ISOUPDATE <0 or 1> | `0B` <value>: ISOUPDATE for USB audio IN streams started from then, a diagnostic |
 
 A refused request is answered `7F <command> "<reason>"`, and an unknown command `7F <command> "UNKNOWN"`. The unit
 answers one request at a time: a new one waits for the message under way to finish, then replaces the rest of the

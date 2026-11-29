@@ -79,6 +79,16 @@ static volatile u32 out_arrived, in_written;               /* TSC at the last OU
  * were alternate settings of one interface until Windows switched it under a running stereo stream when another
  * program asked for 18 channels, and once blue-screened (unit step 27). */
 enum { IN_MAIN, IN_ALL, IN_STREAMS };
+/* A diagnostic (unit step 31): the two streams lost 4 packets now and then as two babbles (step 30), most often
+ * Main streaming alone, near other streams' starts and stops, never at full speed. Suspected: a load landing at a
+ * microframe's end, where ISOUPDATE releases both halves at the SOF, or a load delayed into the next token. So
+ * POWER.ISOUPDATE is chosen on the debug port (ISOUPDATE, 0 or 1, taken as a stream starts; off by default: with
+ * the FIFO kept full the host takes the older packet either way, unit step 28), and each stream counts its
+ * interrupt loads by when they come after the SOF's interrupt, in 25 us bins (STATUS USB_IN_LOAD). */
+#define LOAD_BINS       6u
+int usb_audio_isoupdate;
+u32 usb_audio_load_at[2][LOAD_BINS + 1];      /* per stream (Main, all 18): the bins, then the latest in us */
+static u32 sof_tsc;                            /* the TSC at the last SOF's interrupt */
 struct in_stream {
     u8 ep;                                     /* endpoint number */
     u8 pairs;                                  /* words a frame sent: 1 (Main) or IN_PAIRS */
@@ -339,7 +349,12 @@ void usb_audio_tx_isr(unsigned bits)
         struct in_stream *s = &ins[k];
         if (!(bits & 1u << s->ep) || !s->alt) continue;
         musb->index = s->ep;
-        if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) load_in(s);
+        if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) {
+            u32 us = (tsc_read() - sof_tsc) / (TICKS_PER_MS / 1000u), *at = usb_audio_load_at[k];
+            at[us / 25u < LOAD_BINS ? us / 25u : LOAD_BINS - 1u]++;
+            if (us > at[LOAD_BINS]) at[LOAD_BINS] = us;
+            load_in(s);
+        }
     }
     musb->index = index;
 }
@@ -348,6 +363,7 @@ static void uac_sof(uint8_t rhport, uint32_t frame)
 {
     u8 index = musb->index;
     (void)rhport; (void)frame;
+    sof_tsc = tsc_read();
     if (out_alt) service_out();
     if (ins[IN_MAIN].alt) service_in(&ins[IN_MAIN]);
     if (ins[IN_ALL].alt) service_in(&ins[IN_ALL]);
@@ -539,6 +555,7 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
     {
         struct in_stream *in = in_stream(itf);
         const tusb_desc_endpoint_t *ep = in ? in->desc : out_ep;
+        u32 k;
         u32 gie = irq_global_disable();
         int was_streaming = in ? in->alt : out_alt;
         stop(itf);
@@ -549,7 +566,9 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
             if (in) {
                 musb->indexed_csr.tx_csrh |= 0x20;                       /* TXCSRH MODE: transmit */
                 musb->intr_txen |= (u16)(1u << in->ep);                  /* usb_audio_tx_isr */
-                musb->power |= MUSB_POWER_ISOUP;
+                if (usb_audio_isoupdate) musb->power |= MUSB_POWER_ISOUP;
+                else musb->power &= (u8)~MUSB_POWER_ISOUP;
+                for (k = 0; k <= LOAD_BINS; k++) usb_audio_load_at[in - ins][k] = 0;
                 in->tail = in_head;                    /* empty: it fills to USB_IN_TARGET before it sends audio */
                 in->late = in->underruns = 0;
                 usb_audio_write_peak = usb_audio_load_peak = 0;
@@ -565,7 +584,7 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
         if (!in) log_line(alt ? "USB AUDIO OUT ON" : "USB AUDIO OUT OFF");
         else {
             char line[32] = "USB AUDIO ";
-            int n = 10, k;
+            int n = 10;
             for (k = 0; in->name[k]; k++) line[n++] = in->name[k];
             line[n++] = ' ';
             if (alt) { line[n++] = 'O'; line[n++] = 'N'; }
