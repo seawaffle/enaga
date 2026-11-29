@@ -525,20 +525,11 @@ the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist st
 every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
 unit, and the diagnostic removed"). By the user's choice the stereo and the 18 channels are now two recording
 devices that may run at once (log "Two recording devices"). On the unit (checklist step 30) both record, alone
-and at once, but lose four packets now and then, and Windows names both "Line" and defaulted to Multitrack (log
-"Two recording devices on the unit"); a diagnostic build is owed (checklist step 31).
+and at once, but lost four packets now and then: ISOUPDATE, now off, after which checklist step 31 recorded 625 s
+without a gap; Multitrack is now a digital audio interface, which Windows names apart from Main's "Line" (logs
+"Two recording devices on the unit", "The gaps were ISOUPDATE"). Left: full speed without ISOUPDATE on a unit.
 
 ## Open items
-
-- **Gaps in the recordings (2026-11-29, logs "Two recording devices on the unit", "Two devices: a diagnostic"):**
-  four packets lost as two babbles now and then, most often on Main alone. Checklist step 31.
-
-- **The two devices' names and the default (2026-11-29, same logs):** Windows called both "Line" and made
-  Multitrack the default recording device. Checklist step 31 tries a different terminal type.
-
-- **The emulator's double send (2026-11-28, log "Feeding the IN FIFO on the unit"):** its rule that a
-  double-buffered isochronous FIFO with both packets ready sends both in one token (babble) is contradicted by
-  step 28; relayed to smpltrek-re. Until it changes, 35 of 41 USB audio tests fail there.
 
 - **Full speed: lost packets with nothing playing (2026-11-28, log "Feeding the IN FIFO on the unit"):** a 30 s
   stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Not
@@ -3268,6 +3259,26 @@ the SOF's interrupt (six 25 us bins, the last 125 us or later, and the latest). 
 Telling the devices apart: Multitrack's input terminal is now a digital audio interface (0x0602), not a line,
 since Windows names by terminal type; and the streaming interfaces carry the names as interface strings. Whether
 Windows then names them differently, and which it makes the default, is for the unit (checklist step 31).
+
+### The gaps were ISOUPDATE (2026-11-29)
+
+Checklist step 31 on Windows 11, build e15f1a2 (findings kept outside the repository):
+
+- **ISOUPDATE off: no gap in 625 s** (365 s of Main, 260 s of Multitrack), including both at once, both while
+  playing, and 20 Multitrack starts during one Main recording (all good). **On: 22.5 gaps a minute on Main alone,
+  2.5 on Multitrack**, last session's shape. Cost the same either way: Main 3.2 % of the time, Multitrack 4.7 %,
+  both 6.8 %, both while playing 7.7 %.
+- The load times did not tell the settings apart: about 99 % of interrupt loads came within 25 us of the SOF's
+  interrupt and about 1 % 125 us or more after, under both. So the core lets both halves go at one SOF now and
+  then when it holds packets for it, whatever the load's moment; without holding, it sends one a token.
+- **Names:** Main is "Line (Enaga SmplTrek)" and now Windows' default recording device; Multitrack is "Digital
+  Audio Interface (Enaga SmplTrek)". The interface and terminal strings appear nowhere. MME cuts Multitrack's name
+  to 31 characters, "Digital Audio Interface (4- Ena".
+
+ISOUPDATE now stays off for IN streams, at both speeds, and the diagnostic is gone (the debug port's ISOUPDATE,
+protocol 6; STATUS `USB_IN_LOAD`). `test_packets_load_on_the_endpoints_interrupt` checks it off. smpltrek-re's
+emulator now sends one packet a token with both halves ready (its merge `usb-iso-one-packet`), and the suite passes
+on it. Full speed without ISOUPDATE is tested on the emulator only.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

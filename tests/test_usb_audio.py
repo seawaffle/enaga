@@ -272,33 +272,11 @@ class UsbAudio(unittest.TestCase):
         rows = self.listen(500)
         self.assertEqual({r["status"] for r in rows}, {"data"})
         self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 500 * 48 * self.IN_FRAME)
+        self.assertEqual(self.emu.cpu.read(0x01E00401, 1)[0] & 0x80, 0)        # POWER.ISOUPDATE off (unit step 31)
         packets = self.word("usb_audio_in_packets") - loaded
         self.assertAlmostEqual(packets, 500 * self.PER_MS, delta=2 * self.PER_MS)
         self.assertGreater(self.word("usb_isr_count") - isr, 1.9 * packets)
         self.assertEqual(self.word("usb_audio_in_late") - late, 0)
-
-    def test_with_and_without_isoupdate(self):
-        """POWER.ISOUPDATE chosen as a stream starts (usb_audio_isoupdate, a diagnostic for unit step 31): both ways
-        the stream is whole, and its interrupt loads are counted by when they came after the SOF."""
-        self.usb_input()
-        stream = 1 if self.EP == EP_ALL else 0
-        for on in (1, 0):
-            with self.subTest(isoupdate=on):
-                self.emu.cpu.write(self.emu.names["usb_audio_isoupdate"], on.to_bytes(4, "little"))
-                started = self.word("usb_audio_in_packets")
-                self.start(out=False)
-                self.listen(50)
-                self.assertEqual(self.emu.cpu.read(0x01E00401, 1)[0] >> 7, on)          # POWER.ISOUPDATE
-                late, loaded = self.word("usb_audio_in_late"), self.word("usb_audio_in_packets")
-                rows = self.listen(300)
-                self.assertEqual({r["status"] for r in rows}, {"data"})
-                self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 300 * 48 * self.IN_FRAME)
-                self.assertEqual(self.word("usb_audio_in_late") - late, 0)
-                self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
-                at = struct.unpack("<7I", self.emu.cpu.read(self.emu.names["usb_audio_load_at"] + 28 * stream, 28))
-                self.assertAlmostEqual(sum(at[:6]), self.word("usb_audio_in_packets") - started, delta=4)   # all but the SOF's first
-                self.assertLess(at[6], 125 if self.PER_MS == 8 else 1000)                # within its microframe
-        self.emu.cpu.write(self.emu.names["usb_audio_isoupdate"], bytes(4))
 
     def test_unplugging_while_streaming(self):
         self.usb_input()

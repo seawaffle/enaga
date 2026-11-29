@@ -783,5 +783,7 @@ unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it mut
 31. **The gaps, and the two devices' names (branch `usb-outputs`), on Windows, USB SPEED HIGH:** Windows' names and
     default for Main and Multitrack. Main alone and Multitrack alone, 60 s each, with `isoupdate 0` and `1` in
     turn: gaps per minute and `USB_IN_LOAD` for each. If one setting has no gap, both at once and a play-and-record.
+    Done 2026-11-29 (design log "The gaps were ISOUPDATE"): no gap with ISOUPDATE off; Main "Line" and the default,
+    Multitrack "Digital Audio Interface".
 
 Afterwards the official update restores the unit ("Installing and recovery").
