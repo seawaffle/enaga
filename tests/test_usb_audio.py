@@ -258,26 +258,21 @@ class UsbAudio(unittest.TestCase):
         self.assertEqual([r["status"] for r in rows[1:] if r["status"] != "data"], [])   # the first may beat the SOF
         self.assertTrue(all(len(r["data"]) <= (self.N + 1) * self.IN_FRAME for r in rows))
 
-    def test_every_in_mode_streams(self):
-        """The FIFO feeding modes (usb_audio_in_mode, unit steps 28-29) each record without gaps; 4, the default,
-        loads on the endpoint's interrupt. Needs the emulator to send one packet a token (relayed 2026-11-28)."""
+    def test_packets_load_on_the_endpoints_interrupt(self):
+        """Each IN packet is loaded as the last leaves the full FIFO, on the endpoint's interrupt, not on the SOF,
+        where the load overlapped the host's token (unit steps 26-29): two interrupts a packet. Needs the emulator
+        to send one packet a token with both halves ready (relayed 2026-11-28)."""
         self.usb_input()
-        for mode in range(5):
-            with self.subTest(mode=mode):
-                self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], mode.to_bytes(4, "little"))
-                self.start(out=False)
-                self.listen(50)
-                late = self.word("usb_audio_in_late")
-                rows = self.listen(500)
-                self.assertEqual({r["status"] for r in rows}, {"data"})
-                self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 500 * 48 * self.IN_FRAME)
-                self.assertEqual(self.word("usb_audio_in_late") - late, 0)
-                self.assertEqual(self.emu.cpu.usb_set_interface(self.ITF_IN, 0)["status"], "ok")
-                at_sof = struct.unpack("<3I", self.emu.cpu.read(self.emu.names["usb_audio_at_sof"], 12))
-                if self.PER_MS == 8:                 # STATUS USB_IN_AT_SOF: the stream's SOFs (full speed: mode 0)
-                    self.assertGreater(sum(at_sof), 4000)
-                    self.assertEqual(self.word("usb_audio_wait_timeouts"), 0)
-        self.emu.cpu.write(self.emu.names["usb_audio_in_mode"], (4).to_bytes(4, "little"))
+        self.start(out=False)
+        self.listen(50)
+        isr, loaded, late = self.word("usb_isr_count"), self.word("usb_audio_in_packets"), self.word("usb_audio_in_late")
+        rows = self.listen(500)
+        self.assertEqual({r["status"] for r in rows}, {"data"})
+        self.assertGreater(sum(len(r["data"]) for r in rows), 0.99 * 500 * 48 * self.IN_FRAME)
+        packets = self.word("usb_audio_in_packets") - loaded
+        self.assertAlmostEqual(packets, 500 * self.PER_MS, delta=2 * self.PER_MS)
+        self.assertGreater(self.word("usb_isr_count") - isr, 1.9 * packets)
+        self.assertEqual(self.word("usb_audio_in_late") - late, 0)
 
     def test_unplugging_while_streaming(self):
         self.usb_input()

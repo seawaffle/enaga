@@ -32,9 +32,9 @@
  *     request, value, index), so a computer's surprise shows on the status page.
  *   - Packets do not go through TinyUSB's transfers, which finish in the main loop (about 850 passes a second, less
  *     while an app draws). They are moved in the USB interrupt on every SOF (1 ms, or 125 us at high speed; the SOF
- *     interrupt is on while a stream runs): the OUT packet that arrived in the last frame is read from the FIFO, and the IN packet for
- *     the next frame is loaded (POWER.ISOUPDATE holds it until the SOF). The endpoints' own interrupts stay off,
- *     so TinyUSB never sees them. The core's endpoint registers are reached through INDEX, which TinyUSB also
+ *     interrupt is on while a stream runs): the OUT packet that arrived in the last frame is read from the FIFO.
+ *     IN packets are loaded on the IN endpoint's own interrupt, as a packet leaves (service_in), which
+ *     musb_enaga.h passes here, not to TinyUSB; the OUT endpoint's interrupt stays off. The core's endpoint registers are reached through INDEX, which TinyUSB also
  *     uses, so it is saved and restored.
  *   - Out (computer -> unit): a ring of frames, filled here and read by the audio interrupt (usb_audio_read). The
  *     computer's clock and the codec's crystal differ by some ppm, so the read is resampled by a ratio that keeps
@@ -71,31 +71,6 @@ static u32 sent;                                           /* the Outs added to 
 static volatile u32 out_head, out_tail, in_head, in_tail;
 static volatile u8 out_alt, in_alt, out_primed, in_primed;
 static u8 in_loaded;                                       /* the IN stream has loaded its first packet */
-/* How the IN FIFO is fed, a diagnostic (unit step 28; debug port IN_MODE, STATUS USB_IN_MODE), taken as a stream
- * starts. Half of Windows' starts at high speed were babble from first packet to last, two microframes of four,
- * in streaks, and emptying the FIFO at the stop did not change it (unit step 27). Suspected: the host's IN token
- * coming while the SOF's load is under way (216 bytes take about 4 us at 18 channels, stereo's 24 under 1), a
- * phase that holds for a whole stream; or the load's write of TXCSRL clearing FIFONOTEMPTY.
- *   0  double-buffered, ISOUPDATE, a packet loaded at the SOF whenever a half is free (TXPKTRDY clear): as before
- *   1  as 0, but the load writes TXCSRL's write-0-to-clear bits (FIFONOTEMPTY ...) as 1, leaving them alone,
- *      as Linux's MUSB driver does
- *   2  as 0, but a packet waiting at the SOF is let go first: the load waits (up to IN_WAIT_US) for the
- *      microframe's token to take it, so it never overlaps the token
- *   3  as 2, single-buffered: no second half at all (TXPKTRDY then reads 1 with the one packet: TWO below)
- *   4  as 2 without the wait: the endpoint's transmit interrupt, which comes when a packet leaves a full FIFO
- *      (TXPKTRDY 1 to 0), loads the next at once; the SOF loads only into an empty FIFO, to start
- * Unit step 28: 0 and 1 had half their starts dead, 2 and 3 none in 100 each, but their wait doubled the USB
- * interrupt's time, and with stereo recorded while playing it ran to IN_WAIT_US in nearly every microframe (the
- * token came later). At full speed 2 and 3 are 0. */
-#define IN_MODES        5u
-#define IN_WAIT_US      40u
-int usb_audio_in_mode = 4;
-static u8 in_mode;                                         /* the running stream's */
-/* What the SOF found in the FIFO (empty; one packet; both halves), and mode 2-3's waits, over the last stream that
- * ran 0.5 s or more (STATUS USB_IN_AT_SOF, USB_IN_WAIT): the token before or after the SOF's interrupt. */
-u32 usb_audio_at_sof[3], usb_audio_wait_us, usb_audio_wait_max_us, usb_audio_wait_timeouts;
-static u32 at_sof[3], wait_cycles, wait_max, wait_timeouts;
-#define TXCSRL_KEEP     (MUSB_TXCSRL1_FIFONE | MUSB_TXCSRL1_UNDRN | 0x20u | 0x80u)   /* written 1: unchanged */
 static float out_pos, out_fill, out_ratio = 1.0f;          /* audio interrupt only */
 static volatile u32 out_arrived, in_written;               /* TSC at the last OUT packet, the last block written */
 static float in_level;                                     /* USB interrupt only: the IN ring's level, averaged */
@@ -295,28 +270,29 @@ static void load_in(volatile uint32_t *fifo, musb_ep_csr_t *csr)   /* one packet
     } else {                                   /* Main alone: full speed, or stereo at high speed */
         for (i = 0; i < n; i++, in_tail++) *fifo = in_ring[(in_tail % USB_IN_RING) * IN_PAIRS];
     }
-    csr->tx_csrl = (u8)(in_mode == 1 ? TXCSRL_KEEP | MUSB_TXCSRL1_TXRDY : MUSB_TXCSRL1_TXRDY);
+    csr->tx_csrl = MUSB_TXCSRL1_TXRDY;
     usb_audio_in_packets++;
     usb_audio_load_cycles = tsc_read() - start;
     if (usb_audio_load_cycles > usb_audio_load_peak) usb_audio_load_peak = usb_audio_load_cycles;
 }
 
-static u32 packets_held(u8 csrl)              /* in the FIFO: TXPKTRDY reads 1 when both halves are full */
-{
-    return csrl & MUSB_TXCSRL1_TXRDY ? 2u : csrl & MUSB_TXCSRL1_FIFONE ? 1u : 0u;
-}
-
-/* One packet a frame (a microframe at high speed), into the double-buffered FIFO, held by POWER.ISOUPDATE until the
- * next SOF. Keeping both halves
- * loaded (to ride out a SOF served late) failed on the unit: Windows saw babble on almost every packet and the ring
- * emptied twice as fast, so the core sent more than one packet a frame (unit session 6, rounds 3 and 4; one packet
- * a frame, with or without ISOUPDATE or double buffering, recorded cleanly). The emulator does not show it. */
+/* The IN FIFO, double-buffered, is kept full, and each packet is loaded just after the host's token has taken one:
+ * the endpoint's transmit interrupt comes when TXPKTRDY goes from 1 to 0, which for a full FIFO is a packet
+ * leaving (usb_audio_tx_isr, taken from the wrapper in musb_enaga.h before TinyUSB sees it). POWER.ISOUPDATE holds
+ * each packet until the next SOF; the host takes one a (micro)frame, the older, even with both halves ready.
+ * Loading on the SOF instead overlapped the token whenever the host asked a few microseconds after it, and the core
+ * then sent babble for the whole stream: half of Windows' 18-channel starts at high speed, in streaks with the
+ * token's place in the microframe, stereo's short load rarely (unit steps 26-29, docs/design.md "Feeding the IN
+ * FIFO on the unit"). Waiting in the SOF for the token cured it at up to a third of the processor; the interrupt
+ * costs two interrupts a packet, about 3 us each.
+ *
+ * The SOF clears an underrun (UNDERRUN, counted as late once the stream has loaded a packet) and loads only into an
+ * empty FIFO: the first packet of a stream, or after the host stopped asking. The load frees the other half at
+ * once, whose interrupt fills it. */
 static void service_in(void)
 {
     musb_ep_csr_t *csr = &musb->indexed_csr;
-    volatile uint32_t *fifo = &musb->fifo[USB_AUDIO_EP_IN & 0x0F];
     u8 csrl;
-    u32 held;
     musb->index = USB_AUDIO_EP_IN & 0x0F;
     csrl = csr->tx_csrl;
     if (csrl & MUSB_TXCSRL1_UNDRN) {         /* cleared without writing TXPKTRDY back, which would commit a packet */
@@ -324,25 +300,15 @@ static void service_in(void)
         if (in_loaded) usb_audio_in_late++;  /* not a token before the first SOF loaded anything (at high speed
                                               * a host may ask in the microframe of SET_INTERFACE itself) */
     }
-    held = packets_held(csr->tx_csrl);
-    at_sof[held]++;
-    if ((in_mode == 2 || in_mode == 3) && held) {   /* a packet waits for this microframe's token: let it go first */
-        u32 t0 = tsc_read(), waited;
-        while (packets_held(csr->tx_csrl) >= held && tsc_read() - t0 < IN_WAIT_US * (TICKS_PER_MS / 1000u)) {}
-        waited = tsc_read() - t0;
-        if (packets_held(csr->tx_csrl) >= held) wait_timeouts++;
-        wait_cycles += waited;
-        if (waited > wait_max) wait_max = waited;
-    }
-    if (in_mode == 4 ? !held : !(csr->tx_csrl & MUSB_TXCSRL1_TXRDY)) { load_in(fifo, csr); in_loaded = 1; }
+    if (!(csr->tx_csrl & MUSB_TXCSRL1_FIFONE)) { load_in(&musb->fifo[USB_AUDIO_EP_IN & 0x0F], csr); in_loaded = 1; }
 }
 
-/* USB interrupt, mode 4: a packet left the full FIFO, so the next goes into the half it freed, well before the
- * next microframe's token. */
+/* USB interrupt: a packet left the full IN FIFO, so the next goes into the half it freed, well before the next
+ * token. */
 void usb_audio_tx_isr(void)
 {
     u8 index = musb->index;
-    if (!in_alt || in_mode != 4) return;
+    if (!in_alt) return;
     musb->index = USB_AUDIO_EP_IN & 0x0F;
     if (!(musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_TXRDY)) {
         load_in(&musb->fifo[USB_AUDIO_EP_IN & 0x0F], &musb->indexed_csr);
@@ -368,7 +334,7 @@ static const tusb_desc_endpoint_t *out_ep, *in_ep[ALT_ALL + 1];   /* each altern
  * it only while TXPKTRDY reads 1, which with double buffering means both halves full: one packet stayed behind. Windows
  * starts a recording with alternate settings 1, 0, 1 within 2.3 ms and no IN token until the last, so the packets
  * loaded meanwhile stayed. That was taken for the cause of the dead starts (unit step 26: 31 of 54 starts babble
- * from first packet to last), but with this flush they stayed (step 27: 54 of 104; usb_audio_in_mode above). Kept:
+ * from first packet to last), but with this flush they stayed (step 27: 54 of 104; service_in above). Kept:
  * a stream should not start behind old packets. FIFONOTEMPTY covers either half. */
 static void flush_in(void)
 {
@@ -383,13 +349,6 @@ static void stop(int itf)
 {
     if (itf == itf_out) { out_alt = 0; out_primed = 0; out_head = out_tail = 0; }
     else {
-        u32 sofs = at_sof[0] + at_sof[1] + at_sof[2];
-        if (in_alt && sofs >= (high_speed ? 4000u : 500u)) {   /* 0.5 s or more: kept for STATUS */
-            usb_audio_at_sof[0] = at_sof[0]; usb_audio_at_sof[1] = at_sof[1]; usb_audio_at_sof[2] = at_sof[2];
-            usb_audio_wait_us = wait_cycles / (TICKS_PER_MS / 1000u) / sofs;
-            usb_audio_wait_max_us = wait_max / (TICKS_PER_MS / 1000u);
-            usb_audio_wait_timeouts = wait_timeouts;
-        }
         in_alt = 0; in_primed = 0; in_loaded = 0; in_head = in_tail = 0; flush_in();
         musb->intr_txen &= (u16)~USB_AUDIO_TX_BIT;
     }
@@ -554,13 +513,8 @@ static bool uac_control(uint8_t rhport, uint8_t stage, tusb_control_request_t co
             musb->index = tu_edpt_number(ep->bEndpointAddress);
             if (tu_edpt_dir(ep->bEndpointAddress) == TUSB_DIR_IN) {
                 musb->indexed_csr.tx_csrh |= 0x20;                       /* TXCSRH MODE: transmit */
-                in_mode = (u8)(usb_audio_in_mode < (int)IN_MODES ? usb_audio_in_mode : 0);
-                if (!high_speed && (in_mode == 2 || in_mode == 3)) in_mode = 0;   /* their wait is for microframes */
-                if (in_mode == 4) musb->intr_txen |= (u16)USB_AUDIO_TX_BIT;   /* usb_audio_tx_isr */
-                else musb->intr_txen &= (u16)~USB_AUDIO_TX_BIT;               /* served on SOF */
-                if (in_mode == 3) musb->fifo_size[0] &= (u8)~MUSB_FIFOSZ_DOUBLE_PACKET;   /* TXFIFOSZ: one packet */
+                musb->intr_txen |= (u16)USB_AUDIO_TX_BIT;                  /* usb_audio_tx_isr */
                 musb->power |= MUSB_POWER_ISOUP;
-                at_sof[0] = at_sof[1] = at_sof[2] = wait_cycles = wait_max = wait_timeouts = 0;
                 in_late_at = usb_audio_in_late;
                 usb_audio_write_peak = usb_audio_load_peak = 0;
                 in_underruns_at = usb_audio_in_underruns;

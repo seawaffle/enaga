@@ -521,21 +521,20 @@ the dead starts remain (54 of 104: emptying the FIFO was not the fix), and the P
 18-channel recording started under a running stereo stream (open items). A diagnostic build chooses how the IN
 FIFO is fed (log "Feeding the IN FIFO: a diagnostic"); on the unit (checklist step 28) loading after the token
 fixed the dead starts (100 of 100 good) but waiting for it cost too much, so the IN endpoint's interrupt now does
-the load (log "IN loads on the endpoint's interrupt"), owed on the unit (checklist step 29).
+the load (log "IN loads on the endpoint's interrupt"): on the unit (checklist step 29) 70 of 70 starts good and
+every long recording clean, at about 5 % of the processor while 18 channels record (log "The IN load on the
+unit, and the diagnostic removed"). Left before a merge: the user's choice on stereo beside the 18 channels
+(open item "A second format under a running stream").
 
 ## Open items
-
-- **Dead 18-channel starts (2026-11-27, logs "USB outputs on the unit" to "IN loads on the endpoint's
-  interrupt"):** half of Windows' 18-channel starts were babble: the SOF's load overlapping the host's token.
-  Loading after the token fixed it on the unit (step 28); the interrupt-driven load (mode 4) is owed (step 29).
 
 - **The emulator's double send (2026-11-28, log "Feeding the IN FIFO on the unit"):** its rule that a
   double-buffered isochronous FIFO with both packets ready sends both in one token (babble) is contradicted by
   step 28; relayed to smpltrek-re. Until it changes, 35 of 41 USB audio tests fail there.
 
 - **Full speed: lost packets with nothing playing (2026-11-28, log "Feeding the IN FIFO on the unit"):** a 30 s
-  stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Mode
-  4 applies at full speed; step 29 checks it.
+  stereo recording lost every other 1 ms packet in two bursts (2.77 s), the unit counting one a millisecond. Not
+  seen in step 29 (four recordings, loaded on the interrupt or on the SOF).
 
 - **A second format under a running stream (2026-11-28, log "Stereo and the restart fix on the unit"):** with
   stereo and 18 channels as alternate settings of one interface, Windows' driver switched the interface under a
@@ -549,8 +548,8 @@ the load (log "IN loads on the endpoint's interrupt"), owed on the unit (checkli
   opened, also across two programs; it resumes when the playing stops. The unit keeps sending IN packets every
   frame meanwhile (`USB_AUDIO_IN` counts, `LATE` 0) and nothing crashes. At high speed (UAC2) the same checks pass.
   Probably as old as USB audio: the branch changed nothing on the full-speed path, and no earlier session played
-  and recorded at once. Next, on the unit: the same check on 0.4.0 to confirm, then a USB capture (USBPcap) of a
-  full-speed record-while-playing to see whether Windows takes the IN packets as good.
+  and recorded at once. Seen again in step 28 (build 32dc9e2); in step 29 (26095be) recording while playing worked
+  four times out of four, loaded on the interrupt or on the SOF. If it comes back: a USB capture of it.
 
 - **The channels' timing (2026-11-26):** a buffer's word 0 is codec slot 1 and word 1 the next codec frame's slot
   0, so a frame's right sample may be taken 20.8 us after its left; the emulator models it so. If it holds on the
@@ -3191,6 +3190,26 @@ speed too (2 and 3 do not), where the same overlap may be behind the lost packet
 (about 2.5 us each on the emulator). The modes stay selectable (`in-mode`) until the unit has shown 4 (checklist
 step 29). The tests pass on an emulator sending one packet a token; on the current emulator 35 of 41 USB audio tests
 fail on its double-send rule.
+
+### The IN load on the unit, and the diagnostic removed (2026-11-28)
+
+Checklist step 29 on Windows 11, build 26095be (findings kept outside the repository), mode 4:
+
+- **Every 18-channel start good: 50 of 50 ten seconds apart, 20 of 20 back to back**, and the four long streams
+  after them; every channel as the test app sets it. The SOF found the FIFO full in 95-99 % of microframes.
+- **Cost:** 3.0 us an interrupt, two interrupts a packet (about 15,400 a second at 18 channels): 4.65 % of the time
+  while 18 channels record, 6.19 % with playing too, about 20 % more interrupt time than loading on the SOF and
+  40 % less than waiting for the token. `MAX_US` 15 (66 beside a drive copy, as before). Shared stereo while
+  playing, mode 2's worst case, was 3.0 us an interrupt.
+- **Clean:** 60 s of 18 channels with and without playing, 30 s of shared stereo while playing, WDM-KS stereo, and
+  60 s of 18 channels beside a 100 MiB drive copy (2.91 MiB/s).
+- **Full speed:** neither fault of step 28 showed, in mode 4 or mode 0 (two rounds each): recordings while
+  playing got audio throughout, and without playing no packet was lost. So they come and go, or something else
+  in these builds mattered; not answered.
+
+So the load on the endpoint's interrupt stays, at both speeds, and the diagnostic goes: modes 0-3, the debug
+port's IN_MODE (protocol 4) and STATUS `USB_IN_MODE`, `USB_IN_AT_SOF` and `USB_IN_WAIT`. Test
+`test_packets_load_on_the_endpoints_interrupt` (two interrupts a packet, no late packet) at both speeds.
 
 ### Atomics on bytes and halfwords, and GCC's compare-and-swap (2026-11-27)
 

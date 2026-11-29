@@ -29,8 +29,6 @@
  *   08 PAD <pad 0-14> <velocity>              08, likewise; velocity 1-127 presses, 0 releases
  *   09 PRESSURE <pad> <0-127>                 09, likewise; the pad must be held from here
  *   0A RELEASE                                0A, likewise: every key and pad held from here let go
- *   0B IN_MODE <mode 0-4>                     0B <mode>: how the next USB audio IN stream feeds its FIFO, a
- *                                                diagnostic (usb_audio.c usb_audio_in_mode); 7F 0B if out of range
  *   anything else                             7F <command> "UNKNOWN"
  *
  * Remote input (06-0A) goes through main.c's remote_*: keys and pads as if pressed on the unit, keys 0-47 as
@@ -46,7 +44,7 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  3
+#define DEBUG_PROTOCOL  4                    /* 3 had IN_MODE (0B), a diagnostic since removed */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
@@ -55,8 +53,7 @@
 #define MESSAGE_MAX     (8 + 5 + 5 * PEEK_MAX + 2)   /* the longest: a full PEEK (a screen row is 8 + 128 + 2) */
 #define PEEK_MAX        32u
 
-enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, IN_MODE, LOST = 2,
-       ERROR = 0x7F };
+enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -200,12 +197,7 @@ static int status_line(u32 step)
     case 22: add_text("USB_AUDIO_COST WRITE "); add_dec(usb_audio_write_cycles); add_text(" PEAK ");
              add_dec(usb_audio_write_peak); add_text(" LOAD "); add_dec(usb_audio_load_cycles); add_text(" PEAK ");
              add_dec(usb_audio_load_peak); break;
-    case 23: add_text("USB_IN_MODE "); add_dec((u32)usb_audio_in_mode); break;
-    case 24: add_text("USB_IN_AT_SOF EMPTY "); add_dec(usb_audio_at_sof[0]); add_text(" ONE ");
-             add_dec(usb_audio_at_sof[1]); add_text(" TWO "); add_dec(usb_audio_at_sof[2]); break;
-    case 25: add_text("USB_IN_WAIT US "); add_dec(usb_audio_wait_us); add_text(" MAX_US ");
-             add_dec(usb_audio_wait_max_us); add_text(" TIMEOUTS "); add_dec(usb_audio_wait_timeouts); break;
-    case 26: break;                            /* the end: the command alone */
+    case 23: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
@@ -259,12 +251,6 @@ static int next_answer(void)
     case STATUS: return status_line(answer_step++);
     case SCREEN: return screen_row(answer_step++);
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
-    case IN_MODE:
-        if (answer_step++) return 0;
-        begin(IN_MODE);
-        add((u8)usb_audio_in_mode);
-        finish();
-        return 1;
     case HELLO:
         if (answer_step++) return 0;
         begin(HELLO);
@@ -340,16 +326,6 @@ static void start(const u8 *request, u32 request_bytes)
         answer_step = 0;
         break;
     }
-    case IN_MODE:
-        if (request_bytes != 2 || request[1] >= 5)    /* usb_audio.c IN_MODES */ {
-            error(IN_MODE, "NOT ALLOWED");
-            answering = -1;
-            return;
-        }
-        usb_audio_in_mode = request[1];
-        answering = IN_MODE;
-        answer_step = 0;
-        break;
     case PEEK: {
         u32 address = 0, i;
         for (i = 0; i < 5 && 1 + i < request_bytes; i++) address |= (u32)request[1 + i] << (7 * i);
