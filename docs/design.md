@@ -3323,7 +3323,8 @@ page.
 
 ### The compiler: a float-to-double conversion's late half (2026-11-30)
 
-Another C6748 project found it with GCC 15, as a music clock running 5000 ticks a second; GCC 13.3 has the same
+[Hako](https://github.com/chalkwalk/hako), a firmware platform for the Sonicware ELZ_1 (the same C6748), found it with
+GCC 15 as a music clock running 5000 ticks a second (its `toolchain/gcc-c6x-dp2-cost.patch`); GCC 13.3 has the same
 code. SPDP (float to double) and RCPDP, type "dp2" in the C6x back end, write their result's high register a cycle
 after the low one, and the scheduler gave dp2 no latency against a later write of the same register, as it gives
 MPY2. So it could write that register again in the very next cycle, two writes of a register in one cycle,

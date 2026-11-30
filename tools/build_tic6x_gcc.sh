@@ -26,7 +26,8 @@ mkdir -p "$WORK" && cd "$WORK"
 # register a cycle late, but the scheduler gave it no latency against a later write of the same register, as it
 # does for MPY2. So it could write that register again in the next cycle (two writes in one cycle: undefined) or put
 # the conversion in a branch's last delay slot, where the late half lands in the code branched to: a double that
-# reads a float's raw bits. Reported by another C6748 project; reproduced here (tools/check_dp2_slots.py,
+# reads a float's raw bits. Found by Hako (https://github.com/chalkwalk/hako, its toolchain/gcc-c6x-dp2-cost.patch,
+# for GCC 15); reproduced here (tools/check_dp2_slots.py,
 # tests/test_toolchain.py). The fix gives dp2 MPY2's two cycles.
 for PATCH in "$HERE/patches/gcc-13.3.0-tic6x-cas-predicate.patch" "$HERE/patches/gcc-13.3.0-tic6x-dp2-cost.patch"; do
   if [ "$VER" = 13.3.0 ] && ! patch -p1 -R -s -f --dry-run -d "gcc-$VER" < "$PATCH" > /dev/null 2>&1; then
