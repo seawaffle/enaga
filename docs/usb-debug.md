@@ -52,6 +52,8 @@ Things to know:
 | `turn ENCODER DETENTS` | a knob, A-D or VALUE, by detents. Negative values turn it anticlockwise |
 | `pad PAD` | pad 0-14 pressed and let go. `--velocity 1-127` (default 100), `--hold MS` |
 | `release` | lets go of everything held from the computer |
+| `run APP.ENA` | sends an app and starts it from the unit's memory (gone after a switch-off) |
+| `install APP.ENA FOLDER [--run]` | sends an app and writes it to `/ENAGA/APPS/FOLDER/APP.ENA` (and starts it) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
 | `ports` | the MIDI ports the system shows |
 
@@ -125,6 +127,9 @@ browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works onl
   - The keyboard works too; the page lists its keys. **Esc** lets go of everything.
 - As with scripts, the unit shows its small square while input comes from the page, and anything pressed on the
   unit takes over.
+- **Send an app:** pick an `APP.ENA`; **Run** starts it from the unit's memory, **Install** writes it to the card
+  (the folder is taken from the app's name; change it if you like), **Install and run** both. The app that is
+  running stops first. About 1 s for the synth.
 - **One program at a time:** on Windows' older MIDI stack only one program can hold the port. Close
   `usb_debug.py` before connecting, and click **Disconnect** before using it again.
 
@@ -241,6 +246,14 @@ bytes, a 14-bit value in 2.
 | `08` | PAD <pad: 0-14> <velocity: 1-127, 0 releases> | `08`, likewise |
 | `09` | PRESSURE <pad> <0-127> | `09`, likewise |
 | `0A` | RELEASE | `0A`, likewise |
+| `0B` | APP_BEGIN <size: 5> enc(header: 64) | `0B`: the running app stops, the header is checked |
+| `0C` | APP_DATA <offset: 5> enc(up to 256 bytes) | `0C` <next offset: 5>: the package's bytes, in order |
+| `0D` | APP_END <flags> [folder] | `0D` once the CRC is right; flags: 1 install as /ENAGA/APPS/<folder>/APP.ENA, 2 start |
+
+`enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
+bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`
+say when it runs or why not (`usb_debug.py`'s `send_app` waits for that). One started from memory leaves no boot
+record, so the unit doesn't start it again at power-on.
 
 A refused request is answered `7F <command> "<reason>"`, and an unknown command `7F <command> "UNKNOWN"`. The unit
 answers one request at a time: a new one waits for the message under way to finish, then replaces the rest of the

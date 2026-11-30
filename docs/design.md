@@ -3343,3 +3343,29 @@ branched to.
   apps built. Patched: none.
 - **Apps built with the v0.4.0 toolchain** may carry it if they use doubles; the next release ships the patched
   compiler (and its patch in the source archive, `package_toolchain.py`).
+
+### Apps from the computer, and tests on the unit as scripts (2026-11-30)
+
+Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako test`), done Enaga's way.
+
+- **Sending an app** (debug protocol 7): APP_BEGIN carries the package's header and size, stops the running app
+  and checks the header against the app window; APP_DATA brings the rest in order, the payload straight into the
+  window as `load_path` reads it from the card, the icon aside; APP_END checks the CRC and installs the package as
+  `/ENAGA/APPS/<folder>/APP.ENA` (written as `APP.NEW`, then renamed over the old one, so a failed write leaves the
+  old app), starts it, or both. The start waits for `apps_service`, the next pass, since an app failing in init()
+  leaves for the kernel loop, not in the middle of an answer. Started from memory, an app has no folder and no boot
+  record, so it doesn't start again at power-on; installed and run, it starts from the card as from the menu.
+  `load_path` is split so both paths share `start_loaded`. Binary data goes 7 bytes to 8 (Hako's encoding), 256 a
+  message: the synth (156 KB) in about 1.3 s at full speed and 0.8 s at high speed on the emulator (an upper bound:
+  the test relays every 5 ms).
+- **Where:** `usb_debug.py run` / `install` and `Client.send_app` (which waits for STATUS to say the app runs, or
+  raises the unit's reason); the screen page's "Send an app" (Run, Install, Install and run), from Chrome on any
+  computer. Tests: `SendApps` (from RAM, installed, installed only, the refusals), and the page's client sending
+  one to the firmware (`test_screen_page`).
+- **Tests on the unit as scripts:** `tools/unit_test.py` runs `tests/unit/*.py`, each `run(u)` with steps, checks,
+  log and STATUS waits, input, screenshots and `u.run_app`; a transcript and `results.json`. First scripts: the
+  basics (greeting, STATUS, a frame), sending apps, and the crash test app's six failures with Enaga recovering
+  each time (test_e1's cases, on the hardware). `test_unit_scripts` runs them all on the emulator; `unit_card.py`
+  stages them with the runner, `usb_debug.py` and the apps as `build/unit-card/unit-tests/`. The emulator's debug
+  transport moved from the tests to `tools/emulate.py` (`EmulatorTransport`) for this.
+- **On a unit:** not yet; the next session can start with `python unit_test.py` in `unit-tests/`.
