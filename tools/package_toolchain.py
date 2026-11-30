@@ -51,8 +51,9 @@ version 3; ISL under the MIT licence. Each tarball here is the upstream release,
 inside them.
 
 The toolchain was built by build_tic6x_binutils.sh, then build_tic6x_gcc.sh (both here), on Ubuntu 24.04 x86-64,
-with one change to binutils (binutils-2.42-tic6x-compact-rs.patch) and one to GCC
-(gcc-13.3.0-tic6x-cas-predicate.patch: 32-bit compare-and-swap no longer overwrites its expected value). To
+with one change to binutils (binutils-2.42-tic6x-compact-rs.patch) and two to GCC
+(gcc-13.3.0-tic6x-cas-predicate.patch: 32-bit compare-and-swap no longer overwrites its expected value;
+gcc-13.3.0-tic6x-dp2-cost.patch: a float-to-double conversion's late half is no longer overwritten). To
 rebuild it, put the scripts in a folder named tools/ with the patches in tools/patches/ and run them; they unpack these tarballs when they find them in
 tools/binutils-build/ and tools/gcc-build/ (GMP, MPFR, MPC and ISL in tools/gcc-build/gcc-13.3.0/).
 """
