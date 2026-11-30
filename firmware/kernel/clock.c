@@ -12,7 +12,8 @@
  *         sequencers send clock all the time), so a START runs at the right tempo from its first tick.
  *   SYNC  pulses at SYNC IN (GP7[8], the edge POL IN picks, GPIO bank 7 interrupt): 48 ticks per pulse (2 to the quarter
  *         note). The first pulse starts the clock; none for over 2.5 intervals (at least 100 ms; 2 s before the
- *         second pulse gives an interval) stops it. The tempo is the mean of the last 2 intervals.
+ *         second pulse gives an interval) stops it. The tempo is the mean of the last 2 intervals. An edge within
+ *         PULSE_MIN_MS of the last one counted is ignored (contact bounce, a glitch): 600 BPM, twice TEMPO_MAX.
  * Following an outside clock is as the original firmware does it (smpltrek-re HW-41): the clock runs at the derived
  * tempo but never passes the tick of the next clock or pulse, waiting for it; when an early one finds it more than
  * one clock behind, it catches up at once, every tick still given out.
@@ -35,6 +36,7 @@
 #define PULSE_MEAN 2u
 #define PULSE_MS 15u
 #define PULSE_GAP_MS 60u
+#define PULSE_MIN_MS 50u
 #define TEMPO_MIN 20.0f
 #define TEMPO_MAX 300.0f
 #define BLOCK_TICKS 32u
@@ -148,6 +150,7 @@ void clock_gpio_isr(void)                               /* GPIO bank 7: a SYNC I
     u32 now = tsc_read();
     REG32(GPIO_PAIR3 + 0x24) = SYNC_IN_BIT;
     if (clock_source_setting != ENAGA_CLOCK_SYNC) return;
+    if (pulse_edges && now - pulse_last_cycle < PULSE_MIN_MS * TICKS_PER_MS) return;
     if (pulse_edges) {
         pulse_intervals[pulse_interval_count++ % PULSE_MEAN] = now - pulse_last_cycle;
     }
