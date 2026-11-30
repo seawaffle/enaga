@@ -180,11 +180,15 @@ int apps_scan(char (*names)[APPS_FOLDER], int max)
     int count = 0;
     unsigned i;
     if (!files_mounted() || f_opendir(&dir, APPS_DIR) != FR_OK) return -1;
-    while (count < max && f_readdir(&dir, &info) == FR_OK && info.fname[0]) {
+    while (f_readdir(&dir, &info) == FR_OK && info.fname[0]) {
         if (!(info.fattrib & AM_DIR) || info.fname[0] == '.') continue;
-        for (i = 0; info.fname[i] && i < APPS_FOLDER - 1; i++) names[count][i] = info.fname[i];
-        names[count][i] = 0;
-        if (!info.fname[i]) count++;          /* a name too long to keep is left out */
+        for (i = 0; info.fname[i] && i < APPS_FOLDER; i++) {}
+        if (i == APPS_FOLDER) continue;       /* a name too long to keep is left out */
+        if (count < max) {                    /* past max, only counted */
+            for (i = 0; info.fname[i]; i++) names[count][i] = info.fname[i];
+            names[count][i] = 0;
+        }
+        count++;
     }
     f_closedir(&dir);
     return count;
