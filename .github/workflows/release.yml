@@ -6,6 +6,7 @@
 # server is asked only when the cache is empty (tried on branch ci-cl6x, 2026-11-26).
 # Each zip holds the update file under the name the bootloader looks for (spaces included, which GitHub would
 # rewrite in a bare asset name). The tag must match VERSION in firmware/build.py, which names the image.
+# The test suite (test.yml) runs first; nothing is built or published unless it passes.
 name: Release
 
 on:
@@ -21,7 +22,11 @@ env:
   CGT_SHA256: 772511aa92dc36bd32622aad754c08797cefd8973bfd6c7bc1ceeb784955b37c
 
 jobs:
+  tests:
+    uses: ./.github/workflows/test.yml
+
   firmware:
+    needs: tests
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
