@@ -13,6 +13,8 @@ firmware/usb/usb_debug.c.
     python3 -B tools/usb_debug.py turn VALUE -3           # a knob (A-D, VALUE), by detents
     python3 -B tools/usb_debug.py pad 5 --velocity 90     # a pad pressed and let go
     python3 -B tools/usb_debug.py release                 # everything held from the computer let go
+    python3 -B tools/usb_debug.py run APP.ENA             # an app sent from here and started from RAM
+    python3 -B tools/usb_debug.py install APP.ENA SYNTH --run   # written to /ENAGA/APPS/SYNTH/APP.ENA (and started)
     python3 -B tools/usb_debug.py ports                   # the MIDI ports seen, to pick one with --port
 
 Each input answers once a frame has been drawn after it, so a `screen` straight after shows its effect. Scripts
@@ -33,6 +35,8 @@ from pathlib import Path
 
 HELLO, LOG, LOST, STATUS, SCREEN, PEEK, ERROR = 0, 1, 2, 3, 4, 5, 0x7F
 KEY, TURN, PAD, PRESSURE, RELEASE = 6, 7, 8, 9, 10
+APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
+APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
 # enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it
 KEYS = {"PUSH_B": 0, "PUSH_A": 1, "PUSH_C": 2, "PUSH_D": 3, "PUSH_VALUE": 4, "SELECT_LEFT": 8, "SELECT_RIGHT": 9,
@@ -54,6 +58,16 @@ def request(command, data=b""):
 def number(value, count):
     """value in count bytes of 7 bits, lowest first."""
     return bytes((value >> (7 * i)) & 0x7F for i in range(count))
+
+
+def pack8(data):
+    """8-bit data as 7-bit bytes: each group of up to 7 bytes as a byte of their top bits, then their low 7 bits."""
+    out = bytearray()
+    for i in range(0, len(data), 7):
+        group = data[i:i + 7]
+        out.append(sum(((b >> 7) & 1) << k for k, b in enumerate(group)))
+        out += bytes(b & 0x7F for b in group)
+    return bytes(out)
 
 
 def unnumber(data):
@@ -135,6 +149,41 @@ class Client:
         if len(data) < 5 + 5 * words:
             raise RuntimeError(f"peek: the answer holds {max(0, (len(data) - 5) // 5)} of the {words} words asked for")
         return [unnumber(data[5 + 5 * i:10 + 5 * i]) for i in range(words)]
+
+    def send_app(self, package, folder=None, run=True, progress=None, timeout=15.0):
+        """An app package (APP.ENA's bytes) to the unit: installed as /ENAGA/APPS/<folder>/APP.ENA when a folder is
+        given, started when run (from the card if installed, else from RAM). The running app stops first. With run,
+        waits until STATUS shows the app running and returns its APP_STATUS; raises RuntimeError with the unit's
+        reason when refused. progress(sent, total) is called as the bytes go."""
+        package = bytes(package)
+        if len(package) < APP_HEADER:
+            raise ValueError("send_app: shorter than a package header")
+        self.ask(APP_BEGIN, number(len(package), 5) + pack8(package[:APP_HEADER]))
+        self.answer(APP_BEGIN, lambda got: got, timeout=10.0)      # the running app's stop() may take seconds
+        offset = APP_HEADER
+        while offset < len(package):
+            chunk = package[offset:offset + APP_CHUNK]
+            self.ask(APP_DATA, number(offset, 5) + pack8(chunk))
+            offset = unnumber(self.answer(APP_DATA, lambda got: got)[0][:5])
+            if progress:
+                progress(offset, len(package))
+        flags = (1 if folder else 0) | (2 if run else 0)
+        self.ask(APP_END, bytes([flags]) + (folder or "").encode("ascii"))
+        self.answer(APP_END, lambda got: got, timeout=30.0)        # writing the card
+        if not run:
+            return None
+        name = package[40:64].split(b"\0")[0].decode("ascii", "replace")
+        end = self.clock() + timeout
+        while self.clock() < end:
+            status = dict(line.split(" ", 1) for line in self.status() if " " in line)
+            if status.get("APP_STATUS") == "APP RUNNING" and status.get("APP") == name:
+                return status["APP_STATUS"]
+            if status.get("APP_STATUS", "").startswith(("APP ", "BAD ", "NOT ")) and \
+                    status["APP_STATUS"] not in ("APP RUNNING", "APP RECEIVED", "APP INSTALLED"):
+                raise RuntimeError(f"send_app: {status['APP_STATUS']}" + (f" ({status.get('CRASH', '-')})"
+                                   if status.get("CRASH", "-") != "-" else ""))
+            self.wait(0.2)
+        raise TimeoutError(f"send_app: {name} not running after {timeout} s")
 
     # ---- Remote input: each call returns once the unit has drawn a frame after it ----
 
@@ -408,6 +457,12 @@ def main(argv=None):
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
+    run_app = sub.add_parser("run", help="send an app package (APP.ENA) and start it from RAM")
+    run_app.add_argument("package", type=Path)
+    inst = sub.add_parser("install", help="send an app package and write it to /ENAGA/APPS/<FOLDER>/APP.ENA")
+    inst.add_argument("package", type=Path)
+    inst.add_argument("folder", type=str.upper)
+    inst.add_argument("--run", action="store_true", help="and start it")
     args = ap.parse_args(argv)
     if args.command == "ports":
         list_ports()
@@ -440,6 +495,14 @@ def run(client, args):
         address = int(args.address, 0) if args.address[:1].isdigit() else elf_symbol(args.elf, args.address)
         for i, word in enumerate(client.peek(address, args.words)):
             print(f"{address + 4 * i:08X}  {word:08X}  {word}")
+    elif args.command in ("run", "install"):
+        data = args.package.read_bytes()
+        def shown(sent, total):
+            print(f"\r{sent * 100 // total:3d} %", end="", file=sys.stderr, flush=True)
+        result = client.send_app(data, folder=getattr(args, "folder", None),
+                                 run=args.command == "run" or args.run, progress=shown)
+        print(file=sys.stderr)
+        print(result or ("installed" if args.command == "install" else "sent"))
     elif args.command in ("press", "turn", "pad", "release"):
         try:
             if args.command == "press":

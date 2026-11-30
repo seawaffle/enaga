@@ -178,6 +178,10 @@ void settings_draw(void);
 extern u32 pad_press_level, pad_release_level;    /* the PADS setting */
 extern u32 settings_auto_off_ms;              /* the AUTO OFF setting; 0 = never */
 void apps_unload(void);                       /* fades the sound, calls stop() (APPS_STOP_MS at most) */
+/* An app sent from the computer (usb_debug.c): each returns 0, or why not, in a few words */
+const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size);
+const char *apps_receive_data(u32 offset, const u8 *data, u32 bytes);
+const char *apps_receive_end(int install, int run, const char *folder);
 #define APPS_STOP_MS 3000u
 extern volatile int app_stopping;             /* the app's stop() is running, since app_stop_start (TSC) */
 extern volatile u32 app_stop_start;

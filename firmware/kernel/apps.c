@@ -114,13 +114,14 @@ static const char *load_error(int status)
     }
 }
 
+static int start_loaded(const enaga_package_header_t *h);
+
 static int load_path(const char *path)
 {
     FIL file;
     UINT got;
     enaga_package_header_t header;
-    const enaga_app_t *loaded = 0;
-    int status, init_failed;
+    int status;
     u32 done;
     if (f_open(&file, path, FA_READ) != FR_OK) { set_status("APP OPEN FAILED"); return -1; }
     if (f_read(&file, &header, sizeof header, &got) != FR_OK || got != sizeof header) {
@@ -136,6 +137,15 @@ static int load_path(const char *path)
         watchdog_feed();
     }
     f_close(&file);
+    return start_loaded(&header);
+}
+
+/* The package's payload is in the app window: check its CRC, zero .bss, run its constructors and init(). */
+static int start_loaded(const enaga_package_header_t *h)
+{
+    const enaga_app_t *loaded = 0;
+    int status, init_failed;
+    enaga_package_header_t header = *h;
     copy_text(app_name, sizeof app_name, header.name);
     crash_reason[0] = 0;
     crash_pc = crash_efr = crash_ierr = 0;
@@ -286,6 +296,136 @@ int apps_start(const char *folder)
 
 static volatile int drop_cleanup;            /* set by apps_drop: the input route and clock wait for the main loop */
 
+/* ---- Apps sent from the computer (usb_debug.c's APP_BEGIN, APP_DATA, APP_END) ----
+ * The package arrives in order: its header with APP_BEGIN, which unloads the running app and checks the header
+ * against the app window, then the rest of the file, the payload straight into the window (as load_path reads it
+ * from the card) and the icon aside. APP_END checks the CRC and installs it in /ENAGA/APPS/<folder>/APP.ENA,
+ * starts it, or both. The start waits for apps_service, the next pass: an app that fails in init() leaves for the
+ * kernel loop, which must not happen in the middle of answering the computer. An app started from RAM keeps no
+ * folder and no boot record, so it is not started again at power-on; one installed and run starts from the card,
+ * as from the menu. */
+static enaga_package_header_t rx_header;
+static u32 rx_size, rx_got;                  /* the package's bytes, and how many have come */
+static int rx_active;
+static u8 rx_icon[ENAGA_ICON_BYTES];
+static int received_run;                     /* 1: start rx_header's payload; 2: start rx_folder from the card */
+static char rx_folder[APPS_FOLDER];
+
+static void start_received(void)
+{
+    int from_card = received_run == 2;
+    received_run = 0;
+    if (from_card) {
+        if (apps_start(rx_folder) != 0) return;
+    } else {
+        app_folder[0] = 0;                    /* no boot record: not again at power-on */
+        settled = 1;
+        if (start_loaded(&rx_header) != 0) return;
+        started_ms = timer_ms();
+    }
+    if (menu_active) menu_close();
+}
+
+const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size)
+{
+    int status;
+    rx_active = 0;
+    received_run = 0;
+    if (bytes != sizeof rx_header) return "BAD HEADER";
+    for (u32 i = 0; i < bytes; i++) ((u8 *)&rx_header)[i] = header[i];
+    status = enaga_package_check(&rx_header, size);
+    if (status != ENAGA_LOAD_OK) return load_error(status);
+    if (app_current) apps_unload();          /* the app window is written from here */
+    app_folder[0] = 0;
+    rx_size = size;
+    rx_got = sizeof rx_header;
+    rx_active = 1;
+    set_status("RECEIVING APP");
+    return 0;
+}
+
+const char *apps_receive_data(u32 offset, const u8 *data, u32 bytes)
+{
+    u8 *window = (u8 *)rx_header.load_address;
+    if (!rx_active) return "NOT RECEIVING";
+    if (offset != rx_got || bytes > rx_size - rx_got) return "OUT OF ORDER";
+    for (u32 i = 0; i < bytes; i++, rx_got++) {
+        u32 at = rx_got - sizeof rx_header;
+        if (at < rx_header.load_size) window[at] = data[i];
+        else if (at - rx_header.load_size < ENAGA_ICON_BYTES) rx_icon[at - rx_header.load_size] = data[i];
+    }
+    return 0;
+}
+
+static int folder_ok(const char *folder)     /* A-Z, 0-9, _ and -, as the menu shows them */
+{
+    unsigned i;
+    for (i = 0; folder[i]; i++) {
+        char c = folder[i];
+        if (i >= APPS_FOLDER - 1 || !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return 0;
+    }
+    return i > 0;
+}
+
+static int write_all(FIL *f, const u8 *data, u32 bytes)
+{
+    UINT put;
+    for (u32 done = 0; done < bytes; done += put) {
+        u32 chunk = bytes - done > 0x8000u ? 0x8000u : bytes - done;
+        if (f_write(f, data + done, chunk, &put) != FR_OK || put != chunk) return -1;
+        watchdog_feed();
+    }
+    return 0;
+}
+
+static const char *install_received(const char *folder)   /* written beside, then renamed over the old one */
+{
+    static FIL f;
+    char path[APPS_FOLDER + 24], fresh[APPS_FOLDER + 24];
+    unsigned n = 0, i;
+    int failed;
+    if (!files_mounted()) return "NO CARD";
+    for (i = 0; APPS_DIR[i]; i++) path[n++] = APPS_DIR[i];
+    path[n++] = '/';
+    for (i = 0; folder[i]; i++) path[n++] = folder[i];
+    path[n] = 0;
+    f_mkdir(APPS_DIR);
+    f_mkdir(path);                            /* there already: fine */
+    for (i = 0; i <= n; i++) fresh[i] = path[i];
+    for (i = 0; "/APP.NEW"[i]; i++) fresh[n + i] = "/APP.NEW"[i];
+    fresh[n + i] = 0;
+    for (i = 0; "/APP.ENA"[i]; i++) path[n + i] = "/APP.ENA"[i];
+    path[n + i] = 0;
+    if (f_open(&f, fresh, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return "WRITE FAILED";
+    failed = write_all(&f, (const u8 *)&rx_header, sizeof rx_header) ||
+             write_all(&f, (const u8 *)rx_header.load_address, rx_header.load_size) ||
+             ((rx_header.flags & ENAGA_PACKAGE_ICON) && write_all(&f, rx_icon, ENAGA_ICON_BYTES));
+    if (f_close(&f) != FR_OK || failed) { f_unlink(fresh); return "WRITE FAILED"; }
+    f_unlink(path);
+    if (f_rename(fresh, path) != FR_OK) return "WRITE FAILED";
+    return 0;
+}
+
+const char *apps_receive_end(int install, int run, const char *folder)
+{
+    const char *error;
+    if (!rx_active || rx_got != rx_size) return "INCOMPLETE";
+    rx_active = 0;
+    if (enaga_crc32((const u8 *)rx_header.load_address, rx_header.load_size) != rx_header.crc32) {
+        set_status("APP CRC ERROR");
+        return "APP CRC ERROR";
+    }
+    if (install) {
+        if (!folder_ok(folder)) return "BAD FOLDER";
+        if ((error = install_received(folder)) != 0) { set_status(error); return error; }
+        copy_text(rx_folder, sizeof rx_folder, folder);
+    }
+    if (run) received_run = install ? 2 : 1;
+    else set_status(install ? "APP INSTALLED" : "APP RECEIVED");
+    return 0;
+}
+
 void apps_service(u32 ms)                     /* each pass: a switch to finish; the boot record once settled */
 {
     if (!app_current && !audio_speaker_app) { audio_speaker_app = 1; audio_speaker_apply(); }   /* after a drop */
@@ -294,6 +434,7 @@ void apps_service(u32 ms)                     /* each pass: a switch to finish; 
         audio_input_reset();
         clock_app_stopped();
     }
+    if (received_run && !app_current && !files_reset_pending) start_received();
     if (apps_next[0] && !app_current && !files_reset_pending) {
         char folder[APPS_FOLDER];
         copy_text(folder, sizeof folder, apps_next);

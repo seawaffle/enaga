@@ -29,6 +29,17 @@
  *   08 PAD <pad 0-14> <velocity>              08, likewise; velocity 1-127 presses, 0 releases
  *   09 PRESSURE <pad> <0-127>                 09, likewise; the pad must be held from here
  *   0A RELEASE                                0A, likewise: every key and pad held from here let go
+ *   0B APP_BEGIN <size: 5> enc(header)        0B: an app package (APP.ENA) of `size` bytes follows. The running
+ *                                                app stops; the header is checked against the app window
+ *   0C APP_DATA <offset: 5> enc(bytes)        0C <next offset: 5>: the package from `offset` on, in order, up to
+ *                                                APP_CHUNK bytes a message
+ *   0D APP_END <flags> [folder]               0D once the CRC is right: flags bit 0 installs it as
+ *                                                /ENAGA/APPS/<folder>/APP.ENA, bit 1 starts it (from the card when
+ *                                                installed, else from RAM; it starts on the next main-loop pass, so
+ *                                                watch STATUS APP / APP_STATUS for the outcome)
+ *   Each of these answers 7F <command> "<reason>" when refused (the loader's words: APP CRC ERROR, ...).
+ *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
+ *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
  *
  * Remote input (06-0A) goes through main.c's remote_*: keys and pads as if pressed on the unit, keys 0-47 as
@@ -44,16 +55,19 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  6                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed */
+#define DEBUG_PROTOCOL  7                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
+                                                * 7: the APP commands */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
 #define DEBUG_SHARE     128u                   /* bytes of TinyUSB's MIDI IN buffer the debug port may fill */
-#define REQUEST_MAX     16
+#define REQUEST_MAX     320                    /* an APP_DATA of APP_CHUNK bytes, encoded */
+#define APP_CHUNK       256u
 #define MESSAGE_MAX     (8 + 5 + 5 * PEEK_MAX + 2)   /* the longest: a full PEEK (a screen row is 8 + 128 + 2) */
 #define PEEK_MAX        32u
 
-enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, LOST = 2, ERROR = 0x7F };
+enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
+       LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -75,6 +89,20 @@ static int answering = -1;                     /* the request being answered, or
 static u32 answer_step;                        /* how far: the status line or screen row */
 static u8 screen[CANVAS_W * CANVAS_H];         /* the frame being sent, copied when asked for */
 static u32 peek_address, peek_words;
+static u32 app_next;                           /* APP_DATA's answer: the offset it expects next */
+
+/* enc() undone: groups of a top-bits byte and up to 7 low-7-bit bytes; returns the bytes made (at most max) */
+static u32 unpack8(const u8 *in, u32 n, u8 *out, u32 max)
+{
+    u32 made = 0;
+    while (n) {
+        u8 top = *in++;
+        u32 i;
+        n--;
+        for (i = 0; i < 7 && n && made < max; i++, n--) out[made++] = (u8)(*in++ | ((top >> i) & 1u) << 7);
+    }
+    return made;
+}
 static u32 progress_ms;                        /* when something was last sent */
 static u32 input_pass;                         /* kernel_passes when the remote input being answered was given */
 static u32 request_ms;                         /* when the last request came */
@@ -251,6 +279,12 @@ static int next_answer(void)
     case STATUS: return status_line(answer_step++);
     case SCREEN: return screen_row(answer_step++);
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
+    case APP_BEGIN: case APP_END: case APP_DATA:
+        if (answer_step++) return 0;
+        begin(answering);
+        if (answering == APP_DATA) add_number(app_next, 5);
+        finish();
+        return 1;
     case HELLO:
         if (answer_step++) return 0;
         begin(HELLO);
@@ -322,6 +356,33 @@ static void start(const u8 *request, u32 request_bytes)
             return;
         }
         input_pass = kernel_passes;
+        answering = command;
+        answer_step = 0;
+        break;
+    }
+    case APP_BEGIN: case APP_DATA: case APP_END: {
+        static u8 data[APP_CHUNK];
+        const char *refused = "BAD REQUEST";
+        u32 number = 0, n = 0, i;
+        if (command != APP_END && request_bytes >= 6) {
+            for (i = 0; i < 5; i++) number |= (u32)request[1 + i] << (7 * i);
+            n = unpack8(request + 6, request_bytes - 6, data, sizeof data);
+        }
+        if (command == APP_BEGIN && request_bytes >= 6) refused = apps_receive_begin(data, n, number);
+        else if (command == APP_DATA && request_bytes >= 6) {
+            refused = apps_receive_data(number, data, n);
+            app_next = number + n;
+        } else if (command == APP_END && request_bytes >= 2) {
+            char folder[APPS_FOLDER];
+            for (i = 0; i + 2 < request_bytes && i < APPS_FOLDER - 1; i++) folder[i] = (char)request[2 + i];
+            folder[i] = 0;
+            refused = apps_receive_end(request[1] & 1, (request[1] >> 1) & 1, folder);
+        }
+        if (refused) {
+            error(command, refused);
+            answering = -1;
+            return;
+        }
         answering = command;
         answer_step = 0;
         break;
