@@ -211,7 +211,8 @@ Proposal, grouped by service. Names are illustrative until each service exists.
   Enaga and the app with exact audio, frame and card output, and hardware. Every Enaga service gets
   emulator coverage when it is added; scripted scenarios (press keys, assert samples and frames) gate
   changes. The emulator is a separate open-source project (README.md, "Testing without a unit"). GitHub runs the
-  whole suite on pull requests and on main (`.github/workflows/test.yml`, the emulator at a pinned commit).
+  whole suite on pull requests, on main and before a release publishes (`.github/workflows/test.yml`, the
+  emulator at a pinned commit; `release.yml` calls it and builds only if it passes).
 - Release hygiene: Enaga installs as a normal system update and never writes the bootloader; the original
   firmware can always be restored through BOOT MODE, documented prominently. No Sonicware code or branding.
   Licence: MIT (decided 2026-11-20; FatFs's BSD-style licence fits it).
@@ -3334,7 +3335,9 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
   disassembles with its own repository's `tools/tic6x`, so the job links Enaga's there. A missing tool makes tests
   skip rather than fail, so the job fails on any skip but one: `test_toolchain`'s check of what was built, which
   finds nothing in the empty folder `tests/run.py` gives each file. Tried locally against a fresh clone at the
-  pinned commit: 36 of 36 files pass; GitHub has not run it yet.
+  pinned commit: 36 of 36 files pass; GitHub has not run it yet. A release runs it too: `release.yml` calls it
+  as a reusable workflow (`workflow_call`), and its build and publish job waits for it (`needs: tests`), so a tag
+  on a commit that never went through main is still tested.
 - **Apps beyond the menu's 24:** `apps_scan` counts every app folder and keeps the first `max`; with more than 24
   the menu says `24 OF n APPS SHOWN` under its title (unless another message is showing) and logs it
   (`test_apps_beyond_the_menus_24_are_counted`, 26 copies of TONE).

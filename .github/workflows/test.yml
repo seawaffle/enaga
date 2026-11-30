@@ -1,4 +1,4 @@
-# On pull requests and pushes to main: run the whole test suite (tests/run.py) on the SmplTrek emulator from
+# On pull requests and pushes to main, and before a release (release.yml calls it): run the whole test suite (tests/run.py) on the SmplTrek emulator from
 # smpltrek-re, at the commit pinned below (bump it when the tests need a newer emulator). The toolchain and TI's
 # compiler are restored or built as in release.yml, under the same cache keys, so the two workflows share them;
 # a pull request reads the caches saved on main.
@@ -8,6 +8,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 env:
   SMPLTREK_RE_REF: 599ffd96da305619c712d495789086b913e4c8b6
