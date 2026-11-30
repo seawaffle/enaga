@@ -460,8 +460,9 @@ void files_init(void)
     card_seen = sd_present();
     /* The driver's waits are bounded (500 ms a step, 1 s for a sector to program), but a FatFs call can span many
      * of them on a slow card: the watchdog is fed while the driver waits, so a slow card makes a slow pass, and a
-     * failing one an error, rather than the app being dropped as not responding. */
-    sd_wait_hook = watchdog_feed;
+     * failing one an error, rather than the app being dropped as not responding. Within one call to the app only
+     * for WATCHDOG_CARD_MS (watchdog.c), so an app looping on card work is still dropped. */
+    sd_wait_hook = watchdog_feed_card;
 }
 
 /* ---- the app stopping ------------------------------------------------------------------------------------- */
@@ -608,7 +609,7 @@ int32_t files_read_all(const char *path, void *buffer, uint32_t max)
         if (want > FILES_CHUNK) want = FILES_CHUNK;
         if ((f = f_read(&fil, (u8 *)buffer + done, want, &got)) != FR_OK) { f_close(&fil); return map(f); }
         done += got;
-        watchdog_feed();
+        watchdog_feed_card();
         if (got < want) break;
     }
     f_close(&fil);
@@ -634,7 +635,7 @@ int32_t files_save(const char *path, const void *data, uint32_t bytes)
         u32 want = bytes - done > FILES_CHUNK ? FILES_CHUNK : bytes - done;
         f = f_write(&fil, (const u8 *)data + done, want, &put);
         done += put;
-        watchdog_feed();
+        watchdog_feed_card();
         if (f != FR_OK || put < want) {
             f_close(&fil);
             f_unlink(tmp);
@@ -894,7 +895,7 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
     s->used = 0;                              /* first: the audio side stops looking */
     if (!mounted || s->error == ENAGA_FILE_NO_CARD) return ENAGA_FILE_NO_CARD;
     if (s->writing) {
-        while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed(); }
+        while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed_card(); }
         if (!s->error && header && header_bytes) {
             if ((f = f_lseek(&s->fil, 0)) != FR_OK || (f = f_write(&s->fil, header, header_bytes, &put)) != FR_OK)
                 s->error = map(f);

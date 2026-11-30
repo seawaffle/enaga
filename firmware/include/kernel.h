@@ -138,7 +138,9 @@ extern const enaga_app_t *app_current;
 extern volatile int app_busy;                 /* Enaga is running the app's start-up (constructors, init) or stop */
 extern volatile int app_calling;              /* main context: inside a call to the app (update, draw, events, SysEx,
                                                  file callbacks), host functions it calls included (exception.c) */
-#define APP_CALL(call) do { int was_ = app_calling; app_calling = 1; call; app_calling = was_; } while (0)
+extern volatile u32 app_call_start;           /* when the outermost call to the app (or its start-up or stop) began */
+#define APP_CALL(call) do { int was_ = app_calling; if (!was_) app_call_start = tsc_read(); app_calling = 1; call; \
+                            app_calling = was_; } while (0)
 extern enaga_host_t app_host;                 /* the table every app receives */
 extern char app_status[32];
 extern char app_name[ENAGA_NAME_BYTES];
@@ -261,6 +263,7 @@ u32 irp_read(void);                            /* start.s: the IRP register */
 extern volatile u32 watchdog_ticks;
 void watchdog_start(void);
 void watchdog_feed(void);                     /* the main loop is progressing */
+void watchdog_feed_card(void);                /* card work is progressing: feeds, up to WATCHDOG_CARD_MS in an app call */
 void watchdog_isr(void);
 
 /* main.c */

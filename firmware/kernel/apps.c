@@ -13,6 +13,7 @@
 const enaga_app_t *app_current;
 volatile int app_busy;
 volatile int app_calling;
+volatile u32 app_call_start;
 char app_status[32];
 char app_name[ENAGA_NAME_BYTES];
 char crash_reason[48];
@@ -68,6 +69,7 @@ static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls t
 {
     cache_wbinv((void *)address, bytes);
     watchdog_feed();                          /* from here a hang is the app's (constructors, init) */
+    app_call_start = tsc_read();
     app_busy = 1;
 }
 
@@ -496,7 +498,7 @@ void apps_unload(void)
     if (a && a->stop) {
         app_current = a;                      /* stop() may still use the file service */
         app_busy = 1;
-        app_stop_start = tsc_read();
+        app_stop_start = app_call_start = tsc_read();
         app_stopping = 1;
         a->stop(a->context);
         app_stopping = 0;

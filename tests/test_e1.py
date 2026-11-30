@@ -339,6 +339,20 @@ class E1(unittest.TestCase):
     def test_a_jump_to_nowhere_in_the_audio_callback_drops_the_app(self):
         self.through_nowhere(STEP1 + 8)
 
+    def test_an_app_looping_on_card_work_is_dropped(self):
+        # Card work feeds the watchdog, but within one call to the app only for 5 s (watchdog.c WATCHDOG_CARD_MS).
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 9, True)
+            emu.run(20_000_000)
+            emu.key(STEP1 + 9, False)
+            self.assertIsNone(emu.run(4500 * MS)["error"])
+            self.assertTrue(emu.report()["app_running"])                   # still fed after 4.5 s
+            self.assertIsNone(emu.run(2000 * MS)["error"])
+            report = emu.report()
+            self.assertEqual((report["app_running"], report["crash_reason"]), (False, "APP NOT RESPONDING"))
+            self.assert_recovered(emu)
+
     def test_cpu_exception_in_enaga_with_an_app_running_shows_the_crash_screen(self):
         # Enaga's own pad callback, in the main loop but outside any call to the app: still Enaga's fault.
         with Emulation(HERE / "apps" / "crash") as emu:
