@@ -19,51 +19,12 @@ sys.path.insert(0, str(HERE))
 import build_app  # noqa: E402
 import paths  # noqa: E402
 import usb_debug  # noqa: E402
+from emulate import EmulatorTransport  # noqa: E402
 
 BOOT = 300_000_000
 MS = 372_000
 STEP1 = 32
 EP_OUT, EP_IN = 0x01, 0x81
-
-
-class EmulatorTransport:
-    """The debug cable through the emulator's USB host; what arrives on cable 0 is kept in `midi`."""
-
-    def __init__(self, emu):
-        self.emu = emu
-        self.unpacker = usb_debug.Unpacker()
-        self.midi = b""                        # cable 0's packets, as they came
-        self.emulated_ms = 0
-        self.packet = 512 if emu.cpu.usb_state()["speed"] == "high" else 64   # a packet at a time
-
-    def clock(self):
-        return self.emulated_ms / 1000
-
-    def run_ms(self, ms):
-        assert self.emu.run(int(ms * MS))["error"] is None
-        self.emulated_ms += ms
-
-    def send(self, sysex):
-        result = self.emu.cpu.usb_out(EP_OUT, usb_debug.packets(1, sysex))
-        assert result["status"] == "ok", result
-
-    def receive(self, timeout):
-        out, waited = [], 0.0
-        while True:
-            data = b""
-            while True:
-                r = self.emu.cpu.usb_in(EP_IN, self.packet, timeout_ms=1)
-                if r["status"] != "ok" or not r["data"]:
-                    break
-                data += bytes(r["data"])
-            for i in range(0, len(data), 4):
-                if data[i] >> 4 == 0:
-                    self.midi += data[i:i + 4]
-            out += self.unpacker.feed(data).get(1, [])
-            if out or waited >= timeout:
-                return out
-            self.run_ms(5)
-            waited += 0.005
 
 
 class Emulated(unittest.TestCase):
