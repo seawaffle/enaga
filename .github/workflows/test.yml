@@ -73,11 +73,10 @@ jobs:
           ENAGA_EMULATOR: ${{ github.workspace }}/smpltrek-re/emulator
         run: python3 -B tests/run.py
 
-      # A missing tool makes tests skip rather than fail. The one skip allowed: test_toolchain's check of the
-      # firmware and apps, which finds nothing built in the fresh folder tests/run.py gives each file.
+      # A missing tool makes tests skip rather than fail.
       - name: Check that nothing was skipped
         run: |
-          skipped=$(grep -l "skipped=" build/test-runs/*.log | grep -v "/test_toolchain.log$" || true)
+          skipped=$(grep -l "skipped=" build/test-runs/*.log || true)
           if [ -n "$skipped" ]; then
             for log in $skipped; do echo "::error::tests skipped in $(basename "$log" .log)"; grep -E "skipped|^Ran" "$log"; done
             exit 1
