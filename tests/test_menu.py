@@ -172,6 +172,17 @@ class Menu(unittest.TestCase):
                     s = self.state(emu)
                     self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "HANG DID NOT START"), s)
 
+    def test_apps_beyond_the_menus_24_are_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            image = Path(d) / "card.img"
+            package = build_app.build(APPS["TONE"], paths.BUILD / "apps" / "tone", "TONE")["package"]
+            card.make(image, 16, "fat", {f"/ENAGA/APPS/T{i:02}/APP.ENA": package for i in range(26)})
+            with self.boot(image) as emu:
+                s = self.state(emu)
+                self.assertEqual((s["menu"], s["message"]), (1, "24 OF 26 APPS SHOWN"), s)
+                self.assertEqual(emu.word("menu_count"), 24)
+                self.assertIn("24 OF 26 APPS SHOWN", s["log"])
+
     def builtin_icon(self, name):                    # from menu.c, as icon.txt spells it
         source = (ENAGA / "firmware" / "kernel" / "menu.c").read_text()
         body = re.search(rf"icon_{name}\[ENAGA_ICON_SIZE\] = {{(.*?)}};", source, re.S).group(1)

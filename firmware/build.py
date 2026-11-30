@@ -22,7 +22,7 @@ ENAGA = paths.ROOT
 GCC, AS, LD, OBJCOPY, OBJDUMP, NM = (paths.tool(n) for n in ("gcc", "as", "ld", "objcopy", "objdump", "nm"))
 OUT = paths.BUILD / "firmware"
 
-VERSION = (0, 4, 0)
+VERSION = (0, 4, 0)                                   # the one place it is set: build() passes it to the C code
 LOAD = 0xC0000000
 # Every GCC frame must fit in the 16 KiB that Enaga's interrupt entry leaves below the interrupted stack pointer
 # (firmware/start.s, "Interrupt stack gap"): GCC can release a frame a few cycles before its last reads of it.
@@ -73,6 +73,15 @@ def build_id():
     return commit + ("+" if changed else "")
 
 
+def version_flags():
+    """VERSION for the C code: ENAGA_VERSION, the text, and ENAGA_BCD_DEVICE, the USB device release (0xJJMN)."""
+    major, minor, patch = VERSION
+    if not (0 <= major < 100 and 0 <= minor < 10 and 0 <= patch < 10):
+        raise ValueError(f"VERSION {VERSION} does not fit USB's bcdDevice (JJ.M.N)")
+    bcd = (major // 10) << 12 | (major % 10) << 8 | minor << 4 | patch
+    return [f'-DENAGA_VERSION="{major}.{minor}.{patch}"', f"-DENAGA_BCD_DEVICE=0x{bcd:04X}"]
+
+
 def build(out=OUT):
     """Compile and link; returns {"elf", "image", "symbols", "code_size", ...}. Once per process for each output
     folder: the sources do not change while it runs, and the emulator tests start an emulation per test (3.4 s a
@@ -86,7 +95,7 @@ def build(out=OUT):
 def _build(out):
     out.mkdir(parents=True, exist_ok=True)
     ident = build_id()
-    flags = [*CFLAGS, f'-DENAGA_BUILD="{ident}"']
+    flags = [*CFLAGS, f'-DENAGA_BUILD="{ident}"', *version_flags()]
     objs = [out / "start.o"]
     run([AS, "-mlittle-endian", "-march=c674x", "-o", objs[0], HERE / "start.s"], out)
     sources = (sorted((HERE / "hal").glob("*.c")) + sorted((HERE / "kernel").glob("*.c")) + sorted((HERE / "usb").glob("*.c"))

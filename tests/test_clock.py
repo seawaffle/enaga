@@ -170,6 +170,16 @@ class Clock(unittest.TestCase):
         self.assertEqual(data.count(0xF8), (n + 3) // 4)              # MIDI clock every 4 ticks
         self.assertEqual(data[-1], 0xFC)
 
+    def test_sync_in_edges_closer_than_50_ms_are_ignored(self):
+        self.setting("clock_source_setting", 2)
+        self.emu.cpu.sync_in(125, 4, per_quarter=96, width_ms=1)   # a burst: 4 pulses 5 ms apart
+        self.run_ms(30)
+        self.assertEqual(self.emu.word("pulse_edges"), 1)
+        self.run_ms(70)
+        self.emu.cpu.sync_in(240, 2)                 # then 125 ms apart: each counts (before 2.5 intervals stop it)
+        self.run_ms(200)
+        self.assertEqual(self.emu.word("pulse_edges"), 3)
+
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class SyncPolarity(unittest.TestCase):

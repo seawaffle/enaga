@@ -15,7 +15,10 @@
  * stop() and file closing run as for a switch), unmounts the card and shares it over USB (usb.c); the page then
  * shows the computer's progress. It ends when the computer ejects the drive, when the cable is pulled after the
  * computer had it, or on OK / CLR (the screen says to eject first: the computer may still hold writes). Then the card
- * is mounted again and the menu reopens, rescanned, so apps copied over appear. The app is not restarted. */
+ * is mounted again and the menu reopens, rescanned, so apps copied over appear. The app is not restarted.
+ *
+ * The menu lists up to MENU_APPS apps, in the folder's order; with more, the line under the title says how many are
+ * shown ("24 OF 30 APPS SHOWN", also logged). */
 #define MENU_APPS   24
 #define MENU_ROWS   5                         /* list lines on screen, MENU_LINE px apart from y = MENU_TOP */
 #define MENU_TOP    24
@@ -46,6 +49,15 @@ static void copy(char *dst, unsigned size, const char *src)
     dst[i] = 0;
 }
 
+static int decimal(char *dst, u32 v)          /* v's digits, no NUL; how many */
+{
+    char digits[10];
+    int k = 0, n = 0;
+    do { digits[k++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    while (k) dst[n++] = digits[--k];
+    return n;
+}
+
 static int same(const char *a, const char *b)
 {
     while (*a && *a == *b) { a++; b++; }
@@ -54,13 +66,23 @@ static int same(const char *a, const char *b)
 
 void menu_open(const char *why)
 {
-    int i;
-    menu_count = apps_scan(menu_names, MENU_APPS);
-    if (menu_count < 0) menu_count = 0;
+    int i, found;
+    found = apps_scan(menu_names, MENU_APPS);
+    menu_count = found < 0 ? 0 : found > MENU_APPS ? MENU_APPS : found;
     for (i = 0; i < menu_count; i++)
         if (apps_title(menu_names[i], menu_titles[i], menu_icons[i], &menu_has_icon[i]) != 0 || !menu_titles[i][0])
             copy(menu_titles[i], sizeof menu_titles[i], menu_names[i]);
     copy(menu_message, sizeof menu_message, why);
+    if (found > MENU_APPS) {                  /* the rest are left out: say so, unless there is another message */
+        char line[24];
+        int n = decimal(line, MENU_APPS);
+        copy(line + n, sizeof line - n, " OF ");
+        n += 4;
+        n += decimal(line + n, (u32)found);
+        copy(line + n, sizeof line - n, " APPS SHOWN");
+        log_line(line);
+        if (!menu_message[0]) copy(menu_message, sizeof menu_message, line);
+    }
     menu_cursor = 0;
     for (i = 0; i < menu_count; i++) if (app_current && same(menu_names[i], app_folder)) menu_cursor = i;
     menu_top = menu_cursor >= MENU_ROWS ? menu_cursor - MENU_ROWS + 1 : 0;
