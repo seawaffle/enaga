@@ -136,6 +136,9 @@ extern int audio_status, audio_codec_errors;
 /* apps.c: find, load, host and unload apps */
 extern const enaga_app_t *app_current;
 extern volatile int app_busy;                 /* Enaga is running the app's start-up (constructors, init) or stop */
+extern volatile int app_calling;              /* main context: inside a call to the app (update, draw, events, SysEx,
+                                                 file callbacks), host functions it calls included (exception.c) */
+#define APP_CALL(call) do { int was_ = app_calling; app_calling = 1; call; app_calling = was_; } while (0)
 extern enaga_host_t app_host;                 /* the table every app receives */
 extern char app_status[32];
 extern char app_name[ENAGA_NAME_BYTES];

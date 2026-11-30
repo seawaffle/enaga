@@ -139,7 +139,9 @@ on, but it gets no events, `update` or `draw`. As the menu opens it is sent a re
 told is down, so it never holds a stuck note. F1 + POWER again, or CLR, resumes it.
 
 **Limits.** Enaga's watchdog stops the app when a main-context callback (`init` included) has not returned after
-1 s, or `audio` after 100 ms; `stop()` gets 3 s in all, even while saving to the card. A stopped app is dropped as
+1 s, or `audio` after 100 ms; `stop()` gets 3 s in all, even while saving to the card. A CPU exception while the
+app or Enaga on its behalf is running (in a callback, a host function it called, or a jump through a bad
+function pointer, a file callback's included) stops it too. A stopped app is dropped as
 by `fatal`: Enaga shows the reason on its status page and keeps running; OK opens the menu. An app that fails to
 start is not restarted automatically at the next power-on.
 

@@ -325,7 +325,7 @@ static void drop_all(int32_t result, int callbacks)
         queue_count--;
         if (r.started && r.op == REQ_LOAD && mounted) f_close(&load_fil);
         if (r.started && r.op == REQ_LIST && mounted) f_closedir(&list_dir);
-        if (callbacks && r.done_fn && app_current) r.done_fn(r.user, result);
+        if (callbacks && r.done_fn && app_current) APP_CALL(r.done_fn(r.user, result));
     }
     for (i = 0; i < ENAGA_FILES_OPEN; i++) handles[i].pending = 0;
 }
@@ -916,7 +916,7 @@ static void finish(int32_t result)
     queue_count--;
     if (r.file >= 0 && handles[r.file].pending && !r.cancelled) handles[r.file].pending--;
     files_requests_done++;
-    if (r.done_fn && app_current) r.done_fn(r.user, result);
+    if (r.done_fn && app_current) APP_CALL(r.done_fn(r.user, result));
 }
 
 /* One step of the head request: one FatFs call (a chunk, a folder entry). */
@@ -965,7 +965,7 @@ static void step(request_t *r)
         if (!fi.fname[0]) { f_closedir(&list_dir); finish((int32_t)r->done); return; }
         r->done++;
         fill_info(&info, &fi);
-        if (r->entry_fn && app_current) r->entry_fn(r->user, &info);
+        if (r->entry_fn && app_current) APP_CALL(r->entry_fn(r->user, &info));
         return;
     }
     default:

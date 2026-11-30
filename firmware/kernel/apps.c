@@ -12,6 +12,7 @@
 
 const enaga_app_t *app_current;
 volatile int app_busy;
+volatile int app_calling;
 char app_status[32];
 char app_name[ENAGA_NAME_BYTES];
 char crash_reason[48];
@@ -507,13 +508,13 @@ void apps_unload(void)
 
 void apps_event(const enaga_event_t *event)
 {
-    if (app_current && app_current->event) app_current->event(app_current->context, event);
+    if (app_current && app_current->event) APP_CALL(app_current->event(app_current->context, event));
 }
 
 void apps_sysex(int port, const u8 *data, u32 bytes, u32 flags)   /* only to an app whose table has the callback */
 {
     const enaga_app_t *a = app_current;
-    if (a && a->size >= sizeof(enaga_app_t) && a->midi_sysex) a->midi_sysex(a->context, (u32)port, data, bytes, flags);
+    if (a && a->size >= sizeof(enaga_app_t) && a->midi_sysex) APP_CALL(a->midi_sysex(a->context, (u32)port, data, bytes, flags));
 }
 
 /* An app called fatal() (or failed in a way the runtime caught, or the watchdog found it hung): drop it and
@@ -526,6 +527,7 @@ void apps_drop(const char *reason)           /* the app failed: forget it withou
     audio_silence_now();                      /* also clears the callback */
     app_current = 0;
     app_busy = 0;
+    app_calling = 0;
     app_stopping = 0;
     app_keep_on = 0;
     files_reset_pending = 1;                  /* the main loop drops its files and remounts (files.c) */
