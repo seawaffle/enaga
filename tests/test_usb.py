@@ -79,6 +79,10 @@ class Usb(unittest.TestCase):
         self.assertIn(bytes([9, 4, 4, 0, 2, 8, 6, 0x50]), config)         # interface 4: mass storage (2, 3: audio)
         product = self.emu.cpu.usb_control((0x80, 6, 0x0302, 0x0409), 64)
         self.assertEqual(bytes(product["data"][2::2]).decode(), "Enaga SmplTrek")
+        from emulate import firmware_build
+        device = bytes(self.emu.cpu.usb_control((0x80, 6, 0x0100, 0), 18)["data"])
+        major, minor, patch = firmware_build.VERSION                      # bcdDevice: the version, 0xJJMN
+        self.assertEqual(int.from_bytes(device[12:14], "little"), (major // 10) << 12 | (major % 10) << 8 | minor << 4 | patch)
         s = self.emu.cpu.usb_state()
         self.assertEqual((s["configuration"], s["stalls"], s["errors"], s["toggle_errors"]), (1, 0, 0, 0))
         # Full speed, as the descriptors are written: POWER's HSENAB (on after the core's reset, in the emulator

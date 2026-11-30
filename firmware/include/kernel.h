@@ -5,7 +5,9 @@
 #include "hal.h"
 #include <enaga/abi.h>
 
-#define ENAGA_VERSION "0.4.0"
+#ifndef ENAGA_VERSION                        /* ENAGA_VERSION and ENAGA_BCD_DEVICE: firmware/build.py VERSION */
+#error "build with firmware/build.py, which defines ENAGA_VERSION"
+#endif
 #ifndef ENAGA_BUILD
 #define ENAGA_BUILD "unknown"                /* the commit it was built from (firmware/build.py build_id) */
 #endif
@@ -140,7 +142,8 @@ extern char app_name[ENAGA_NAME_BYTES];
 void apps_mount(void);                        /* mounts the card; app_status says what happened */
 void apps_card_status(void);                  /* app_status from the card's state after files mounted it or not */
 #define APPS_FOLDER 32                       /* bytes for an app's folder name under /ENAGA/APPS, with the NUL */
-int  apps_scan(char (*names)[APPS_FOLDER], int max);   /* the installed apps' folders; count, or -1: no /ENAGA/APPS */
+int  apps_scan(char (*names)[APPS_FOLDER], int max);   /* the installed apps' folders, the first max kept; how many
+                                                          there are, or -1: no /ENAGA/APPS */
 int  apps_start(const char *folder);          /* stops the running app, starts /ENAGA/APPS/<folder>; 0 = running */
 int  apps_title(const char *folder, char title[ENAGA_NAME_BYTES], u8 icon[ENAGA_ICON_BYTES], int *has_icon);   /* name (0 = read) and icon */
 int  apps_boot(int menu_requested, char *message, unsigned size);   /* the boot policy; 1 = open the menu */
