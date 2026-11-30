@@ -2,7 +2,8 @@
 high register written again in the next cycle or in a branch's last delay slot (tools/patches/
 gcc-13.3.0-tic6x-dp2-cost.patch, tools/check_dp2_slots.py). Several hundred small functions that convert floats to
 doubles beside branches, as apps do (a clock's position, a value printed with %f), are built with the app flags at
-each optimisation level; unpatched GCC 13.3 got 3 of them wrong at -O2. Then the firmware and the apps built.
+each optimisation level; unpatched GCC 13.3 got 3 of them wrong at -O2. Then the firmware, the examples, the
+template and the CHECK app, built here.
 
     python3 -B -m unittest tests.test_toolchain
 """
@@ -14,6 +15,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ENAGA = HERE.parent
 sys.path.insert(0, str(HERE.parent / "tools"))
 
 import build_app  # noqa: E402
@@ -62,10 +64,12 @@ class Toolchain(unittest.TestCase):
                     self.assertEqual(check_dp2_slots.check(obj), [])
 
     def test_the_firmware_and_apps(self):
-        built = [paths.BUILD / "firmware" / "enaga.elf", *sorted((paths.BUILD / "apps").glob("*/app.elf"))]
-        built = [p for p in built if p.exists()]
-        if not built:
-            self.skipTest("nothing built yet")
+        # Built here, not taken from whatever an earlier test left: tests/run.py gives each file an empty folder.
+        from emulate import firmware_build
+        built = [firmware_build.build()["elf"]]
+        for app in [*sorted(p for p in (ENAGA / "examples").iterdir() if p.is_dir()), ENAGA / "template",
+                    HERE / "unit" / "check"]:
+            built.append(build_app.build(app, paths.BUILD / "apps" / app.name)["elf"])
         for path in built:
             with self.subTest(path=path.relative_to(paths.BUILD)):
                 self.assertEqual(check_dp2_slots.check(path), [])
