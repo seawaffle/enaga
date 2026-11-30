@@ -542,9 +542,7 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
   is to pair words 1 and 2 of each buffer rather than 0 and 1 (input and output), on the emulator first.
 - **From the code review (2026-11-25, log), left open:** a short SCSI answer stalled while its packet may still be in
   the FIFO (`dcd_musb.c`, with the double-buffered FIFOs of `usb-drive-speed`; settle with a capture of one mount);
-  the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip); `update(ms)` can
-  be given the pass's ms, from before an app's init() read `ms()`; the file service's `sd_wait_hook` feeding the
-  watchdog, so an app looping on card I/O in `update` is never dropped.
+  the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip).
 - Input gain ("1.0 addition: input gain"): one value or a left/right pair; build before or at the API review.
 - **Library additions before the API review (2026-11-24), one branch each:** (1) math: fast functions and libm
   (log, 2026-11-24); (2) a sample player with a WAV loader, a main-to-audio message queue, voice allocation (the
@@ -589,9 +587,6 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
   smpltrek-re session M1, well inside the 6 ms sampling and two-sample release).
 - LED map: 53 addresses known only from the code, 24 seen on another channel of their LED (docs/hardware.md
   "LED map"; smpltrek-re session L1); the level-to-brightness steps. Left/right on the line outputs (headphones confirmed in M1, the inputs in session 1).
-- The SDK should give apps unaligned-safe load/store helpers for packed formats (misaligned LDW/STW/LDDW round
-  the address down without a fault) and say that a null read returns garbage rather than trapping (smpltrek-re
-  session M1; docs/hardware.md "Processor and memory"). A debug-build null check is worth considering.
 - Pad velocity (session 1 found none): now the higher of the first two reports over the PADS threshold, 127 at 3,300 (light
   press about 1,500, hard about 3,400 on the unit). To check by playing on a unit; recorded press curves would
   show whether two reports catch the peak of a hard, fast hit.
@@ -616,8 +611,6 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     emulator; on the unit about 5,800 with the app stopped (USB DRIVE open), from about 13,000, and about 9,600
     while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
     firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
-- A fault in Enaga code called by an app (a host function given a bad pointer) currently counts as a kernel
-  crash rather than the app's fault.
 - Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software
   watchdog; the C6748's hardware watchdog (TIMER64P1) would catch them by resetting the chip, which probably
   also drops the power hold. Whether a reset on the unit switches it off or restarts Enaga is to be checked
@@ -3351,3 +3344,33 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
   getting-started's versions are still edited by hand at a release.
 - **Open items tidied:** unit session 6 moved here as a log entry (above, before 0.3.0); the finished USB work plan,
   USB DRIVE's speed, the TinyUSB port and the prebuilt DSP library's first release taken out.
+
+### Faults Enaga runs into for the app, card loops, update's time, pointer checks (2026-11-30)
+
+- **A fault while Enaga runs for the app is the app's.** Until now only a PC inside the app window was; a jump to
+  nowhere, from the app's own code or through a callback it gave Enaga, faulted outside the window and took the
+  kernel crash screen. `exception.c`'s `app_context()` now also blames the app when the exception came in its
+  start-up or stop (`app_busy`), in a main-loop call to it (`app_calling`, set by `APP_CALL` around update, draw,
+  events, SysEx and the file callbacks, host functions they call included), or in its audio callback with no
+  other handler nested (`irq_active` 1 and `audio_in_callback`). A handler nested over the callback, or the main
+  loop's own work while an app runs, is still Enaga's. On this chip a bad data pointer does not trap, so the
+  faults in question are bad code pointers. The emulator stops at a fetch from unmapped memory (what the chip
+  does there is not known), so the tests put an SWE at an unused Enaga address and point there: the crash app's
+  STEP 7 (a file load whose callback is that address), 8 and 9 (a jump from update, from audio), and a kernel
+  fault through Enaga's pad callback with an app running, still the crash screen. The first three fail without
+  the change.
+- **Card work feeds the watchdog only for 5 s of one call to the app** (`watchdog_feed_card`, `WATCHDOG_CARD_MS`,
+  measured from `app_call_start`, which `APP_CALL`, the start-up and `stop()` set). An app looping on the card in
+  update was never dropped; now it is, 6 s at most after the call began (the crash app's STEP 10, saving in a
+  loop: running at 4.5 s, dropped by 6.5). Outside calls to the app, and for the file service's queued work,
+  card work feeds as before. 5 s is about 38 MB read or 10 MB written at a unit's card speeds; api.md says so.
+- **update(ms) gets the time as it is called.** It got the pass's `ms`, taken before input was polled; OK in the
+  menu starts the app during that polling, so its `init()` read a later `ms()` than its first update was given.
+  The menu test app logs `UPDATE MS BEFORE INIT` if that happens (it did, before the change).
+- **Pointer checks in a debug build:** `build_app.py --checks` compiles the app's own sources with
+  `-fsanitize=null,alignment -fno-sanitize-recover=all`; GCC's tic6x back end instruments them and calls
+  `__ubsan_handle_type_mismatch_v1_abort`, which the runtime gives (`fatal("NULL POINTER app.cpp:15")`, or
+  `MISALIGNED`). `test_checks` (its own app): both checked reads stop the app with the line; unchecked, a
+  misaligned read goes on (the emulator stops at a null read, which the chip does not). The SDK's unaligned-safe
+  helpers (`<enaga/bytes.hpp>`) and api.md's note on null reads were already in (E4, the SDK), so that open item
+  is closed with this.
