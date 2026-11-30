@@ -456,7 +456,8 @@ void kernel_loop(void)
         watchdog_feed();
         poll_inputs(ms);
         kernel_stage = 2;
-        if (app_current && !menu_active && app_current->update) app_current->update(app_current->context, ms);
+        if (app_current && !menu_active && app_current->update)   /* the time now: this pass's input may have */
+            APP_CALL(app_current->update(app_current->context, timer_ms()));   /* started the app, whose init read ms() */
         if (app_menu_request) {                     /* open_menu, from any of the app's callbacks */
             app_menu_request = 0;
             if (app_current && !menu_active) open_menu(0);
@@ -476,7 +477,7 @@ void kernel_loop(void)
             last_draw = ms;
             kernel_stage = 5;
             if (menu_active && !menu_status) menu_draw();
-            else if (app_current && !menu_active && app_current->draw) app_current->draw(app_current->context, canvas);
+            else if (app_current && !menu_active && app_current->draw) APP_CALL(app_current->draw(app_current->context, canvas));
             else status_page(ms);
             battery_warning(ms);
             kernel_drawn = kernel_passes;

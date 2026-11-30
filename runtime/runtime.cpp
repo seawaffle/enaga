@@ -179,6 +179,28 @@ int64_t __c6xabi_remlli(int64_t n, int64_t d) {   // the sign of the dividend, a
 
 void abort(void) { enaga::fatal("abort"); }
 
+// build_app.py --checks: GCC checks each pointer the app's own code dereferences (-fsanitize=null,alignment) and
+// calls this when one is null or misaligned for its type (a misaligned load or store would round the address down
+// silently). The reason names the source file and line: "MISALIGNED synth.cpp:120".
+struct ubsan_location { const char *file; uint32_t line, column; };
+struct ubsan_type_mismatch { ubsan_location location; const void *type; unsigned char log_alignment, kind; };
+
+[[noreturn]] void __ubsan_handle_type_mismatch_v1_abort(ubsan_type_mismatch *data, uintptr_t pointer) {
+    static char reason[48];                     // Enaga keeps 47 characters of a reason
+    unsigned n = 0, k = 0;
+    const char *what = pointer ? "MISALIGNED " : "NULL POINTER ", *file = data->location.file, *p;
+    char digits[10];
+    for (p = file; *p; p++) if (*p == '/') file = p + 1;
+    for (p = what; *p; p++) reason[n++] = *p;
+    for (p = file; *p && n < sizeof reason - 12; p++) reason[n++] = *p;
+    reason[n++] = ':';
+    uint32_t line = data->location.line;
+    do { digits[k++] = char('0' + line % 10); line /= 10; } while (line);
+    while (k) reason[n++] = digits[--k];
+    reason[n] = 0;
+    enaga::fatal(reason);
+}
+
 // Atomic read-modify-write on bytes and halfwords. GCC's C6000 back end does it inline for 32-bit words only (the
 // load, change and store in a branch's delay slots, where the C674x takes no interrupt) and calls libatomic's
 // __atomic_*_1/_2 and libgcc's __sync_*_1/_2 for the narrower ones; neither library is linked. These are a 32-bit

@@ -29,6 +29,7 @@ BLOCK_CYCLES = 64 * 372_000_000 // 48_000
 MS = 372_000
 VERSION = ".".join(map(str, firmware_build.VERSION))
 FIRST_LOG = f"ENAGA {VERSION} " + firmware_build.build_id()   # the version and the commit built from
+NOWHERE = 0xC0300000                 # unused Enaga RAM: where fault injection puts an SWE (the crash app's kNowhere)
 CACHE_LOG = "CACHE 043 8F>444 FF"   # the bootloader's hand-over as measured (smpltrek-re session M1), then after set-up
 
 
@@ -314,10 +315,59 @@ class E1(unittest.TestCase):
         build_app.run([build_app.OBJCOPY, "-O", "binary", "-j", ".text", obj, raw], source.parent)
         return raw.read_bytes()
 
+    def through_nowhere(self, key):
+        """The crash app jumps (or has Enaga jump) to NOWHERE, where an SWE waits: the app's fault."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.cpu.write(NOWHERE, self.assemble("swe", "\tswe\n" + "\tnop\n" * 7))
+            emu.key(key, True)
+            emu.run(20_000_000)
+            emu.key(key, False)
+            self.assertIsNone(emu.run(60_000_000)["error"])
+            report = emu.report()
+            self.assertEqual((report["app_running"], report["app_status"], report["crash_reason"]),
+                             (False, "APP STOPPED", "CPU EXCEPTION"))
+            self.assertEqual((emu.word("crash_pc"), emu.word("crash_efr")), (NOWHERE + 4, 1))   # NRP after SWE, SXF
+            self.assert_recovered(emu)
+
+    def test_a_bad_file_callback_drops_the_app(self):           # Enaga's file service calls it for the app
+        self.through_nowhere(STEP1 + 6)
+
+    def test_a_jump_to_nowhere_in_main_context_drops_the_app(self):
+        self.through_nowhere(STEP1 + 7)
+
+    def test_a_jump_to_nowhere_in_the_audio_callback_drops_the_app(self):
+        self.through_nowhere(STEP1 + 8)
+
+    def test_an_app_looping_on_card_work_is_dropped(self):
+        # Card work feeds the watchdog, but within one call to the app only for 5 s (watchdog.c WATCHDOG_CARD_MS).
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 9, True)
+            emu.run(20_000_000)
+            emu.key(STEP1 + 9, False)
+            self.assertIsNone(emu.run(4500 * MS)["error"])
+            self.assertTrue(emu.report()["app_running"])                   # still fed after 4.5 s
+            self.assertIsNone(emu.run(2000 * MS)["error"])
+            report = emu.report()
+            self.assertEqual((report["app_running"], report["crash_reason"]), (False, "APP NOT RESPONDING"))
+            self.assert_recovered(emu)
+
+    def test_cpu_exception_in_enaga_with_an_app_running_shows_the_crash_screen(self):
+        # Enaga's own pad callback, in the main loop but outside any call to the app: still Enaga's fault.
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.cpu.write(NOWHERE, self.assemble("swe", "\tswe\n" + "\tnop\n" * 7))
+            emu.cpu.write(emu.names["pad_callback"], struct.pack("<I", NOWHERE))
+            emu.cpu.uart_receive(1, bytes([0xB0, 0x10, 0x00]))   # a pad 0 reading
+            self.assertIsNone(emu.run(40_000_000)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 1)
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "SOFTWARE EXCEPTION"])
+
     def test_cpu_exception_in_enaga_shows_the_crash_screen(self):
         # Fault injection: an SWE packet in unused Enaga RAM, reached through Enaga's own pad callback.
         raw = self.assemble("swe", "\tswe\n" + "\tnop\n" * 7)
-        target = 0xC0300000
+        target = NOWHERE
         with Emulation() as emu:
             self.assertIsNone(emu.run(BOOT)["error"])
             emu.cpu.write(target, raw)

@@ -221,6 +221,7 @@ class Menu(unittest.TestCase):
                     self.press(emu, DOWN)
                 self.press(emu, OK)
                 self.assertEqual(self.state(emu)["name"], "MENU-TEST")
+                self.assertNotIn("UPDATE MS BEFORE INIT", self.state(emu)["log"])   # started in the pass's input
                 self.press(emu, STEP1)                                          # open_menu from the app
                 self.assertEqual(self.state(emu)["menu"], 1)
                 self.press(emu, CLR)

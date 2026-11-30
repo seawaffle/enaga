@@ -51,7 +51,9 @@ python3 enaga-sdk-v0.4.0/tools/build_app.py ~/my-synth
 ```
 
 This writes `~/my-synth/build/APP.ENA`, the package you put on the card. Warnings stop the build
-(`-Werror`). `--name "MY SYNTH"` sets the name shown in the menu (up to 23 characters).
+(`-Werror`). `--name "MY SYNTH"` sets the name shown in the menu (up to 23 characters). `--checks` builds a
+debugging version that stops at the first null or misaligned pointer your code uses, with the file and line as
+the reason on Enaga's status page (docs/api.md, "Null pointers").
 
 The DSP library is linked into every app. The SDK comes with it already compiled by TI's C6000 compiler (cl6x),
 in `runtime/prebuilt/`, whose inner loops run several times faster than GCC's, so you need nothing more for

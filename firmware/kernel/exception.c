@@ -2,12 +2,16 @@
 
 /* CPU exceptions. start.s nmi_entry records the state and calls enaga_exception on its own stack.
  *
- * An exception at an address inside the app window is the app's fault: the app is dropped exactly as when
- * it calls fatal() (from either context), the reason and the faulting PC are kept for Enaga's status page, and
- * the kernel loop continues on a fresh stack. Anywhere else (Enaga's own code, or a jump to nowhere) it is a
- * kernel crash: audio is silenced and muted, the crash screen shows what happened, and the unit waits for the
- * power key. Only internal and software exceptions are enabled (TSR.GEE); a fault in Enaga code called by an
- * app (a host function given a bad pointer) currently counts as a kernel crash. */
+ * An exception is the app's fault when its PC is inside the app window, or when it happened while Enaga was
+ * running for the app (app_context): in the app's start-up or stop, in a call to the app from the main loop
+ * (app_calling), or in its audio callback with no other interrupt nested over it. That covers a host function
+ * failing on what the app gave it (a file callback that is a bad pointer) and a jump to nowhere from the app's
+ * own code. The app is dropped exactly as when it calls fatal() (from either context), the reason and the
+ * faulting PC are kept for Enaga's status page, and the kernel loop continues on a fresh stack. Anything else
+ * is a kernel crash: audio is silenced and muted, the crash screen shows what happened, and the unit waits for
+ * the power key. Only internal and software exceptions are enabled (TSR.GEE); a bad data pointer does not
+ * trap on this chip (a read returns garbage). Enaga state a host function was changing when it failed is left
+ * as it was; the drop resets the file service (files_reset_pending) and the interrupt state (irq_unwind). */
 
 u32 exception_record[6];
 u64 exception_stack[1024];                    /* 8 KiB; start.s starts SP at its last 8-byte slot */
@@ -70,10 +74,16 @@ void kernel_crash(const char *reason)
     }
 }
 
+static int app_context(void)                  /* was Enaga running for the app when the exception came? */
+{
+    if (!irq_active) return app_busy || app_calling;
+    return irq_active == 1 && audio_in_callback;   /* the audio interrupt, in the callback; a nested handler is Enaga's */
+}
+
 void enaga_exception(void)
 {
     u32 pc = exception_record[0];
-    if ((app_current || app_busy) && pc >= ENAGA_APP_BASE && pc < ENAGA_APP_LIMIT) {   /* app_busy: constructors, init() */
+    if (((app_current || app_busy) && pc >= ENAGA_APP_BASE && pc < ENAGA_APP_LIMIT) || app_context()) {
         crash_pc = pc;
         crash_efr = exception_record[1];
         crash_ierr = exception_record[2];

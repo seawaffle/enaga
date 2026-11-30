@@ -11,10 +11,16 @@
  * kernel loop continues. With no app it is Enaga's own: the kernel crash screen. Times come from the
  * time-stamp counter (32 bits, 11.5 s).
  *
+ * Card work feeds the watchdog as it goes (watchdog_feed_card: the SD driver's waits, the file service's
+ * chunks), since an immediate file call on a big file or a slow card may take longer than WATCHDOG_MAIN_MS. Inside
+ * one call to the app (its start-up, stop, or a callback from the main loop) that holds for WATCHDOG_CARD_MS from
+ * the call's start, no longer: an app that loops on card work in update is dropped within 1 s after that.
+ *
  * Not covered: code that hangs with interrupts disabled (a kernel handler, or an app that clears GIE). That
  * needs the C6748's hardware watchdog (TIMER64P1 in watchdog mode), which resets the chip. */
 #define WATCHDOG_MAIN_MS  1000u
 #define WATCHDOG_AUDIO_MS 100u
+#define WATCHDOG_CARD_MS  5000u               /* about 38 MB read or 10 MB written at a unit's card speeds */
 
 volatile u32 watchdog_ticks;
 u32 watchdog_irp;
@@ -22,6 +28,12 @@ int watchdog_tripped;
 static volatile u32 fed;
 
 void watchdog_feed(void) { fed = tsc_read(); }
+
+void watchdog_feed_card(void)
+{
+    if ((app_calling || app_busy) && tsc_read() - app_call_start > WATCHDOG_CARD_MS * TICKS_PER_MS) return;
+    watchdog_feed();
+}
 
 void watchdog_start(void)
 {

@@ -11,6 +11,10 @@ freestanding libstdc++ headers), linked with the Enaga runtime (runtime/) and th
 wrapped as enaga_package_header (include/enaga/abi.h) + payload (+ icon). No libc. The package format is provisional
 until 1.0.
 
+--checks builds the app's own sources with a check on every pointer they dereference (-fsanitize=null,alignment):
+a null or misaligned one stops the app with the file and line as the reason ("NULL POINTER synth.cpp:120"). The
+code is larger and slower; the runtime and the DSP library are not checked.
+
 An optional icon.txt in the directory is the app's icon in the Enaga menu: 16 lines of 16 greys, each a hex digit
 0 (black) to F (white) or "." for 0; lines starting with "#" are comments.
 
@@ -53,6 +57,7 @@ COMMON = ["-march=c674x", "-mlittle-endian", "-O2", "-Werror=frame-larger-than=1
           f"-I{INCLUDE}", f"-isystem{INCLUDE / 'libm'}"]   # <math.h> and <cmath>: runtime/libm.c
 CFLAGS = ["-std=c11", *COMMON]
 CXXFLAGS = ["-std=c++20", "-fno-rtti", *COMMON]
+CHECKS = ["-fsanitize=null,alignment", "-fno-sanitize-recover=all"]   # --checks: runtime.cpp has the handler
 # cl6x for *.ti.c: far data (Enaga apps have no data page pointer), a section per function for --gc-sections.
 TIFLAGS = ["-mv6740", "--abi=eabi", "--c99", "-O3", "--mem_model:data=far", "--mem_model:const=far",
            "--gen_func_subsections=on", "--emit_warnings_as_errors", "--display_error_number", "--quiet",
@@ -82,13 +87,13 @@ def compile_ti(src, obj, cwd):
     return obj
 
 
-def compile_source(src, out, name=None):
+def compile_source(src, out, name=None, checks=False):
     """src compiled to out/<name, the source's file name by default>.o: foo.c and foo_c.cpp do not meet."""
     obj = out / f"{name or src.name}.o"
     if src.name.endswith(".ti.c") and paths.ti_present():
         return compile_ti(src, obj, out)
     compiler, flags = (GCC, CFLAGS) if src.suffix == ".c" else (GXX, CXXFLAGS)
-    run([compiler, *flags, "-c", "-o", obj, src], out)
+    run([compiler, *flags, *(CHECKS if checks else []), "-c", "-o", obj, src], out)
     return obj
 
 
@@ -197,8 +202,9 @@ def read_icon(path):
     return bytes(greys[i] << 4 | greys[i + 1] for i in range(0, len(greys), 2))
 
 
-def build(app_dir, out, name=None, app_version=1):
-    """Compile, link and package; returns {"package": bytes, "elf", "payload_size", "bss_size", "entry"}."""
+def build(app_dir, out, name=None, app_version=1, checks=False):
+    """Compile, link and package; returns {"package": bytes, "elf", "payload_size", "bss_size", "entry"}. checks:
+    the app's own sources check the pointers they use (--checks)."""
     app_dir, out = Path(app_dir).resolve(), Path(out).resolve()
     name = name or app_dir.name
     encoded = name.encode("ascii")
@@ -208,7 +214,7 @@ def build(app_dir, out, name=None, app_version=1):
     if not sources:
         raise ValueError(f"no .cpp or .c sources in {app_dir}")
     out.mkdir(parents=True, exist_ok=True)
-    objs = [compile_source(src, out) for src in sources]
+    objs = [compile_source(src, out, checks=checks) for src in sources]
     objs.append(compile_source(RUNTIME / "runtime.cpp", out, "enaga.runtime.cpp"))   # not an app's runtime.cpp
     libgcc = paths.libgcc()
     elf = out / "app.elf"
@@ -248,6 +254,7 @@ def main(argv=None):
     ap.add_argument("-o", "--output", type=Path)
     ap.add_argument("--name", help="display name (default: the directory name)")
     ap.add_argument("--app-version", type=int, default=1)
+    ap.add_argument("--checks", action="store_true", help="stop the app at a null or misaligned pointer, naming the line")
     args = ap.parse_args(argv)
     if not tools_present():
         print(f"the tic6x compiler is not in {paths.TOOLCHAIN}: unpack enaga-toolchain-<version>-linux-x86_64.tar.xz "
@@ -257,7 +264,7 @@ def main(argv=None):
     app = args.app_dir.resolve()
     out = WORK / app.name if app.is_relative_to(paths.ROOT) else app / "build"
     try:
-        b = build(args.app_dir, out, args.name, args.app_version)
+        b = build(args.app_dir, out, args.name, args.app_version, args.checks)
     except (ValueError, RuntimeError) as e:
         print(f"build_app: {e}", file=sys.stderr)
         return 1
