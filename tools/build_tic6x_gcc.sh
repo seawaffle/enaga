@@ -22,10 +22,17 @@ mkdir -p "$WORK" && cd "$WORK"
 # Local fix (tools/patches): the 32-bit compare-and-swap pattern wrote its comparison into the register holding
 # the expected value, which it declares only as an input, so code after it could read that register as the
 # expected value still: a compare-exchange loop then never ended. It writes the predicate to its scratch now.
-PATCH="$HERE/patches/gcc-13.3.0-tic6x-cas-predicate.patch"
-if [ "$VER" = 13.3.0 ] && ! patch -p1 -R -s -f --dry-run -d "gcc-$VER" < "$PATCH" > /dev/null 2>&1; then
-  patch -p1 -s -d "gcc-$VER" < "$PATCH"
-fi
+# Local fix (tools/patches): a two-cycle "dp2" instruction (SPDP, float to double; RCPDP) writes its result's high
+# register a cycle late, but the scheduler gave it no latency against a later write of the same register, as it
+# does for MPY2. So it could write that register again in the next cycle (two writes in one cycle: undefined) or put
+# the conversion in a branch's last delay slot, where the late half lands in the code branched to: a double that
+# reads a float's raw bits. Reported by another C6748 project; reproduced here (tools/check_dp2_slots.py,
+# tests/test_toolchain.py). The fix gives dp2 MPY2's two cycles.
+for PATCH in "$HERE/patches/gcc-13.3.0-tic6x-cas-predicate.patch" "$HERE/patches/gcc-13.3.0-tic6x-dp2-cost.patch"; do
+  if [ "$VER" = 13.3.0 ] && ! patch -p1 -R -s -f --dry-run -d "gcc-$VER" < "$PATCH" > /dev/null 2>&1; then
+    patch -p1 -s -d "gcc-$VER" < "$PATCH"
+  fi
+done
 if [ ! -d "gcc-$VER/gmp" ]; then
   (cd "gcc-$VER" && ./contrib/download_prerequisites > ../prerequisites.log 2>&1)
 fi

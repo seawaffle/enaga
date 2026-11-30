@@ -1,0 +1,10 @@
+--- a/gcc/config/c6x/c6x.cc
++++ b/gcc/config/c6x/c6x.cc
+@@ -4538,6 +4538,7 @@
+ 	    return 4 - shadow_bonus;
+ 	  return 0;
+ 	case TYPE_MPY2:
++	case TYPE_DP2:
+ 	  if (kind == REG_DEP_OUTPUT)
+ 	    return 2 - shadow_bonus;
+ 	  return 0;

@@ -3320,3 +3320,25 @@ page.
   equal to the display. The page itself was checked in headless Chromium against a stand-in port: it connects,
   draws, and sends clicks, keys and wheel turns. The user tried it on a unit (2026-11-29).
 - Later, if the frame rate matters: a debug command sending only the rows changed since the last screen, packed.
+
+### The compiler: a float-to-double conversion's late half (2026-11-30)
+
+Another C6748 project found it with GCC 15, as a music clock running 5000 ticks a second; GCC 13.3 has the same
+code. SPDP (float to double) and RCPDP, type "dp2" in the C6x back end, write their result's high register a cycle
+after the low one, and the scheduler gave dp2 no latency against a later write of the same register, as it gives
+MPY2. So it could write that register again in the very next cycle, two writes of a register in one cycle,
+undefined on the C674x (seen: `[a1] spdp a4,a5:a4` then `[!a0] mvk 0,a5`, the -1.0 on the other path mixed with
+the converted value), or put the conversion in a branch's last delay slot, where the late half lands in the code
+branched to.
+
+- **Found here:** of 600 small functions converting floats beside branches (`tests/test_toolchain.py`), built with
+  the app flags, GCC 13.3 got 3 wrong at -O2, none at -O1, -O3 or -Os. Enaga's firmware, its GCC-built libraries
+  and every app built by the tests had none (the firmware has no conversion at all); TI's prebuilt DSP library has
+  conversions in last delay slots, scheduled knowingly by its own compiler.
+- **Fix:** `tools/patches/gcc-13.3.0-tic6x-dp2-cost.patch` gives dp2 MPY2's two cycles; `build_tic6x_gcc.sh`
+  applies it. `tools/check_dp2_slots.py` finds both patterns in a disassembly (a dp2 instruction whose high
+  register a single-cycle instruction writes in the next cycle, CALLP's nops counted; or one in a branch's last
+  delay slot); `test_toolchain` builds the 600 functions at each level and checks them, and the firmware and the
+  apps built. Patched: none.
+- **Apps built with the v0.4.0 toolchain** may carry it if they use doubles; the next release ships the patched
+  compiler (and its patch in the source archive, `package_toolchain.py`).
