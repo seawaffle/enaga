@@ -1,11 +1,12 @@
 """The screen page's protocol client (tools/screen/debug_port.js) against the firmware's debug port on the emulator:
 tests/screen_client.js runs the client under Node, and this relays its SysEx to and from the emulator's USB host,
 with the emulator's clock as its time. Hello, screens whole, input queued before a waiting screen, a refused
-request, the menu opened with F1 + POWER, a knob.
+request, the menu opened with F1 + POWER, a knob, and an app sent and started from RAM.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_screen_page
 """
 import json
+import os
 import select
 import shutil
 import subprocess
@@ -25,12 +26,13 @@ from test_usb_debug import Emulated  # noqa: E402
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present() and shutil.which("node"),
                      "needs ENAGA_EMULATOR, the toolchain and Node")
 class ScreenPage(Emulated):
-    def test_the_page_client_against_the_firmware(self):
+    def drive(self, env=None):
+        """Runs tests/screen_client.js, relaying its SysEx to the emulator on its clock; its result."""
         node = subprocess.Popen(["node", str(HERE / "screen_client.js")], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, text=True, bufsize=1)
+                                stdout=subprocess.PIPE, text=True, bufsize=1, env={**os.environ, **(env or {})})
         self.addCleanup(node.kill)
         result, sent = None, 0
-        while result is None and self.transport.emulated_ms < 20_000:
+        while result is None and self.transport.emulated_ms < 40_000:
             while select.select([node.stdout], [], [], 0.05 if sent else 0.5)[0]:
                 m = json.loads(node.stdout.readline())
                 self.assertNotIn("error", m, m.get("error"))
@@ -48,6 +50,17 @@ class ScreenPage(Emulated):
             node.stdin.write(json.dumps({"now": self.transport.emulated_ms}) + "\n")
         self.assertIsNotNone(result, "the client did not finish")
         self.assertRegex(result["hello"], r"^ENAGA \d+\.\d+\.\d+ \d+$")
+        return result
+
+    def test_the_page_client_sends_an_app(self):
+        package = paths.BUILD / "apps" / "screen-page-tone" / "TONE.ENA"
+        package.parent.mkdir(parents=True, exist_ok=True)
+        package.write_bytes(build_app.build(HERE.parent / "examples" / "tone", package.parent, "TONE")["package"])
+        self.assertEqual(self.drive({"SEND_APP": str(package)})["sent"], "APP RUNNING")
+        self.assertEqual(self.emu.report()["log"][-2:], ["tone ready", "TONE"])
+
+    def test_the_page_client_against_the_firmware(self):
+        result = self.drive()
         self.assertEqual(result["first"]["length"], 128 * 128)
         self.assertLessEqual(result["first"]["max"], 15)
         self.assertEqual(result["order"], ["screen", "key", "screen"])             # the input before the next screen

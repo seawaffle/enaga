@@ -2,6 +2,7 @@
  * emulator's debug port. JSON lines on stdin: {"recv": [bytes]} a message from the unit, {"now": ms} the emulated
  * time (and a tick). On stdout: {"send": [bytes]} for the unit, {"result": ...} at the end, or {"error": text}. */
 "use strict";
+const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 const { DebugClient, SIZE } = require(path.join(__dirname, "..", "tools", "screen", "debug_port.js"));
@@ -20,6 +21,10 @@ const summary = (f) => ({ length: f.length, max: Math.max(...f), sum: f.reduce((
 
 async function main() {
   const hello = await client.hello();
+  if (process.env.SEND_APP) {                                                      /* an app, run from RAM */
+    out({ result: { hello, sent: await client.sendApp(fs.readFileSync(process.env.SEND_APP)) } });
+    return;
+  }
   const first = await client.screen();
   /* A screen under way, an input queued behind it and another screen after: the input goes before the second
    * screen, and neither screen is cut short. */

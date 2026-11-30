@@ -71,6 +71,22 @@
 
   <div id="display"><div class="bezel"><canvas id="screen" width="128" height="128"></canvas></div></div>
 
+  <section class="panel" id="apps">
+    <div class="group"><div class="title">Send an app</div>
+      <div class="row">
+        <input id="appFile" type="file" accept=".ena,.ENA">
+        <label class="note">Folder <input id="appFolder" type="text" size="12" maxlength="31" placeholder="for Install"></label>
+        <button class="k" id="appRun" disabled>Run</button>
+        <button class="k" id="appInstall" disabled>Install</button>
+        <button class="k" id="appInstallRun" disabled>Install and run</button>
+        <span id="appState" class="note"></span>
+      </div>
+      <p class="note">Run starts the app from the unit's memory; it is gone after a switch-off. Install writes it to
+        the card as <code>/ENAGA/APPS/&lt;FOLDER&gt;/APP.ENA</code>, replacing one already there. Either stops the app
+        that is running.</p>
+    </div>
+  </section>
+
   <section class="panel" id="controls">
     <div class="cols">
       <div class="group"><div class="title">Function</div>
@@ -196,6 +212,7 @@ function attach(out, inp, hello) {
   input.onmidimessage = (ev) => client && client.receive(ev.data);
   status(hello + " on " + output.name, "live");
   $("connect").textContent = "Disconnect";
+  appButtons();
 }
 
 function lost(why, kind) {
@@ -206,6 +223,7 @@ function lost(why, kind) {
   document.querySelectorAll(".k.down").forEach((b) => b.classList.remove("down"));
   status(why, kind === undefined ? "bad" : kind);
   $("connect").textContent = "Connect";
+  appButtons();
 }
 
 async function disconnect() {
@@ -319,6 +337,46 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && hel
 window.addEventListener("pagehide", () => { if (client) { try { output.send(window.EnagaDebug.request(10)); } catch (e) {} } });
 
 /* ---- saving ---- */
+/* ---- sending an app ---- */
+let appBytes = null;
+function appButtons() {
+  const folder = /^[A-Z0-9_-]{1,31}$/.test($("appFolder").value);
+  $("appRun").disabled = !client || !appBytes;
+  $("appInstall").disabled = $("appInstallRun").disabled = !client || !appBytes || !folder;
+}
+$("appFile").onchange = async () => {
+  const f = $("appFile").files[0];
+  appBytes = f ? new Uint8Array(await f.arrayBuffer()) : null;
+  if (appBytes && appBytes.length >= 64) {                 /* the header's name, as a folder: SYNTH, TONE ... */
+    const name = String.fromCharCode(...appBytes.slice(40, 64)).split("\0")[0];
+    if (!$("appFolder").value) $("appFolder").value = name.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 31);
+    $("appState").textContent = name + ", " + appBytes.length + " bytes";
+  }
+  appButtons();
+};
+$("appFolder").oninput = () => { $("appFolder").value = $("appFolder").value.toUpperCase(); appButtons(); };
+async function sendApp(install, run) {
+  if (!client || !appBytes) return;
+  const was = polling;
+  polling = false;                                        /* the screen waits while the app goes */
+  for (const b of ["appRun", "appInstall", "appInstallRun"]) $(b).disabled = true;
+  try {
+    const result = await client.sendApp(appBytes, {
+      folder: install ? $("appFolder").value : "", run,
+      progress: (sent, total) => { $("appState").textContent = "sending " + Math.floor(100 * sent / total) + " %"; },
+    });
+    $("appState").textContent = result === "APP RUNNING" ? "running" : result;
+  } catch (e) {
+    $("appState").textContent = "refused: " + e.message;
+  } finally {
+    polling = was;
+    appButtons();
+  }
+}
+$("appRun").onclick = () => sendApp(false, true);
+$("appInstall").onclick = () => sendApp(true, false);
+$("appInstallRun").onclick = () => sendApp(true, true);
+
 $("save").onclick = () => {
   const s = +$("scale").value, big = document.createElement("canvas");
   big.width = big.height = SIZE * s;

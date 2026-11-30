@@ -19,51 +19,12 @@ sys.path.insert(0, str(HERE))
 import build_app  # noqa: E402
 import paths  # noqa: E402
 import usb_debug  # noqa: E402
+from emulate import EmulatorTransport  # noqa: E402
 
 BOOT = 300_000_000
 MS = 372_000
 STEP1 = 32
 EP_OUT, EP_IN = 0x01, 0x81
-
-
-class EmulatorTransport:
-    """The debug cable through the emulator's USB host; what arrives on cable 0 is kept in `midi`."""
-
-    def __init__(self, emu):
-        self.emu = emu
-        self.unpacker = usb_debug.Unpacker()
-        self.midi = b""                        # cable 0's packets, as they came
-        self.emulated_ms = 0
-        self.packet = 512 if emu.cpu.usb_state()["speed"] == "high" else 64   # a packet at a time
-
-    def clock(self):
-        return self.emulated_ms / 1000
-
-    def run_ms(self, ms):
-        assert self.emu.run(int(ms * MS))["error"] is None
-        self.emulated_ms += ms
-
-    def send(self, sysex):
-        result = self.emu.cpu.usb_out(EP_OUT, usb_debug.packets(1, sysex))
-        assert result["status"] == "ok", result
-
-    def receive(self, timeout):
-        out, waited = [], 0.0
-        while True:
-            data = b""
-            while True:
-                r = self.emu.cpu.usb_in(EP_IN, self.packet, timeout_ms=1)
-                if r["status"] != "ok" or not r["data"]:
-                    break
-                data += bytes(r["data"])
-            for i in range(0, len(data), 4):
-                if data[i] >> 4 == 0:
-                    self.midi += data[i:i + 4]
-            out += self.unpacker.feed(data).get(1, [])
-            if out or waited >= timeout:
-                return out
-            self.run_ms(5)
-            waited += 0.005
 
 
 class Emulated(unittest.TestCase):
@@ -98,7 +59,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 6")
+        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 7")
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
@@ -197,7 +158,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 6")           # and the port still answers
+        self.assertEqual(self.client.hello(), "ENAGA 0.4.0 7")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -312,6 +273,57 @@ class UsbDebugHighSpeed(UsbDebug):
         self.assertEqual(self.emu.cpu.usb_state()["speed"], "high")
         status = dict(line.split(" ", 1) for line in self.client.status())
         self.assertEqual(status["USB_SPEED"], "HIGH")
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class SendApps(Emulated):
+    """Apps sent from the computer (APP_BEGIN, APP_DATA, APP_END; usb_debug.py run / install), with the midi test
+    app running first."""
+
+    def package(self, app="tone", name="TONE"):
+        source = ENAGA / "examples" / app if (ENAGA / "examples" / app).exists() else HERE / "apps" / app
+        return build_app.build(source, paths.BUILD / "apps" / f"sent-{app}", name)["package"]
+
+    def test_run_from_ram(self):
+        package = self.package()
+        self.assertEqual(self.client.send_app(package), "APP RUNNING")
+        self.assertEqual(self.emu.report()["log"][-2:], ["tone ready", "TONE"])
+        self.assertEqual(self.emu.text("app_folder", 32), "")                # no folder, so no boot record:
+        self.assertNotIn(b"TONE", self.emu.card_file("/ENAGA/LAST.TXT") or b"")   # not again at power-on
+        status = dict(line.split(" ", 1) for line in self.client.status() if " " in line)
+        self.assertEqual((status["APP"], status["APP_STATUS"]), ("TONE", "APP RUNNING"))
+
+    def test_install_and_run(self):
+        package = self.package()
+        self.assertEqual(self.client.send_app(package, folder="TONE2"), "APP RUNNING")
+        self.assertEqual(self.emu.card_file("/ENAGA/APPS/TONE2/APP.ENA"), package)
+        self.assertIsNone(self.emu.card_file("/ENAGA/APPS/TONE2/APP.NEW"))
+        self.assertEqual(self.emu.text("app_folder", 32), "TONE2")           # started from the card, as the menu does
+        self.transport.run_ms(2100)
+        self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
+
+    def test_install_only(self):
+        package = self.package()
+        self.assertIsNone(self.client.send_app(package, folder="TONE3", run=False))
+        self.assertEqual(self.emu.card_file("/ENAGA/APPS/TONE3/APP.ENA"), package)
+        self.assertEqual(self.emu.text("app_status", 32), "APP INSTALLED")
+        self.assertEqual(self.emu.word("app_current"), 0)                    # the midi app stopped, nothing started
+
+    def test_refusals(self):
+        package = bytearray(self.package())
+        package[100] ^= 0xFF                                                  # a payload byte: the CRC catches it
+        with self.assertRaisesRegex(RuntimeError, "APP CRC ERROR"):
+            self.client.send_app(package)
+        with self.assertRaisesRegex(RuntimeError, "BAD FOLDER"):
+            self.client.send_app(self.package(), folder="no/good")
+        with self.assertRaisesRegex(RuntimeError, "NOT AN APP"):
+            self.client.send_app(b"x" * 200)
+        self.client.ask(usb_debug.APP_BEGIN, usb_debug.number(len(package), 5) + usb_debug.pack8(bytes(package[:64])))
+        self.client.answer(usb_debug.APP_BEGIN, lambda got: got)
+        with self.assertRaisesRegex(RuntimeError, "OUT OF ORDER"):           # it must start right after the header
+            self.client.ask(usb_debug.APP_DATA, usb_debug.number(65, 5) + usb_debug.pack8(b"\0"))
+            self.client.answer(usb_debug.APP_DATA, lambda got: got)
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")   # and after all that, one that works
 
 
 class FakeTransport:

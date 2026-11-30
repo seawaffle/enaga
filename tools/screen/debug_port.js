@@ -10,9 +10,11 @@
   "use strict";
 
   const HEADER = [0xF0, 0x7D, 0x45];
-  const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10, ERROR: 0x7F };
+  const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10,
+    APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, ERROR: 0x7F };
+  const APP_HEADER = 64, APP_CHUNK = 256;      /* enaga_package_header_t's bytes; APP_DATA's most */
   const SIZE = 128;                            /* the display: 128 x 128, greys 0-15 */
-  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000 };   /* others 2000 */
+  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000 };   /* others 2000 */
 
   /* enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it (only with F1 held) */
   const KEYS = { PUSH_B: 0, PUSH_A: 1, PUSH_C: 2, PUSH_D: 3, PUSH_VALUE: 4, SELECT_LEFT: 8, SELECT_RIGHT: 9,
@@ -30,6 +32,27 @@
     if (sysex.length < 5 || sysex[0] !== 0xF0 || sysex[1] !== 0x7D || sysex[2] !== 0x45 ||
         sysex[sysex.length - 1] !== 0xF7) return null;
     return [sysex[3], Array.prototype.slice.call(sysex, 4, sysex.length - 1)];
+  }
+
+  function number(value, count) {             /* 7 bits a byte, lowest first */
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(Math.floor(value / Math.pow(128, i)) & 0x7F);
+    return out;
+  }
+
+  function unnumber(data) {
+    return data.reduce((v, b, i) => v + b * Math.pow(128, i), 0);
+  }
+
+  /* 8-bit data as 7-bit bytes: each group of up to 7 as a byte of their top bits, then their low 7 bits */
+  function pack8(bytes) {
+    const out = [];
+    for (let i = 0; i < bytes.length; i += 7) {
+      const group = bytes.slice(i, i + 7);
+      out.push(group.reduce((top, b, k) => top | ((b >> 7) & 1) << k, 0));
+      for (const b of group) out.push(b & 0x7F);
+    }
+    return out;
   }
 
   function text(data) {
@@ -64,6 +87,36 @@
     pad(pad, velocity) { return this._ask(CMD.PAD, [pad, velocity], true); }
     /* everything held from here let go; the unit's mark goes */
     release() { return this._ask(CMD.RELEASE, [], true); }
+    /* STATUS: NAME VALUE lines as an object */
+    status() { return this._ask(CMD.STATUS, [], true); }
+    /* An app package (APP.ENA's bytes) to the unit: installed as /ENAGA/APPS/<folder>/APP.ENA when a folder is
+     * given, started when run (from the card if installed, else from RAM). The running app stops first. Resolves
+     * once it is running (with run) or written; rejects with the unit's reason. progress(sent, total). */
+    async sendApp(bytes, { folder = "", run = true, progress = null } = {}) {
+      bytes = Array.from(bytes);
+      if (bytes.length < APP_HEADER) throw new Error("not an app package");
+      await this._ask(CMD.APP_BEGIN, number(bytes.length, 5).concat(pack8(bytes.slice(0, APP_HEADER))), true);
+      let offset = APP_HEADER;
+      while (offset < bytes.length) {
+        const answer = await this._ask(CMD.APP_DATA,
+          number(offset, 5).concat(pack8(bytes.slice(offset, offset + APP_CHUNK))), true);
+        offset = unnumber(answer.slice(0, 5));
+        if (progress) progress(offset, bytes.length);
+      }
+      const flags = (folder ? 1 : 0) | (run ? 2 : 0);
+      await this._ask(CMD.APP_END, [flags].concat(Array.from(folder, (c) => c.charCodeAt(0) & 0x7F)), true);
+      if (!run) return "installed";
+      const name = String.fromCharCode(...bytes.slice(40, 64)).split("\0")[0];
+      const end = this.now() + 15000;
+      while (this.now() < end) {
+        const st = await this.status();
+        if (st.APP_STATUS === "APP RUNNING" && st.APP === name) return st.APP_STATUS;
+        if (/^(APP |BAD |NOT )/.test(st.APP_STATUS || "") && !/^APP (RUNNING|RECEIVED|INSTALLED)$/.test(st.APP_STATUS))
+          throw new Error(st.APP_STATUS);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      throw new Error(name + " not running after 15 s");
+    }
     /* whether nothing is queued or under way: the time to ask for the next screen */
     idle() { return !this.current && !this.queue.length; }
 
@@ -77,6 +130,13 @@
         this._finish(new Error("the unit refused command " + r.command + ": " + text(data.slice(1))));
       } else if (command !== r.command) {
         return;                                /* a late answer to something that timed out, or the log */
+      } else if (command === CMD.STATUS) {
+        if (data.length) r.lines.push(text(data));
+        else {
+          const st = {};
+          for (const line of r.lines) { const i = line.indexOf(" "); if (i > 0) st[line.slice(0, i)] = line.slice(i + 1); }
+          this._finish(null, st);
+        }
       } else if (command === CMD.SCREEN) {
         const row = data[0];
         if (row >= SIZE || data.length < 1 + SIZE) return;
@@ -112,14 +172,18 @@
     }
 
     _ask(command, data, input) {
-      return new Promise((resolve, reject) => {
-        const r = { command, data, resolve, reject, rows: 0, frame: command === CMD.SCREEN ? new Uint8Array(SIZE * SIZE) : null };
-        if (input) {                           /* before any screen still waiting */
-          const at = this.queue.findIndex((q) => q.command === CMD.SCREEN);
-          this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
-        } else this.queue.push(r);
-        this.tick();
-      });
+      return new Promise((resolve, reject) => this._request(command, data, input, resolve, reject));
+    }
+
+    _request(command, data, input, resolve, reject) {
+      const r = { command, data, resolve, reject, rows: 0, lines: [],
+                  frame: command === CMD.SCREEN ? new Uint8Array(SIZE * SIZE) : null };
+      if (input) {                             /* before any screen still waiting */
+        const at = this.queue.findIndex((q) => q.command === CMD.SCREEN);
+        this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
+      } else this.queue.push(r);
+      this.tick();
+      return r;
     }
 
     _finish(error, value) {
@@ -130,7 +194,7 @@
     }
   }
 
-  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode };
+  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode, pack8, number, unnumber };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.EnagaDebug = api;
 })(typeof self !== "undefined" ? self : this);

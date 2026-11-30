@@ -528,6 +528,15 @@ first (from the simulated cache hand-over) and saves the screen at each step in 
 control); hold F4 (HOME) for one second to go to its next page. Images from E3's speaker change on play the speaker
 unless headphones are in or SPEAKER is OFF (step 15); earlier images kept it muted. Report each result with what the screen showed.
 
+**Scripted checks.** `tools/unit_test.py` runs the scripts in `tests/unit/*.py` against a unit over the debug port:
+each sends the apps it needs (no card copying), presses keys, waits for log lines and STATUS values, and keeps
+screenshots; the run writes a transcript and `results.json`. The same scripts run on the emulator in the test suite
+(`test_unit_scripts`), so they work before they reach a unit. `tools/unit_card.py` stages them in
+`build/unit-card/unit-tests/` with the apps (`packages/`) for a computer without the toolchain: `python
+unit_test.py` there. A script is `def run(u):` with `u.step`, `u.check`, `u.run_app("NAME")`, `u.expect_log(...)`,
+`u.press(...)` (the runner's docstring lists the rest); `u.on_unit` is False on the emulator, for what only a unit
+can show.
+
 1. **Install.** A card with only `SmplTrek.bin` (staged as `build/unit-card/install/SmplTrek.bin`) at its root; F4 (HOME) held while switching on, SYSTEM UPDATE,
    restart. Expected: the ENAGA splash with MCU, AUDIO and CARD, then Enaga's status page with `NO /ENAGA/APPS`,
    its header and first log line naming the build (`0.4.0 d0eb6c1`: the commit `tools/unit_card.py` built from, `+`
