@@ -21,7 +21,7 @@ A failed check is counted and the script goes on; an exception ends the script, 
 writes OUT/transcript.txt (every step, check and log line) and OUT/results.json, and exits 1 if anything failed.
 
 Apps come by name from the packages folder (NAME.ENA): build/unit-tests/packages when staged by tools/unit_card.py,
-else built from examples/ or tests/apps/ when the toolchain is here. `u.on_unit` is False on the emulator, for the
+else built from examples/, tests/apps/ or tests/unit/ when the toolchain is here. `u.on_unit` is False on the emulator, for the
 parts only a unit can show.
 """
 import argparse
@@ -161,10 +161,12 @@ class Unit:
 
 
 def build(name, path):
-    """An app's package from examples/<name> or tests/apps/<name>, with the toolchain (in a checkout)."""
+    """An app's package from examples/<name>, tests/apps/<name> or tests/unit/<name> (CHECK), with the toolchain (in
+    a checkout)."""
     import build_app
     import paths
-    for source in (HERE.parent / "examples" / name.lower(), HERE.parent / "tests" / "apps" / name.lower()):
+    for source in (HERE.parent / "examples" / name.lower(), HERE.parent / "tests" / "apps" / name.lower(),
+                   SCRIPTS / name.lower()):
         if source.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(build_app.build(source, paths.BUILD / "apps" / f"unit-{name.lower()}", name.upper())["package"])
@@ -215,7 +217,7 @@ def run_scripts(client, scripts, packages, out, on_unit):
 def emulator_client():
     """An emulator with Enaga booted and the debug port open; (client, emulation)."""
     from emulate import Emulation, EmulatorTransport
-    emu = Emulation(HERE.parent / "tests" / "apps" / "midi")
+    emu = Emulation(HERE.parent / "tests" / "apps" / "midi", card_mib=32)   # CHECK's card test writes 4 MiB
     assert emu.run(300_000_000)["error"] is None
     emu.cpu.usb_attach()
     emu.cpu.usb_enumerate()
@@ -239,6 +241,9 @@ def main(argv=None):
         return 2
     packages = args.packages or (HERE / "packages" if (HERE / "packages").exists()
                                  else HERE.parent / "build" / "unit-tests" / "packages")
+    if not args.packages and packages.parent.name == "unit-tests" and packages.parent.parent.name == "build":
+        for old in packages.glob("*.ENA"):        # a checkout's cache, from earlier sources: built again as needed
+            old.unlink()
     out = args.out or Path.cwd() / ("unit-test-" + time.strftime("%Y%m%d-%H%M%S"))
     if args.emulator:
         client, emu = emulator_client()

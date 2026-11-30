@@ -3374,3 +3374,20 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
   misaligned read goes on (the emulator stops at a null read, which the chip does not). The SDK's unaligned-safe
   helpers (`<enaga/bytes.hpp>`) and api.md's note on null reads were already in (E4, the SDK), so that open item
   is closed with this.
+
+### More scripts for the unit, and test_toolchain building what it checks (2026-11-30)
+
+- **test_toolchain** checked the firmware and apps for dp2 slots only if they had been built already, and
+  `tests/run.py` gives each file an empty folder, so it always skipped and CI never checked them. It now builds the
+  firmware, the examples, the template and CHECK itself (35 s); CI fails on any skip at all.
+- **Scripts in `tests/unit`:** `menu` (F1 + POWER pauses TONE, whose STEP 1 note then doesn't come, and resumes
+  it), `settings` (MIDI CH up and down in one visit saves nothing; a change is saved, then put back, either way
+  round if it was 16), `synth` (pads, a held chord, no overrun), `check_app` (CHECK's AUDIO tone, LOAD with 64 synth
+  voices over 10 % and no overrun, PANEL, CARD's three measurements, judged on a unit only, MIDI's one message out,
+  REC's 5 s recorded with none lost and played back with no wrong sample or underrun), and `crash_recovery`'s card
+  loop (STEP 10; 7-9 need a poke the debug port lacks). All pass on the emulator; `test_unit_scripts` runs them in
+  about two minutes beside the other files.
+- **Found on the way:** the emulator's 4 MiB card was too small for CHECK's 4 MiB test file (now 32 MiB for the
+  scripts); `unit_test.py` run in a checkout kept packages built from older sources in `build/unit-tests/packages`
+  (it now clears that cache each run); and a key sent while an app holds the main loop gets no answer until the
+  app is dropped (the script expects that for STEP 10).

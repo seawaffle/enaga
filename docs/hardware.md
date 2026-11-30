@@ -535,7 +535,12 @@ screenshots; the run writes a transcript and `results.json`. The same scripts ru
 `build/unit-card/unit-tests/` with the apps (`packages/`) for a computer without the toolchain: `python
 unit_test.py` there. A script is `def run(u):` with `u.step`, `u.check`, `u.run_app("NAME")`, `u.expect_log(...)`,
 `u.press(...)` (the runner's docstring lists the rest); `u.on_unit` is False on the emulator, for what only a unit
-can show.
+can show. The scripts: `basics` (the greeting, STATUS, a frame), `check_app` (CHECK's pages: a tone, 64 synth voices,
+the card's speeds, a MIDI message, a 5 s recording played back exactly), `crash_recovery` (the crash app's failures,
+the card loop included), `menu` (F1 + POWER pauses and resumes an app), `send_apps`, `settings` (a MIDI CH change
+saved, then put back) and `synth` (the pads, no overrun). They write to the card: CHECK's test files (removed
+afterwards), the crash app's `/SAMPLES/LOOP.BIN` and `SETTINGS.TXT` (MIDI CH as it was). Listen during `check_app`
+and `synth`, and look at the screenshots.
 
 1. **Install.** A card with only `SmplTrek.bin` (staged as `build/unit-card/install/SmplTrek.bin`) at its root; F4 (HOME) held while switching on, SYSTEM UPDATE,
    restart. Expected: the ENAGA splash with MCU, AUDIO and CARD, then Enaga's status page with `NO /ENAGA/APPS`,
