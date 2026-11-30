@@ -1568,3 +1568,8 @@ The `_memory` functions give the floats of zeroed memory the `_init` functions n
 - **Null pointers:** reading address 0 does not fault; it returns garbage. Writes to wild pointers can corrupt
   Enaga: there is no memory protection (the C6748 has no MMU), only recovery by the watchdog and the exception
   handler.
+- **Pointer checks:** `build_app.py --checks` builds the app's own `.cpp` and `.c` files (not `*.ti.c` under
+  cl6x, the runtime or the DSP library) with a check before every pointer they dereference
+  (`-fsanitize=null,alignment`). A null pointer, or one misaligned for its type, stops the app as `fatal` does,
+  the reason naming the line: `NULL POINTER synth.cpp:120`, `MISALIGNED wav.cpp:88`. The code is larger and
+  slower, so it is for finding a fault, not for release.
