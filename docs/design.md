@@ -210,7 +210,8 @@ Proposal, grouped by service. Names are illustrative until each service exists.
 - Testing at three levels: a host-native app lab for fast UI work (planned), the SmplTrek emulator running
   Enaga and the app with exact audio, frame and card output, and hardware. Every Enaga service gets
   emulator coverage when it is added; scripted scenarios (press keys, assert samples and frames) gate
-  changes. The emulator is a separate open-source project (README.md, "Testing without a unit").
+  changes. The emulator is a separate open-source project (README.md, "Testing without a unit"). GitHub runs the
+  whole suite on pull requests and on main (`.github/workflows/test.yml`, the emulator at a pinned commit).
 - Release hygiene: Enaga installs as a normal system update and never writes the bootloader; the original
   firmware can always be restored through BOOT MODE, documented prominently. No Sonicware code or branding.
   Licence: MIT (decided 2026-11-20; FatFs's BSD-style licence fits it).
@@ -542,9 +543,7 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
   the FIFO (`dcd_musb.c`, with the double-buffered FIFOs of `usb-drive-speed`; settle with a capture of one mount);
   the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip); `update(ms)` can
   be given the pass's ms, from before an app's init() read `ms()`; the file service's `sd_wait_hook` feeding the
-  watchdog, so an app looping on card I/O in `update` is never dropped; apps beyond 24 left out of the menu
-  silently; SYNC IN with no minimum interval; three version numbers (build.py, kernel.h, usb.c) of which the
-  release workflow checks one; no CI on pull requests (the workflow builds and publishes without running tests).
+  watchdog, so an app looping on card I/O in `update` is never dropped.
 - Input gain ("1.0 addition: input gain"): one value or a left/right pair; build before or at the API review.
 - **Library additions before the API review (2026-11-24), one branch each:** (1) math: fast functions and libm
   (log, 2026-11-24); (2) a sample player with a WAV loader, a main-to-audio message queue, voice allocation (the
@@ -552,122 +551,8 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
   note names and scales, parameter smoothing (log, 2026-11-24); (4) a limiter and compressor, DC blocker, bitcrusher, and a waveform
   view widget (log, 2026-11-25); (5) host-side DSP testing for app developers, and a small sampler example (log,
   2026-11-25; an app runner on the PC was weighed and left out, since the emulator is public).
-- **Unit session 6 (2026-11-22/23, E5 exit, in progress; Windows host): USB DRIVE and USB audio failed on the unit;
-  both work since round 4 (below).**
-  Build under test: `a24ba51d` (branch `usb-audio-requests`, c9df676), card a 4 GB Toshiba microSDHC in a PNY
-  adapter.
-  - USB DRIVE: Windows lists the drive but asks to format it, with endless errors until the page is ended. Ending
-    it leaves the card unusable until the unit is switched off: `MOUNT 3 -2 00000010`, `SD CYCLED MOUNT 3` (ACMD41
-    no response after CMD8 answered). The size is right: `CSD 400E0032 5B590000`, `CSD 1D177F80 0A40008D`,
-    `CARD 7626752 SECTORS` (CSD 2.0, C_SIZE 7447). Ruled out: size, MSC offset handling, caches (sd_read copies
-    by CPU, no DMA). Untested ideas: what data Windows gets back (misaligned accesses in FIFO code, which the
-    emulator may not model as the C674x does; bulk IN on the real MUSB), and what leaves the card unanswering.
-  - USB audio: after the request fix (9775a5e) the streams start (`USB AUDIO OUT ON`, `IN ON` / `OFF`), but a
-    video player playing to the unit still hangs; Audacity records silence (CHECK plays nothing unless STEP 1-3,
-    so that may be right). The `UA O.. I..` STATUS line never appeared: either packets never moved and the
-    streams were off when looked at, or a crash record took its row. Suspect: the SOF interrupt reaching the CPU
-    through the TI wrapper on the real chip (the emulator gates SOF by the core's INTRUSBE; ENAGA_USB0_SOURCES
-    includes USB bits 16-24).
-  - Windows session's findings (`~/smpltrek-debug/FINDINGS.md` on the user's machine): over USB the 4,534 sectors
-    Windows got match the card reader's byte for byte. The failure is a 128-sector READ(10) cut short: 57,856 or
-    58,112 of 65,536 bytes (seven 8 KiB chunks, then 8 or 12 packets of the eighth), then the CSW (passed, residue
-    0), after 5 to 35 good reads; Windows waits 20 s, cancels, and the drive reports no medium. Every control
-    request answered OK. Isochronous: Windows completes its own URBs at once with USBD_STATUS_INVALID_PARAMETER
-    (0x80000300), 10 packets of 192 (OUT) or 196 (IN) bytes, ASAP: nothing reaches the wire. No MIDI device
-    appears in Windows at all (USB MIDI was only ever tested through WSL).
-  - Fix tried for the drive: `process_epin_isr` wrote the next packet on every TX interrupt without checking the
-    FIFO had room; an extra TX interrupt with TXRDY still set overwrote an unsent packet and counted it, so a chunk
-    "finished" early. It now skips while TXRDY is set and counts the skips (`USB TX BUSY n` logged when the page
-    ends); drive read / write failures log the SD driver's code, command and status (`DRV R -3 C18 0008`). The
-    emulator never delivers such an interrupt, so `test_large_reads_as_windows_makes_them` (128-sector reads) is
-    coverage, not a reproduction.
-  - Round 2 (`FINDINGS2.md`): **Windows ran the unit at high speed** (USB Device Tree Viewer, the xHCI trace's
-    DeviceSpeed 2). The core's POWER.HSENAB is on after reset and nothing cleared it (the original firmware writes
-    POWER = 0x40; TinyUSB only ORs SOFTCONN in), so the core chirped. At high speed the full-speed descriptors mean
-    other things: isochronous bInterval 1 is 125 us, so usbaudio's 10-packet URBs are not whole frames and the
-    stack rejects them (USBD_STATUS_INVALID_PARAMETER, never dispatched); bulk at 64 bytes is illegal there (the
-    drive's BABBLE). `enaga_usb_phy_start` now clears HSENAB. The drive's photo showed no USB TX BUSY line: the
-    TX guard (kept, harmless) was not the cause. Windows groups interfaces 0-3 as one usbaudio function (the AC
-    header's baInterfaceNr), so MIDI is usbaudio's, with no MIDI child; worth checking once audio works.
-  - **The remount failure was the SD driver**: `sd_init` kept the RCA from the last start-up and sent it with
-    CMD55 before ACMD41; a card just reset answers CMD55 only for RCA 0, hence `MOUNT 3 -2 00000010` after every
-    USB DRIVE and the power-cycle retry. It now starts from RCA 0; `test_ok_ends_it` checks the CMD55 arguments in
-    the emulator's SD trace and fails on the old code.
-  - The emulator now matches the hardware on both (done by its agent from our brief, 2026-11-23): POWER resets
-    to 0x20 (HSENAB on), each bus reset picks the speed from HSENAB and sets HSMODE, and `usb_state()` reports
-    `speed` and `high_speed_resets` (its host still sends only full-speed traffic); the card answers CMD55 only
-    for RCA 0 before CMD3 and only for its own RCA after. With the two firmware fixes reverted, `test_usb` and
-    five `test_usb_drive` tests fail; with them, all pass. `test_usb` also checks HSMODE and `high_speed_resets`.
-    Not asked for yet: high-speed rules in the host (512-byte bulk, bInterval in microframes, device qualifier),
-    needed only if Enaga moves to high speed on purpose.
-  - Round 3 (`FINDINGS3.md`, build `ea4d223f`, 2026-11-23): the unit enumerates at Full-Speed, playback works at
-    the USB level (EP 0x03 OUT, all URBs succeed), apps survive USB DRIVE. Still failing:
-    - **USB DRIVE never mounts**: the drive sends INQUIRY's 36 bytes and then never its CSW (from plug-in; earlier,
-      a CSW then no sense data). Cause, from SPRUH79C 33.2.7.1.2.1.2: with double packet buffering TXPKTRDY clears
-      and the interrupt comes when a packet is *loaded*; when it is later sent there is no interrupt. TinyUSB's
-      MUSB port waits for FIFONOTEMPTY to clear before completing an IN transfer, so the completion never came
-      (at high speed the packet had usually gone before the ISR looked). Bulk endpoints are now single-buffered.
-      The emulator raises an interrupt as each packet leaves, so it could not show this (relay below).
-    - **Recording babbles**: 97.7 % of EP 0x83 IN packets end in BABBLE_DETECTED, two good packets every 134
-      frames, though the samples in the good ones are right and continuous (the packets carry 48 frames each).
-      Not explained. Diagnostics: STATUS LEFT / RIGHT choose `usb_audio_in_mode` (0 double-buffered with both halves
-      loaded and ISOUPDATE, as before; 1 one packet a frame with ISOUPDATE; 2 the same without; 3 single-buffered
-      without), shown as `M` on the UA line and taken when a stream starts; the stream's end logs
-      `IN M<mode> L<underruns> U<ring gaps>`. UNDERRUN is now cleared without writing TXPKTRDY back (the
-      read-modify-write committed a packet whenever both halves were full).
-    - For the emulator (via the user): with double packet buffering, a TX endpoint interrupts when TXPKTRDY
-      clears (at the load, if the other half is free), not again when the packet is sent.
-  - Round 4 (build `9a4d6133`, 2026-11-23): **USB DRIVE works**: a 102 MB file copied to it and back is identical,
-    the drive mounts, ejects and keeps the apps. Writes ran at about 155 KiB/s (11 minutes), about the unit's
-    single-sector write speed, though the drive writes 16 sectors a command; the limit is not yet known (see the
-    next item). **USB audio works** in IN modes 1-3 (`L0 U0`) and fails in mode 0 (`U4006`: the ring emptied twice
-    as fast, so with two packets pending the core sent more than one a frame, which is the babble). Playback no
-    longer hangs the player; the meters follow it. Now fixed at one packet a frame, double-buffered, with
-    ISOUPDATE; the selector is gone, and the end of a recording logs `USB AUDIO IN L<underruns> U<ring gaps>`.
-    One packet a frame needs the SOF handled within a frame, which an app callback longer than 1 ms prevented
-    (`test_a_heavy_callback_does_not_cost_packets`: a quarter of the packets empty, samples lost), so the USB
-    interrupt now nests in the app's callback, as the watchdog, UARTs and SYNC IN already did.
-- **USB work (decided 2026-11-25), one branch each, in this order:**
-  1. A debug port: Enaga's log, state, screen and memory over a second USB MIDI cable (log, 2026-11-25). No
-     setting: it is silent until asked, and its share of the MIDI IN buffer is capped. It also takes keys, knobs
-     and pads from the computer, so sessions on a unit can be scripted.
-  2. USB DRIVE speed (below): measure with the debug port first, then double-buffer the OUT endpoint or move the
-     packets in the interrupt. Target 700 KiB/s or more at full speed.
-  3. High speed: research spike. The core already came up at high speed on the unit (session 6). It needs
-     descriptors for both speeds (device qualifier, other-speed configuration), 512-byte bulk packets, and
-     isochronous bInterval in microframes. UAC1 at high speed is reported to need bInterval 4 on Windows'
-     usbaudio.sys (one report, not Microsoft's word); UAC2 is the standard route (in-box on Windows 10 1703+, macOS,
-     Linux; TinyUSB has it). Try both on the unit. FIFO budget: at high speed, eight audio channels (2 KiB
-     double-buffered), the drive (1 KiB) and MIDI (1 KiB, 512-byte bulk) exceed the core's 4 KiB; a likely answer
-     is the USB DRIVE page re-enumerating as a drive alone. The emulator's host has no high-speed rules yet: a
-     request for its agent. **Decided (2026-11-26, the desk study below):** UAC1 at full speed as now, UAC2 at
-     high speed, chosen by the speed the port negotiates; a USB SPEED setting (FULL, HIGH) for hosts that cannot
-     take UAC2 at high speed (Windows before 10 1703). Microsoft's OS 2.0 alternate enumeration could pick UAC1
-     for Windows 8.1-10 1607 automatically; not unless someone asks. Spike first (MIDI and the drive at high
-     speed, log "High speed: the spike"; passed on the unit 2026-11-27, log "High speed on the unit"), then UAC2
-     stereo (log "UAC2 stereo at high speed"), then the channels.
-  4. More channels: 8 from the unit to the computer, 2 from the computer to the unit (the user, 2026-11-25), on
-     Windows, macOS and Linux. Eight channels of 16 bits fit at full speed (784 bytes a frame); eight of 24 bits
-     need high speed. After step 3, since the class and speed decide the layout. How apps fill the extra channels
-     is for the API review. **Clarified (2026-11-27):** 18 channels to the computer, the mix and eight stereo
-     outputs (Main, Out 1-8), and stereo back; 16 bits for now; at high speed only (full speed cannot carry it:
-     49 frames of 36 bytes is over a full-speed packet's 1,023). Log "USB outputs".
-- USB DRIVE speed: about 155 KiB/s writing on the unit (round 4). With the SD card's multi-block writes at about
-  2,000 KiB/s, the time goes on USB: about 380 us a 64-byte packet, single-buffered (a NAK while the CPU empties
-  the FIFO; how soon the computer retries is the computer's). To measure before changing anything: the read
-  speed, and whether double buffering the OUT endpoint helps (the TRM is not clear that a second packet waiting
-  raises its own interrupt, the trap the IN side fell into). Measured 2026-11-25 (log, "USB DRIVE's time"):
-  the packets, both ways; double buffering is on branch usb-drive-speed. On the unit (2026-11-26, log "Which side
-  waits"): 0.20 MiB/s writing, 0.24 reading, and the computer is the slower side both ways (one packet per two
-  microframes). By port (log, "By port and with audio off"): on the CPU's controller with the unit's audio off,
-  0.67 MiB/s writing, 0.92 reading; the front port's chipset controller was the slowness. The SD card now overlaps
-  the USB transfer (log, "The card beside the packets"): on the unit 0.92 MiB/s writing and 1.02 reading (audio
-  off), 0.80 and 0.84 (on), near full speed's ceiling. Full speed is done; more needs high speed (step 3).
-  At high speed (USB SPEED HIGH, 2026-11-27, log "High speed on the unit"): 3.0 MiB/s writing, 6.9 reading, the
-  card the limit.
-  - Earlier plan: the user started a Claude session on the Windows PC with a read-only brief: raw sectors 0-63 and
-    the partition start over USB vs a card reader, a USBPcap capture of drive mount / playback / recording, and
-    scripted play / record tests. Debug from its evidence. Also ask whether STATUS showed a crash row.
+- Microsoft's OS 2.0 alternate enumeration could choose UAC1 for Windows 8.1 to 10 1607 automatically (the
+  high-speed decision of 2026-11-26, log "High speed: the desk study"); not unless someone asks.
 
 - USB IDs: the device uses TinyUSB's test vendor and product IDs (0xCAFE / 0x4011, `firmware/usb/usb.c`) until
   the pid.codes product ID (vendor 0x1209) is granted. The request is in, and its timing is pid.codes'; releases
@@ -678,12 +563,10 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
   computer's rate against the codec's crystal stays inside the 2000 ppm the resampler allows, and whether it
   clicks, is for the unit (checklist step 21). An app whose callback holds off the USB interrupt for more than
   about 2 ms would still cost packets.
-- USB DRIVE: the card's size from its CSD is checked only on the emulator's SDSC card (CSD 1.0); an SDHC or SDXC
-  card (CSD 2.0) is first read on the unit. Whether each computer's eject sends START STOP UNIT (which closes the
+- USB DRIVE: whether each computer's eject sends START STOP UNIT (which closes the
   page by itself) is to see on Windows, macOS and Linux; OK ends it either way, after 2 s with no writes. That
   covers a cache flushed within a second or so of the copy (macOS; Linux desktops mount removable FAT drives with
-  `flush`); a computer that holds writes longer would still lose them, so ejecting stays the safe way. Speed over full-speed USB is
-  unmeasured (checklist step 20).
+  `flush`); a computer that holds writes longer would still lose them, so ejecting stays the safe way.
 - SYNC polarity: POL IN RISE arms the pin's falling edge, as the stock RISE does, on the reading that the board
   inverts SYNC IN; nothing has shown that on a unit. Only the phase depends on it (by the other device's pulse
   width), not the tempo. A scope on the jack settles it (checklist step 17).
@@ -719,9 +602,6 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
 - Synth on the unit: measured 8 % idle, 10 % one note, 24 % eight notes (INIT), 25 % SUPERSAW two notes (eight
   voices), no dropouts; the worst case (30 % on the emulator) not yet measured there.
 - **DSP library speed (2026-11-26, log "The DSP library's speed"):**
-  - The SDK ships the library prebuilt by cl6x (owner's decision, 2026-11-26; log "The DSP library prebuilt by
-    cl6x"). Still open: the first tagged release that makes it on GitHub, and branch `ci-cl6x` (the trial
-    workflow), which can be deleted once that release has run.
   - GCC 13's tic6x back end pipelines no loop with a float multiply (its SPLOOP pass gives up on them: "We don't
     handle floating point multiplies yet"). Its selective scheduler crashes the compiler, and the list scheduler
     does not overlap the unrolled copies, so each value waits for its whole chain. Inline math in an app's own
@@ -735,13 +615,12 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     emulator; on the unit about 5,800 with the app stopped (USB DRIVE open), from about 13,000, and about 9,600
     while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
     firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
-- USB stack: the C6748's USB0 is a Mentor MUSB controller; a TinyUSB port (TinyUSB has a MUSB driver for
-  other TI parts) is plausible and unverified.
 - A fault in Enaga code called by an app (a host function given a bad pointer) currently counts as a kernel
   crash rather than the app's fault.
 - Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software
   watchdog; the C6748's hardware watchdog (TIMER64P1) would catch them by resetting the chip, which probably
-  also drops the power hold. Whether a reset on the unit switches it off or restarts Enaga is to be checked.
+  also drops the power hold. Whether a reset on the unit switches it off or restarts Enaga is to be checked
+  (branch `hw-watchdog`, waiting for checklist step 32).
 - Interrupt stack gap (firmware/start.s): GCC code is held to 16 KiB frames by the build; libgcc (prebuilt, small
   frames) and cl6x-built code are not checked. cl6x is not known to release frames early. An app that needs a
   bigger local array puts it in a static or on the heap.
@@ -2129,6 +2008,83 @@ On the emulator, the request computers send as a stream starts, SET_CUR of the e
   interfaces or endpoints is refused and logged on the status page as `USB REQ <type> <request> <value> <index>`
   (the first eight), so the next surprise shows itself. `tests/test_usb_audio.py` covers both.
 
+### Unit session 6: USB DRIVE and USB audio on Windows (2026-11-22/23)
+
+USB DRIVE and USB audio failed on the unit; both work since round 4 (below).
+Build under test: `a24ba51d` (branch `usb-audio-requests`, c9df676), card a 4 GB Toshiba microSDHC in a PNY
+adapter.
+- USB DRIVE: Windows lists the drive but asks to format it, with endless errors until the page is ended. Ending
+  it leaves the card unusable until the unit is switched off: `MOUNT 3 -2 00000010`, `SD CYCLED MOUNT 3` (ACMD41
+  no response after CMD8 answered). The size is right: `CSD 400E0032 5B590000`, `CSD 1D177F80 0A40008D`,
+  `CARD 7626752 SECTORS` (CSD 2.0, C_SIZE 7447). Ruled out: size, MSC offset handling, caches (sd_read copies
+  by CPU, no DMA). Untested ideas: what data Windows gets back (misaligned accesses in FIFO code, which the
+  emulator may not model as the C674x does; bulk IN on the real MUSB), and what leaves the card unanswering.
+- USB audio: after the request fix (9775a5e) the streams start (`USB AUDIO OUT ON`, `IN ON` / `OFF`), but a
+  video player playing to the unit still hangs; Audacity records silence (CHECK plays nothing unless STEP 1-3,
+  so that may be right). The `UA O.. I..` STATUS line never appeared: either packets never moved and the
+  streams were off when looked at, or a crash record took its row. Suspect: the SOF interrupt reaching the CPU
+  through the TI wrapper on the real chip (the emulator gates SOF by the core's INTRUSBE; ENAGA_USB0_SOURCES
+  includes USB bits 16-24).
+- Windows session's findings (`~/smpltrek-debug/FINDINGS.md` on the user's machine): over USB the 4,534 sectors
+  Windows got match the card reader's byte for byte. The failure is a 128-sector READ(10) cut short: 57,856 or
+  58,112 of 65,536 bytes (seven 8 KiB chunks, then 8 or 12 packets of the eighth), then the CSW (passed, residue
+  0), after 5 to 35 good reads; Windows waits 20 s, cancels, and the drive reports no medium. Every control
+  request answered OK. Isochronous: Windows completes its own URBs at once with USBD_STATUS_INVALID_PARAMETER
+  (0x80000300), 10 packets of 192 (OUT) or 196 (IN) bytes, ASAP: nothing reaches the wire. No MIDI device
+  appears in Windows at all (USB MIDI was only ever tested through WSL).
+- Fix tried for the drive: `process_epin_isr` wrote the next packet on every TX interrupt without checking the
+  FIFO had room; an extra TX interrupt with TXRDY still set overwrote an unsent packet and counted it, so a chunk
+  "finished" early. It now skips while TXRDY is set and counts the skips (`USB TX BUSY n` logged when the page
+  ends); drive read / write failures log the SD driver's code, command and status (`DRV R -3 C18 0008`). The
+  emulator never delivers such an interrupt, so `test_large_reads_as_windows_makes_them` (128-sector reads) is
+  coverage, not a reproduction.
+- Round 2 (`FINDINGS2.md`): **Windows ran the unit at high speed** (USB Device Tree Viewer, the xHCI trace's
+  DeviceSpeed 2). The core's POWER.HSENAB is on after reset and nothing cleared it (the original firmware writes
+  POWER = 0x40; TinyUSB only ORs SOFTCONN in), so the core chirped. At high speed the full-speed descriptors mean
+  other things: isochronous bInterval 1 is 125 us, so usbaudio's 10-packet URBs are not whole frames and the
+  stack rejects them (USBD_STATUS_INVALID_PARAMETER, never dispatched); bulk at 64 bytes is illegal there (the
+  drive's BABBLE). `enaga_usb_phy_start` now clears HSENAB. The drive's photo showed no USB TX BUSY line: the
+  TX guard (kept, harmless) was not the cause. Windows groups interfaces 0-3 as one usbaudio function (the AC
+  header's baInterfaceNr), so MIDI is usbaudio's, with no MIDI child; worth checking once audio works.
+- **The remount failure was the SD driver**: `sd_init` kept the RCA from the last start-up and sent it with
+  CMD55 before ACMD41; a card just reset answers CMD55 only for RCA 0, hence `MOUNT 3 -2 00000010` after every
+  USB DRIVE and the power-cycle retry. It now starts from RCA 0; `test_ok_ends_it` checks the CMD55 arguments in
+  the emulator's SD trace and fails on the old code.
+- The emulator now matches the hardware on both (done by its agent from our brief, 2026-11-23): POWER resets
+  to 0x20 (HSENAB on), each bus reset picks the speed from HSENAB and sets HSMODE, and `usb_state()` reports
+  `speed` and `high_speed_resets` (its host still sends only full-speed traffic); the card answers CMD55 only
+  for RCA 0 before CMD3 and only for its own RCA after. With the two firmware fixes reverted, `test_usb` and
+  five `test_usb_drive` tests fail; with them, all pass. `test_usb` also checks HSMODE and `high_speed_resets`.
+  Not asked for yet: high-speed rules in the host (512-byte bulk, bInterval in microframes, device qualifier),
+  needed only if Enaga moves to high speed on purpose.
+- Round 3 (`FINDINGS3.md`, build `ea4d223f`, 2026-11-23): the unit enumerates at Full-Speed, playback works at
+  the USB level (EP 0x03 OUT, all URBs succeed), apps survive USB DRIVE. Still failing:
+  - **USB DRIVE never mounts**: the drive sends INQUIRY's 36 bytes and then never its CSW (from plug-in; earlier,
+    a CSW then no sense data). Cause, from SPRUH79C 33.2.7.1.2.1.2: with double packet buffering TXPKTRDY clears
+    and the interrupt comes when a packet is *loaded*; when it is later sent there is no interrupt. TinyUSB's
+    MUSB port waits for FIFONOTEMPTY to clear before completing an IN transfer, so the completion never came
+    (at high speed the packet had usually gone before the ISR looked). Bulk endpoints are now single-buffered.
+    The emulator raises an interrupt as each packet leaves, so it could not show this (relay below).
+  - **Recording babbles**: 97.7 % of EP 0x83 IN packets end in BABBLE_DETECTED, two good packets every 134
+    frames, though the samples in the good ones are right and continuous (the packets carry 48 frames each).
+    Not explained. Diagnostics: STATUS LEFT / RIGHT choose `usb_audio_in_mode` (0 double-buffered with both halves
+    loaded and ISOUPDATE, as before; 1 one packet a frame with ISOUPDATE; 2 the same without; 3 single-buffered
+    without), shown as `M` on the UA line and taken when a stream starts; the stream's end logs
+    `IN M<mode> L<underruns> U<ring gaps>`. UNDERRUN is now cleared without writing TXPKTRDY back (the
+    read-modify-write committed a packet whenever both halves were full).
+  - For the emulator (via the user): with double packet buffering, a TX endpoint interrupts when TXPKTRDY
+    clears (at the load, if the other half is free), not again when the packet is sent.
+- Round 4 (build `9a4d6133`, 2026-11-23): **USB DRIVE works**: a 102 MB file copied to it and back is identical,
+  the drive mounts, ejects and keeps the apps. Writes ran at about 155 KiB/s (11 minutes), about the unit's
+  single-sector write speed, though the drive writes 16 sectors a command; the limit was not yet known (later logs,
+  from "USB DRIVE's time"). **USB audio works** in IN modes 1-3 (`L0 U0`) and fails in mode 0 (`U4006`: the ring emptied twice
+  as fast, so with two packets pending the core sent more than one a frame, which is the babble). Playback no
+  longer hangs the player; the meters follow it. Now fixed at one packet a frame, double-buffered, with
+  ISOUPDATE; the selector is gone, and the end of a recording logs `USB AUDIO IN L<underruns> U<ring gaps>`.
+  One packet a frame needs the SOF handled within a frame, which an app callback longer than 1 ms prevented
+  (`test_a_heavy_callback_does_not_cost_packets`: a quarter of the packets empty, samples lost), so the USB
+  interrupt now nests in the app's callback, as the watchdog, UARTs and SYNC IN already did.
+
 ### Version 0.3.0
 
 `VERSION` in `firmware/build.py`, `ENAGA_VERSION`, the USB device release (`bcdDevice` 0x0030), the README and the
@@ -3369,3 +3325,26 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
   stages them with the runner, `usb_debug.py` and the apps as `build/unit-card/unit-tests/`. The emulator's debug
   transport moved from the tests to `tools/emulate.py` (`EmulatorTransport`) for this.
 - **On a unit:** not yet; the next session can start with `python unit_test.py` in `unit-tests/`.
+
+### Tests on GitHub, and the code review's small leftovers (2026-11-30)
+
+- **Tests on pull requests:** `.github/workflows/test.yml` runs `tests/run.py` on pull requests and pushes to main,
+  with smpltrek-re checked out at a pinned commit (`SMPLTREK_RE_REF`, bumped when the tests need a newer
+  emulator). The toolchain and TI's compiler come from the release workflow's caches (same keys). The emulator
+  disassembles with its own repository's `tools/tic6x`, so the job links Enaga's there. A missing tool makes tests
+  skip rather than fail, so the job fails on any skip but one: `test_toolchain`'s check of what was built, which
+  finds nothing in the empty folder `tests/run.py` gives each file. Tried locally against a fresh clone at the
+  pinned commit: 36 of 36 files pass; GitHub has not run it yet.
+- **Apps beyond the menu's 24:** `apps_scan` counts every app folder and keeps the first `max`; with more than 24
+  the menu says `24 OF n APPS SHOWN` under its title (unless another message is showing) and logs it
+  (`test_apps_beyond_the_menus_24_are_counted`, 26 copies of TONE).
+- **SYNC IN's minimum interval:** an edge within 50 ms of the last one counted is ignored (bounce, a glitch); 50
+  ms is 600 BPM at 2 pulses a beat, twice `TEMPO_MAX`. The original firmware takes at most one edge a millisecond
+  (its 1 ms Clock, smpltrek-re HW-31). `test_sync_in_edges_closer_than_50_ms_are_ignored`: a burst of four
+  pulses 5 ms apart counts once.
+- **One version number:** `VERSION` in `firmware/build.py` is the only place; the build passes `ENAGA_VERSION`
+  and `ENAGA_BCD_DEVICE` (USB's bcdDevice, 0xJJMN) to the C code, and kernel.h refuses to build without them.
+  The tests take it from `build.VERSION` too, and `test_usb` checks bcdDevice. The README's and
+  getting-started's versions are still edited by hand at a release.
+- **Open items tidied:** unit session 6 moved here as a log entry (above, before 0.3.0); the finished USB work plan,
+  USB DRIVE's speed, the TinyUSB port and the prebuilt DSP library's first release taken out.
