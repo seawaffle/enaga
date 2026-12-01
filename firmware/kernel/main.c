@@ -301,9 +301,13 @@ static void status_page(u32 ms)
     gfx_text(0, 12, app_status, 15);
     if (app_name[0]) gfx_text(0, 21, app_name, 10);
     if (crash_reason[0]) gfx_text(0, 30, crash_reason, 15);
-    if (crash_efr) {                          /* the exception that dropped the app: PC, EFR, IERR */
+    if (crash_efr) {                          /* the exception that dropped the app: PC, EFR's flag, IERR */
+        /* EFR as a letter: S software (SWE, bit 0), I internal (bit 1, with IERR), E external (bit 30: the backstop),
+         * N NMI (bit 31) */
+        char flag[2] = {crash_efr & 1u ? 'S' : crash_efr & 2u ? 'I' : crash_efr & (1u << 30) ? 'E'
+                        : crash_efr & (1u << 31) ? 'N' : '?', 0};
         gfx_hex(0, 39, crash_pc, 8, 12);
-        gfx_hex(54, 39, crash_efr, 1, 12);
+        gfx_text(54, 39, flag, 12);
         gfx_hex(66, 39, crash_ierr, 3, 12);
     } else if (usb_audio_out_streaming() || usb_audio_in_streaming() || usb_audio_out_packets || usb_audio_in_packets) {
         /* USB audio: packets from the computer (O) and to it (I) since start-up, each streaming direction bright */

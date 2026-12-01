@@ -7,7 +7,7 @@ import re
 
 CASES = (("STEP1", "main crash", 5.0), ("STEP2", "audio crash", 5.0), ("STEP3", "CPU EXCEPTION", 5.0),
          ("STEP4", "CPU EXCEPTION", 5.0), ("STEP5", "APP NOT RESPONDING", 5.0), ("STEP6", "APP HUNG IN AUDIO", 5.0),
-         ("STEP10", "APP NOT RESPONDING", 10.0), ("STEP11", "APP HUNG, INTERRUPTS OFF", 5.0))
+         ("STEP10", "APP NOT RESPONDING", 10.0), ("STEP11", "APP HUNG, IRQS OFF", 5.0))
 
 
 def run(u):

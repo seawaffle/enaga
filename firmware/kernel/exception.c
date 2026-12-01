@@ -99,7 +99,7 @@ static void backstop_tripped(u32 pc)
     crash_pc = pc;
     crash_efr = exception_record[1];
     crash_ierr = exception_record[2];
-    apps_drop("APP HUNG, INTERRUPTS OFF");
+    apps_drop("APP HUNG, IRQS OFF");
     irq_unwind();
     watchdog_feed();                          /* the tick comes back before the kernel loop feeds it */
     exception_resume(kernel_loop, KERNEL_SP);

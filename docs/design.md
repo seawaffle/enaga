@@ -3446,8 +3446,8 @@ caught another way.
 - **Restarted by the tick:** every 10 ms tick restarts the count (`backstop_timer_restart`, counted in
   `backstop_kicks`). So the event comes only once the tick has stopped for 500 ms: never in normal running, and when
   it comes it is a hang, never resumed. The exception path (`exception.c` `backstop_tripped`):
-  - an app's hang (PC in the app window, or Enaga running for the app) drops the app as `APP HUNG, INTERRUPTS OFF`,
-    with EFR `40000000` (EXF, bit 30) and the PC on the status page;
+  - an app's hang (PC in the app window, or Enaga running for the app) drops the app as `APP HUNG, IRQS OFF`, short
+    enough for the status page's 21 characters, which shows `E` for EFR's EXF (bit 30) beside the PC;
   - Enaga's own is the crash screen, `INTERRUPTS OFF`.
 
   500 ms is under the main-loop watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
