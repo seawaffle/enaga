@@ -47,6 +47,12 @@ What an app needs:
 - `source.commit`: the full commit hash to build. To publish a new version, open a pull request that changes it.
 - `source.path`: the app's folder within the repository.
 
+Enaga's own examples are entries too, with only a `path`: they're built from the same release's tree.
+
+Each release from 0.4.0 on gets its own build of every app, for the newest three releases; an app that doesn't
+build for an older release, because it uses something newer, is simply not offered for it. The pull request's
+checks build your app with the current Enaga and start it on the emulator.
+
 ## Review
 
 A maintainer reads the source before merging. Enaga already keeps an app's writes to its own folder, `/SAMPLES` and

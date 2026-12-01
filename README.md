@@ -10,6 +10,8 @@ display and a real-time audio callback, and recovers cleanly if it crashes.
 card, the synth example and the Enaga menu with app switching have all run on a unit (four sessions so far,
 docs/hardware.md "Checks on a unit"); everything is also tested on an emulator. The app interface
 (`include/enaga/abi.h`) is provisional until 1.0.
+The site, [seawaffle.github.io/enaga](https://seawaffle.github.io/enaga/), has the guide for owners, apps to
+install from the browser, and the unit's screen and controls over USB (its source is in `website/`).
 The app interface is documented in [docs/api.md](docs/api.md); the design and plan are in
 [docs/design.md](docs/design.md); the hardware facts Enaga relies on are in [docs/hardware.md](docs/hardware.md),
 most of them established by [smpltrek-re](https://github.com/seawaffle/smpltrek-re). A unit's log, screen and

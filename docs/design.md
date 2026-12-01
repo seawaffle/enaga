@@ -3391,3 +3391,39 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
   scripts); `unit_test.py` run in a checkout kept packages built from older sources in `build/unit-tests/packages`
   (it now clears that cache each run); and a key sent while an app holds the main loop gets no answer until the
   app is dropped (the script expects that for STEP 10).
+
+### The site: seawaffle.github.io/enaga (2026-11-30)
+
+The user's decisions: a site at seawaffle.github.io/enaga, Docusaurus (as Hako's), owner docs written fresh, and a
+central app catalogue built from source. The look came out of three drafts (the first rejected as looking
+generated): the screen's 16 greys, warmed, as the whole palette (light takes its ground from the top of the ramp,
+dark from the bottom), teal from the unit's arrow keys for links and main buttons, Geologica, and only real screens
+from the emulator.
+
+- **website/**: Docusaurus 3.9 (`npm ci`, `npm run build`), baseUrl `/enaga/`, broken links fail the build. The
+  guide: What Enaga is; for owners, Install, The menu and settings, Get apps, Copy apps by hand, USB, Going back,
+  FAQ; for developers, Your first app, Testing without a unit, The debug port, Adding an app to the Apps page.
+  `docs/*.md` stay the developer reference, linked from there. `tools/site_screens.py` takes the screenshots
+  (128 x 128 PNGs, shown with square pixels) on the emulator.
+- **Connect** (`static/connect/`): the unit's screen live on a drawing of the panel, each control where
+  smpltrek-re's emulator panel places it (its coordinate table, copied, and its way of placing by centre in panel
+  units), keys, knobs (drag, scroll, push) and pads from the mouse or the keyboard (the keys `tools/screen` uses),
+  apps sent to try or install, the screen saved as a PNG. It uses `tools/screen/debug_port.js`, which the build
+  copies in (one client, still tested by `test_screen_page`), through `static/shared/unit.js` (finding the debug
+  port, in words for an owner). The plain pages share the docs' look and theme choice (`static/shared/site.css`,
+  `site.js`, Docusaurus's `theme` key).
+- **The catalogue**: `catalogue/<FOLDER>.json` per app (the five examples to start with), its source an in-repository
+  path or a repository and a pinned commit. `tools/catalogue.py check` validates and starts each on the emulator
+  (`test_catalogue`, so pull requests run it); `site OUT` builds every app for the newest three releases from
+  v0.4.0, each with that release's own build_app.py from `git archive` of its tag and this checkout's compiler, and
+  writes `index.json`, the packages and each app's screen. The **Apps** page (`static/apps/`) lists them, offers
+  each release's download, and sends the unit's matching build, after checking its size and SHA-256, to try or
+  install. Packages are served from the site itself, so no cross-origin fetch is needed. 0.4.0 speaks debug
+  protocol 2, so units on it get downloads only; sending needs protocol 7.
+- **Publishing**: `.github/workflows/site.yml` builds the catalogue (toolchain, cl6x and the emulator, as the tests
+  do) and the site, and deploys to Pages, on pushes to main that touch the site, the catalogue or the examples;
+  `release.yml` starts it after publishing a release, so that release's builds appear. Pages has to be switched to
+  GitHub Actions in the repository's settings first.
+- **Left open**: apps that need data files on the card (sample packs) can't install from the browser, since
+  protocol 7 sends one package; the Connect panel's layout is the emulator's, not checked against a unit; the
+  old `tools/screen` page stays for use without the site.

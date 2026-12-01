@@ -12,7 +12,8 @@ browser, then install it if you like it.
 You need:
 - Chrome or Edge on a computer. The page talks to the unit with Web MIDI, which Safari and Firefox don't offer for
   this.
-- The unit on USB, with Enaga running.
+- The unit on USB, running a release of Enaga after 0.4.0. Enaga 0.4.0 can't receive apps over USB: download
+  them from the page instead and [copy them to the card](./copying-apps.md).
 
 When the browser asks whether the page may use MIDI devices, allow it.
 

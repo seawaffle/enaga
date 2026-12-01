@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  actions: write                               # to start the Site workflow once the release is out
 
 env:
   CGT_VERSION: 8.5.0.LTS
@@ -99,3 +100,9 @@ jobs:
           For writing apps: enaga-sdk-${GITHUB_REF_NAME}.zip and enaga-toolchain-${GITHUB_REF_NAME}-linux-x86_64.tar.xz
           (docs/getting-started.md in the SDK). The toolchain's source, GCC and binutils (GPLv3) with GMP, MPFR,
           MPC and ISL, is enaga-toolchain-${GITHUB_REF_NAME}-source.tar."
+
+      # The site's Apps page builds every app for each release: rebuild it now there is one more.
+      - name: Rebuild the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --ref main --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,12 @@
+{
+  "name": "Widgets",
+  "folder": "WIDGETS",
+  "author": "The Enaga project",
+  "licence": "MIT",
+  "kind": "example",
+  "summary": "A tour of the UI toolkit, for app developers.",
+  "description": "Lists, grids, parameter pages and more from <enaga/ui.hpp>, on seven pages chosen with F2 to F8.",
+  "source": {
+    "path": "examples/widgets"
+  }
+}
