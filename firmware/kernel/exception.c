@@ -9,9 +9,12 @@
  * own code. The app is dropped exactly as when it calls fatal() (from either context), the reason and the
  * faulting PC are kept for Enaga's status page, and the kernel loop continues on a fresh stack. Anything else
  * is a kernel crash: audio is silenced and muted, the crash screen shows what happened, and the unit waits for
- * the power key. Only internal and software exceptions are enabled (TSR.GEE); a bad data pointer does not
+ * the power key. Internal, software and external exceptions are enabled (TSR.GEE, XEN); the only external one is
+ * the watchdog's backstop (watchdog.c, backstop_tripped below). A bad data pointer does not
  * trap on this chip (a read returns garbage). Enaga state a host function was changing when it failed is left
  * as it was; the drop resets the file service (files_reset_pending) and the interrupt state (irq_unwind). */
+
+#define EFR_EXF 2u                            /* an external exception: the backstop's timer (watchdog.c) */
 
 u32 exception_record[6];
 u64 exception_stack[1024];                    /* 8 KiB; start.s starts SP at its last 8-byte slot */
@@ -39,6 +42,7 @@ void kernel_crash(const char *reason)
     u32 down_since = 0;
     int down = 0;
     irq_global_disable();
+    backstop_stop();                          /* waiting here with interrupts off is meant */
     kernel_crashed = 1;
     audio_silence_now();
     codec_mute();
@@ -80,9 +84,29 @@ static int app_context(void)                  /* was Enaga running for the app w
     return irq_active == 1 && audio_in_callback;   /* the audio interrupt, in the callback; a nested handler is Enaga's */
 }
 
+/* The backstop's exception (EFR = EXF alone) that start.s did not resume: the tick is stale, so interrupts have been
+ * off (or one handler has run) for the backstop's limit, or the interrupted code could not be resumed (NTSR.IB). An
+ * app's hang drops the app as the watchdog does; the interrupt state is put back (irq_unwind: IER, no handler
+ * running) and exception_resume turns GIE on again for the kernel loop. */
+static void backstop_tripped(u32 pc)
+{
+    int app = ((app_current || app_busy) && pc >= ENAGA_APP_BASE && pc < ENAGA_APP_LIMIT) || app_context();
+    irq_event_clear(BACKSTOP_EVENT);          /* or EXCEP is taken again as soon as NMIE is back */
+    if (!backstop_tick_stale()) kernel_crash("EXCEPTION NOT RESUMABLE");
+    if (!app) kernel_crash("INTERRUPTS OFF");
+    crash_pc = pc;
+    crash_efr = exception_record[1];
+    crash_ierr = exception_record[2];
+    apps_drop("APP HUNG, INTERRUPTS OFF");
+    irq_unwind();
+    watchdog_feed();                          /* the tick comes back before the kernel loop feeds it */
+    exception_resume(kernel_loop, KERNEL_SP);
+}
+
 void enaga_exception(void)
 {
     u32 pc = exception_record[0];
+    if (exception_record[1] == EFR_EXF) backstop_tripped(pc);
     if (((app_current || app_busy) && pc >= ENAGA_APP_BASE && pc < ENAGA_APP_LIMIT) || app_context()) {
         crash_pc = pc;
         crash_efr = exception_record[1];

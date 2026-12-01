@@ -356,6 +356,7 @@ static void shutdown_with(const char *text)
     delay_us(50000);
     power_off();
     irq_global_disable();                     /* if the rail stays up, the watchdog would replace BYE with a crash */
+    backstop_stop();                          /* and so would the backstop */
     for (;;)
         ;
 }

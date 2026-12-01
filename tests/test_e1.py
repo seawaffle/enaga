@@ -82,7 +82,8 @@ class E1(unittest.TestCase):
             self.assertEqual((report["audio_status"], report["audio_codec_errors"]), (0, 0))
             blocks, ticks = report["audio_blocks"], emu.word("watchdog_ticks")
             self.assertGreater(blocks, 100)
-            self.assertEqual(report["interrupts"], blocks + ticks)   # audio blocks and the watchdog's tick
+            # Audio blocks and the watchdog's tick; the backstop's exceptions too if the emulator counts them as entries.
+            self.assertIn(report["interrupts"] - blocks - ticks, (0, emu.word("backstop_checks")))
             emu.run(10 * BLOCK_CYCLES)
             self.assertIn(emu.report()["audio_blocks"] - blocks, range(9, 12))   # one interrupt per block
             emu.run(100 * MS)
@@ -290,6 +291,85 @@ class E1(unittest.TestCase):
             self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", "APP NOT RESPONDING"))
             self.assertEqual(report["log"][-3:], ["hang init", "FATAL", "APP NOT RESPONDING"])
             self.assert_recovered(emu)
+
+    def test_the_backstop_checks_the_tick_and_resumes(self):
+        """TIMER64P2's event every 250 ms is taken as an external exception; with the tick running, start.s counts it
+        and returns to the interrupted code: the app keeps running and its audio with it."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            self.assertEqual(emu.word("backstop_running"), 1)
+            checks, blocks = emu.word("backstop_checks"), emu.report()["audio_blocks"]
+            self.assertIsNone(emu.run(1000 * MS)["error"])
+            self.assertIn(emu.word("backstop_checks") - checks, range(3, 6))
+            report = emu.report()
+            self.assertTrue(report["app_running"])
+            self.assertEqual(emu.word("kernel_crashed"), 0)
+            expected = 1000 * MS // BLOCK_CYCLES
+            self.assertIn(report["audio_blocks"] - blocks, range(expected - 3, expected + 3))
+            words = samples(emu)[-1024:]
+            self.assertTrue(all(abs(v / 2 ** 31 - 0.5) < 1e-6 for v in words))   # the app's level, uninterrupted
+
+    def test_the_backstop_drops_an_app_hung_with_interrupts_off(self):
+        """STEP 11 clears GIE and loops: the tick stops, so the software watchdog can't see it; the backstop finds the
+        tick stale within 500-750 ms, drops the app, and the kernel loop goes on with interrupts on."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 10, True)
+            self.assertIsNone(emu.run(20 * MS)["error"])
+            self.assertEqual(emu.report()["log"][-1], "interrupts off")
+            ticks = emu.word("watchdog_ticks")
+            self.assertIsNone(emu.run(400 * MS)["error"])
+            self.assertEqual(emu.word("watchdog_ticks"), ticks)                    # the tick is stopped
+            self.assertTrue(emu.report()["app_running"])                           # not yet
+            emu.key(STEP1 + 10, False)
+            self.assertIsNone(emu.run(500 * MS)["error"])
+            report = emu.report()
+            self.assertFalse(report["app_running"])
+            self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", "APP HUNG, INTERRUPTS OFF"))
+            self.assertEqual(report["log"][-2:], ["FATAL", "APP HUNG, INTERRUPTS OFF"])
+            pc = emu.word("crash_pc")
+            self.assertEqual(emu.word("crash_efr"), 2)                             # EFR.EXF alone
+            self.assertTrue(build_app.BASE <= pc < build_app.LIMIT, hex(pc))
+            self.assert_recovered(emu)
+            checks = emu.word("backstop_checks")                                   # still armed, resuming again
+            self.assertIsNone(emu.run(600 * MS)["error"])
+            self.assertGreaterEqual(emu.word("backstop_checks") - checks, 2)
+            self.assertGreater(emu.word("watchdog_ticks"), ticks + 50)
+
+    def test_the_backstop_survives_an_exception_in_the_audio_callback(self):
+        """Interrupt entry clears TSR.XEN; the exception that drops an app failing in its audio callback saves that
+        TSR, and the kernel loop must not inherit it (exception_resume sets XEN): the backstop still resumes.
+        Handlers set XEN themselves (isr_common)."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 3, True)
+            self.assertIsNone(emu.run(50 * MS)["error"])
+            emu.key(STEP1 + 3, False)
+            self.assertEqual(emu.report()["crash_reason"], "CPU EXCEPTION")
+            checks = emu.word("backstop_checks")
+            self.assertIsNone(emu.run(600 * MS)["error"])
+            self.assertGreaterEqual(emu.word("backstop_checks") - checks, 2)
+
+    def test_the_backstop_shows_the_crash_screen_when_enaga_hangs_with_interrupts_off(self):
+        # Fault injection: GIE cleared and a branch to itself in unused Enaga RAM, through Enaga's own pad callback.
+        raw = self.assemble("offhang", "\tmvc .S2 csr, b0\n\tand .S2 -2, b0, b0\n\tmvc .S2 b0, csr\n"
+                                       "0:\tb .S2 0b\n\tnop 5\n")
+        with Emulation() as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.cpu.write(NOWHERE, raw)
+            emu.cpu.write(emu.names["pad_callback"], struct.pack("<I", NOWHERE))
+            emu.cpu.uart_receive(1, bytes([0xB0, 0x10, 0x00]))
+            self.assertIsNone(emu.run(400 * MS)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 0)                        # not before 500 ms
+            self.assertIsNone(emu.run(500 * MS)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 1)
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])
+            record = struct.unpack("<6I", emu.cpu.read(emu.names["exception_record"], 24))
+            self.assertEqual(record[1], 2)                                         # EFR.EXF
+            self.assertTrue(NOWHERE <= record[0] < NOWHERE + len(raw), hex(record[0]))
+            self.assertEqual(emu.word("backstop_running"), 0)                      # the crash screen stopped it
+            self.assertIsNone(emu.run(1000 * MS)["error"])                         # and waits, interrupts off,
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])   # with no second crash
 
     def test_watchdog_shows_the_crash_screen_when_enaga_hangs(self):
         # Fault injection: a branch to itself in unused Enaga RAM, reached through Enaga's own pad callback.

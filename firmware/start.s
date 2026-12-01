@@ -251,6 +251,9 @@ vectors:
 ; so nothing live may sit there across the call. ILC/RILC at words 2-3, the registers at 4-53, and the
 ; vector's B0/B1 pushes above the frame.
 isr_common:
+	mvc .S2 tsr, b0                 ; TSR.XEN, which interrupt entry clears: the backstop covers handlers too
+	or .L2 8, b0, b0                ; (B IRP restores TSR from ITSR)
+	mvc .S2 b0, tsr
 	addk .S2 -216, b15
 	stw .D2T1 a0, *+b15[4]
 	stw .D2T1 a1, *+b15[5]
@@ -375,13 +378,64 @@ isr_return:
 	nop 4
 
 ; NMI and exceptions (SPRUFE8B chapter 6; bit values as SYS/BIOS ti/sysbios/family/c64p/Exception.xdc).
-; The faulting context is never resumed, so only what the report needs is saved: NRP, EFR, IERR, NTSR, the
-; stack pointer and B3 into exception_record (B0/B1 are pushed on the old stack first to free them). Then a
-; dedicated stack and enaga_exception (kernel/exception.c), which drops a faulting app or shows the kernel
-; crash screen; it does not return.
+;
+; First the backstop (kernel/watchdog.c): TIMER64P2's event as an external exception, EFR = EXF (2) alone. When
+; the interrupted code can be resumed (NTSR.IB clear) and the 10 ms tick ran within backstop_limit, it counts
+; backstop_checks, clears the event's flag (EVTCLR0 bit 25) and EFR.EXF, and returns with B NRP, which restores
+; TSR from NTSR (GIE as it was) and sets NMIE again. Only B0-B2 are used, pushed below the interrupted stack
+; pointer past the same 16 KiB gap as the interrupt vectors ("Interrupt stack gap" above): the backstop comes
+; anywhere, every 250 ms.
+;
+; Anything else, or a stale tick, is a fault: the faulting context is never resumed, so only what the report
+; needs is saved: NRP, EFR, IERR, NTSR, the stack pointer and B3 into exception_record (B0/B1 are pushed on the
+; old stack first to free them). Then a dedicated stack and enaga_exception (kernel/exception.c), which drops a
+; faulting app or shows the kernel crash screen; it does not return.
 nmi_entry:
+	addk .S2 -16384, b15            ; the interrupt stack gap
 	stw .D2T2 b0, *b15--[2]
 	stw .D2T2 b1, *b15--[2]
+	stw .D2T2 b2, *b15--[2]
+	mvc .S2 efr, b0
+	cmpeq .L2 2, b0, b1             ; EXF alone: the backstop's timer
+  [!b1]	b .S2 nmi_fault
+	mvc .S2 ntsr, b0
+	extu .S2 b0, 16, 31, b2         ; NTSR.IB (bit 15): not resumable
+	nop 3
+  [b2]	b .S2 nmi_fault
+	mvkl .S2 watchdog_tick_tsc, b0
+	mvkh .S2 watchdog_tick_tsc, b0
+	ldw .D2T2 *b0, b1
+	mvkl .S2 backstop_limit, b2
+	mvkh .S2 backstop_limit, b2
+	ldw .D2T2 *b2, b2               ; (the branch above, if taken, lands before this; its delay slots only load)
+	mvc .S2 tscl, b0
+	nop 3
+	sub .L2 b0, b1, b0              ; time-stamp ticks since the last tick
+	cmpgtu .L2 b0, b2, b1
+  [b1]	b .S2 nmi_fault                 ; stale: a hang with interrupts off
+	mvkl .S2 backstop_checks, b0
+	mvkh .S2 backstop_checks, b0
+	ldw .D2T2 *b0, b1
+	nop 2                           ; the last delay slots of the branch above
+	nop 2
+	add .L2 1, b1, b1
+	stw .D2T2 b1, *b0
+	mvkl .S2 0x01800040, b0         ; EVTCLR0
+	mvkh .S2 0x01800040, b0
+	mvkl .S2 0x02000000, b1         ; event 25
+	mvkh .S2 0x02000000, b1
+	stw .D2T2 b1, *b0
+	mvk .S2 2, b0
+	mvc .S2 b0, ecr                 ; EFR.EXF cleared
+	ldw .D2T2 *++b15[2], b2
+	ldw .D2T2 *++b15[2], b1
+	ldw .D2T2 *++b15[2], b0
+	b .S2 nrp
+	addk .S2 16384, b15             ; the interrupted SP again
+	nop 4
+nmi_fault:
+	ldw .D2T2 *++b15[2], b2         ; back to B0/B1 pushed, as the record expects
+	nop 4
 	mvkl .S2 exception_record, b0
 	mvkh .S2 exception_record, b0
 	mvc .S2 nrp, b1
@@ -392,7 +446,7 @@ nmi_entry:
 	stw .D2T2 b1, *+b0[2]
 	mvc .S2 ntsr, b1
 	stw .D2T2 b1, *+b0[3]
-	addk .S2 16, b15                ; the stack pointer before the two pushes
+	addk .S2 16400, b15             ; the stack pointer before the two pushes and the gap
 	stw .D2T2 b15, *+b0[4]
 	stw .D2T2 b3, *+b0[5]
 	mvkl .S2 exception_stack + 8184, b15   ; the last 8-byte slot of the 8 KiB stack (*SP is writable)
@@ -405,13 +459,20 @@ nmi_entry:
 	nop 5
 
 ; void exception_resume(void (*fn)(void), u32 sp): leave exception context into fn on a fresh stack. EFR and
-; IERR are cleared (ECR, IERR = 0); B NRP restores TSR from NTSR and sets NMIE again.
+; IERR are cleared (ECR, IERR = 0). NTSR gets GIE, GEE and XEN and loses INT, as fn is main context: interrupts on
+; even when the code that failed had cleared GIE (an app hung with interrupts off, caught by the backstop), and
+; external exceptions on even when it failed inside a handler (interrupt entry clears XEN). B NRP restores TSR
+; from NTSR and sets NMIE again.
 	.global exception_resume
 exception_resume:
 	mvc .S2 efr, b0
 	mvc .S2 b0, ecr
 	mvk .S2 0, b0
 	mvc .S2 b0, ierr
+	mvc .S2 ntsr, b0
+	clr .S2 b0, 9, 9, b0            ; INT
+	or .L2 13, b0, b0               ; GIE, GEE, XEN
+	mvc .S2 b0, ntsr
 	mvc .S2X a4, nrp
 	mv .L2 b4, b15
 	b .S2 nrp
@@ -425,12 +486,13 @@ irp_read:
 	mv .L1X b0, a4
 	nop 4
 
-; void exceptions_enable(void): TSR.GEE, so internal and software exceptions are taken (external ones, XEN,
-; stay off: no event is routed to EXCEP).
+; void exceptions_enable(void): TSR.GEE and TSR.XEN, so internal, software and external exceptions are taken.
+; Only the backstop's timer event is routed to EXCEP (kernel/irq.c irq_exception_route), and only once
+; the backstop starts.
 	.global exceptions_enable
 exceptions_enable:
 	mvc .S2 tsr, b0
-	or .L2 4, b0, b0
+	or .L2 12, b0, b0
 	mvc .S2 b0, tsr
 	b .S2 b3
 	nop 5

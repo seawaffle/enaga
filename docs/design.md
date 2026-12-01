@@ -611,10 +611,12 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     emulator; on the unit about 5,800 with the app stopped (USB DRIVE open), from about 13,000, and about 9,600
     while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
     firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
-- Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software
-  watchdog; the C6748's hardware watchdog (TIMER64P1) would catch them by resetting the chip, which probably
-  also drops the power hold. Whether a reset on the unit switches it off or restarts Enaga is to be checked
-  (branch `hw-watchdog`, waiting for checklist step 32).
+- Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software watchdog. The
+  backstop (log "The backstop", branch `exception-backstop`) catches them with a timer event taken as an exception,
+  instead of the hardware watchdog (branch `hw-watchdog`, not merged: once armed it can't be stopped, which rules out
+  handing the chip to the original firmware). Waiting for smpltrek-re's emulator to model external exceptions
+  (`build/briefs/BRIEF-emulator-external-exception.md`), then checklist step 32. Still uncaught: the CPU stalled on a
+  bus access, and code that rewrites the interrupt controller or TIMER64P2.
 - Interrupt stack gap (firmware/start.s): GCC code is held to 16 KiB frames by the build; libgcc (prebuilt, small
   frames) and cl6x-built code are not checked. cl6x is not known to release frames early. An app that needs a
   bigger local array puts it in a static or on the heap.
@@ -3427,3 +3429,53 @@ from the emulator.
 - **Left open**: apps that need data files on the card (sample packs) can't install from the browser, since
   protocol 7 sends one package; the Connect panel's layout is the emulator's, not checked against a unit; the
   old `tools/screen` page stays for use without the site.
+
+### The backstop, instead of the hardware watchdog (2026-11-30)
+
+The user's decision: Enaga is to hand the chip over to the original firmware from its menu (an owner switching
+between apps and the stock instrument, as [Hako](https://github.com/chalkwalk/hako)'s STOCK does). The hardware
+watchdog (branch `hw-watchdog`) rules that out: once armed, only a chip reset stops TIMER64P1, and the original
+firmware uses TIMER64P1 itself (its codec PLL trim). So that branch is not merged, and hangs with interrupts off are
+caught another way.
+
+- **The route** (`kernel/irq.c` `irq_exception_route`): the interrupt controller's exception combiner sends an event
+  whose EXPMASK bit is clear to the CPU's exception input (EXCEP), and the CPU takes an external exception with
+  TSR.GEE and TSR.XEN set whatever GIE says. `exceptions_enable` now sets XEN. The event is TIMER64P2's (25,
+  `hal/timer.c` `backstop_timer_start`), every 250 ms, in the dual 32-bit unchained mode TIMER64P0 already uses; its
+  input is believed to be 186 MHz, which only sets how often it looks.
+- **The check** (`start.s` `nmi_entry`): with EFR = EXF alone and NTSR.IB clear, it compares the time-stamp counter
+  with the last 10 ms tick's (`watchdog_tick_tsc`). Within 500 ms (`backstop_limit`) it counts `backstop_checks`,
+  clears the event's flag and EFR.EXF, and returns with B NRP, using B0-B2 only. Otherwise the exception path
+  (`exception.c` `backstop_tripped`): an app's hang (PC in the app window, or Enaga running for the app) drops it as
+  `APP HUNG, INTERRUPTS OFF`, with EFR 2 and the PC on the status page; Enaga's own is the crash screen,
+  `INTERRUPTS OFF` (or `EXCEPTION NOT RESUMABLE` for a fresh tick with NTSR.IB set). 500 ms is under the main-loop
+  watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
+- **Three things found on the way.** Interrupt entry clears TSR.XEN, so `isr_common` sets it again: handlers,
+  the app's audio callback among them, are covered too. An exception taken in a handler saves XEN off in NTSR, and
+  `exception_resume` restored that into the kernel loop: after an app failed in its audio callback, the backstop
+  stayed off for good. It now sets GIE, GEE and XEN in NTSR and clears INT, as the kernel loop is main context. GIE
+  matters for the backstop's own drop, since the app that hung had cleared it. And `nmi_entry` pushed below the
+  interrupted SP with no gap: harmless while every exception was fatal, not once one comes every 250 ms anywhere.
+  It now skips the same 16 KiB as the interrupt vectors.
+- **STATUS** `BACKSTOP ON CHECKS <n>` (debug port, `usb-debug.md`), so a unit shows the exception taken and
+  resumed on the chip.
+- **Stopped** (`backstop_stop`) by the crash screen and the switch-off, which wait with interrupts off on purpose,
+  and to be stopped before a hand-over to the original firmware. `fault()`'s waits come before it starts.
+- **What it doesn't catch,** where the hardware watchdog would have: the CPU stalled on a bus access that never
+  completes, a hang in the exception handler (NMIE is off there), code that rewrites the interrupt controller or
+  TIMER64P2. And it can't restart a unit that has locked up completely. The crash screen waits for POWER as before.
+- **Tests:** smpltrek-re's emulator stores EXPMASK but raises no external exception yet (relayed:
+  `build/briefs/BRIEF-emulator-external-exception.md`). Checked against a scratch copy of the emulator with a
+  stand-in model (IFR bit 1 for a pending EXCEP, taken whatever GIE says): all 38 files pass. On the emulator as it
+  is, everything passes except test_e1's four backstop tests and `test_unit_scripts`, because STEP 11 hangs the
+  emulated unit for good. The tests:
+  - the checks resume about 4 a second with the app and its audio running;
+  - the crash app's STEP 11 (from `hw-watchdog`: GIE cleared, a loop) is dropped 500-750 ms in, with the tick
+    stopped meanwhile, and the kernel loop and the backstop go on;
+  - after an exception in the audio callback, the backstop still resumes;
+  - injected Enaga code with GIE cleared ends on the crash screen, which then waits a second with no second crash;
+  - `crash_recovery` on the unit has STEP 11.
+
+  `test_boots_without_card_and_runs_audio` accepts the backstop's exceptions in the emulator's interrupt count or
+  not.
+- **On the unit:** checklist step 32.

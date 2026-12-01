@@ -5,6 +5,7 @@
 // STEP 7: a file load whose done callback is a bad pointer: Enaga's file service jumps there for the app.
 // STEP 8 / 9: a jump through a bad pointer from update / from the audio callback (a function pointer of its own).
 // STEP 10: never return from update, saving a file over and over (card work feeds the watchdog, for a while).
+// STEP 11: interrupts off, then never return from update: the tick stops, and only the backstop (an exception) sees it.
 // The bad pointer is kNowhere, unused RAM outside the app window, where test_e1 puts an SWE packet (garbage that
 // faults; the emulator stops at a fetch from unmapped memory rather than model what the chip does).
 #include <enaga/app.hpp>
@@ -24,11 +25,17 @@ public:
         if (down && key == ENAGA_KEY_STEP1 + 7) main_jump_ = true;
         if (down && key == ENAGA_KEY_STEP1 + 8) audio_jump_ = true;
         if (down && key == ENAGA_KEY_STEP1 + 9) card_loop_ = true;
+        if (down && key == ENAGA_KEY_STEP1 + 10) off_hang_ = true;
     }
     void update(uint32_t) override {
         if (main_crash_) enaga::fatal("main crash");
         if (main_exception_) asm volatile("swe");
         while (main_hang_) {}
+        if (off_hang_) {                                       // CSR.GIE (bit 0) cleared: no interrupt reaches the CPU
+            enaga::log("interrupts off");
+            asm volatile("mvc .s2 csr, b0\n\tand .s2 -2, b0, b0\n\tmvc .s2 b0, csr" ::: "B0");
+            while (off_hang_) {}
+        }
         if (main_jump_) reinterpret_cast<void (*)()>(kNowhere)();
         while (card_loop_) enaga::host().file_save("/SAMPLES/LOOP.BIN", buffer_, sizeof buffer_);
     }
@@ -45,6 +52,7 @@ private:
     char buffer_[64];
     volatile bool main_crash_ = false, audio_crash_ = false, main_exception_ = false, audio_exception_ = false;
     volatile bool main_hang_ = false, audio_hang_ = false, main_jump_ = false, audio_jump_ = false, card_loop_ = false;
+    volatile bool off_hang_ = false;
 };
 
 ENAGA_APP(Crash)

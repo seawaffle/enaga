@@ -25,6 +25,10 @@ int  timer64_counts(void);           /* 1 = TIM12 advanced over 1 ms (its 24 MHz
 u32  timer_ticks(void);              /* the time base: tsc_read() */
 u32  timer_ms(void);                 /* milliseconds since tsc_enable, maintained by timer_ms() calls */
 void delay_us(u32 us);
+/* TIMER64P2: an event every `ms` (its input believed 186 MHz), routed to the CPU's exception input by the kernel (watchdog.c) */
+void backstop_timer_start(u32 ms);
+void backstop_timer_stop(void);
+#define BACKSTOP_EVENT 25u           /* T64P2_TINTALL */
 
 void power_hold(void);
 int  power_key_down(void);
