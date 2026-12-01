@@ -614,8 +614,8 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
 - Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software watchdog. The
   backstop (log "The backstop", branch `exception-backstop`) catches them with a timer event taken as an exception,
   instead of the hardware watchdog (branch `hw-watchdog`, not merged: once armed it can't be stopped, which rules out
-  handing the chip to the original firmware). Waiting for smpltrek-re's emulator to model external exceptions
-  (`build/briefs/BRIEF-emulator-external-exception.md`), then checklist step 32. Still uncaught: the CPU stalled on a
+  handing the chip to the original firmware). Tested on smpltrek-re's emulator, which models external exceptions
+  since c80389c; checklist step 32 for the unit. Still uncaught: the CPU stalled on a
   bus access, and code that rewrites the interrupt controller or TIMER64P2.
 - Interrupt stack gap (firmware/start.s): GCC code is held to 16 KiB frames by the build; libgcc (prebuilt, small
   frames) and cl6x-built code are not checked. cl6x is not known to release frames early. An app that needs a
@@ -3466,9 +3466,9 @@ caught another way.
 - **What it doesn't catch,** where the hardware watchdog would have: the CPU stalled on a bus access that never
   completes, a hang in the exception handler (NMIE is off there), code that rewrites the interrupt controller or
   TIMER64P2. And it can't restart a unit that has locked up completely. The crash screen waits for POWER as before.
-- **Tests:** smpltrek-re's emulator stores EXPMASK but doesn't raise external exceptions yet (relayed:
-  `build/briefs/BRIEF-emulator-external-exception.md`; its agent is on it). Checked against a scratch copy of the
-  emulator with a stand-in model (IFR bit 1 for a pending EXCEP, taken whatever GIE says). The tests:
+- **Tests:** smpltrek-re's emulator models the exception combiner and external exceptions since c80389c (asked for
+  in `build/briefs/BRIEF-emulator-external-exception.md`); all 38 files pass on it, as they did on a stand-in model
+  in a scratch copy before it landed. The tests:
   - every tick restarts the timer and nothing fires, with the app and its audio running;
     `test_boots_without_card_and_runs_audio` counts every interrupt entry exactly;
   - the crash app's STEP 11 (from `hw-watchdog`: GIE cleared, a loop) is dropped about 500 ms after the last tick,
