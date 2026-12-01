@@ -106,8 +106,10 @@ How it behaves:
 
 ## The screen in a browser
 
-`tools/screen/` is a web page that shows the unit's display enlarged and live, with its keys, knobs and pads as
-buttons, over the same debug port:
+The site's [Connect page](https://seawaffle.github.io/enaga/connect/) shows the unit's display live on a drawing of
+its panel, plays its keys, knobs and pads, and sends apps, over the same debug port and with the same client
+(`tools/screen/debug_port.js`, which the site's build copies in; `website/static/connect/`). `tools/screen/` is the
+same without the site, served from your own machine:
 
 ```sh
 python3 -B tools/screen/serve.py                 # serves the page on http://localhost:8765/ and opens it

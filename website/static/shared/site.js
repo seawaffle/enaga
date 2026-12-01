@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: MIT */
+/* The light/dark choice for the site's plain pages, shared with the Docusaurus pages: the same localStorage key
+ * ("theme", "light" or "dark"), else the system's setting. Loaded in <head>, so the page never flashes the wrong
+ * theme; the header's .theme-toggle button switches it. */
+(function () {
+  "use strict";
+  const root = document.documentElement;
+  function stored() {
+    try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : null; } catch (e) { return null; }
+  }
+  function system() {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  function apply(theme) {
+    root.dataset.theme = theme;
+    const b = document.querySelector(".theme-toggle");
+    if (b) b.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  }
+  apply(stored() || system());
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!stored()) apply(system()); });
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    const b = document.querySelector(".theme-toggle");
+    if (!b) return;
+    apply(root.dataset.theme);
+    b.addEventListener("click", () => {
+      const next = root.dataset.theme === "dark" ? "light" : "dark";
+      try { localStorage.setItem("theme", next); } catch (e) { /* not kept: still switched */ }
+      apply(next);
+    });
+  });
+})();

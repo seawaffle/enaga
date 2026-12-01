@@ -12,7 +12,10 @@
     "serve": "docusaurus serve",
     "write-translations": "docusaurus write-translations",
     "write-heading-ids": "docusaurus write-heading-ids",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "shared": "node -e \"require('fs').copyFileSync('../tools/screen/debug_port.js','static/shared/debug_port.js')\"",
+    "prestart": "npm run shared",
+    "prebuild": "npm run shared"
   },
   "dependencies": {
     "@docusaurus/core": "3.9.2",

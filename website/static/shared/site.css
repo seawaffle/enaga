@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: MIT */
+/* The site's look for its plain pages (Connect, Apps), as src/css/custom.css gives the Docusaurus pages: the screen's
+   16 warm greys, light from the top of the ramp and dark from the bottom, teal links and main buttons, Geologica. */
+
+:root {
+  --g0: #0c0b0a; --g1: #121110; --g2: #25231f; --g3: #37342f; --g4: #49463f; --g5: #5b574f; --g6: #6d685f; --g7: #7e7970;
+  --g8: #8f8a81; --g9: #a09b92; --g10: #b0aca4; --g11: #c0bdb6; --g12: #d0cdc8; --g13: #e0deda; --g14: #efeeed; --g15: #fffdfa;
+  --bg: var(--g15); --fg: var(--g1); --fg2: var(--g3); --muted: var(--g5); --rule: var(--g13); --rule2: var(--g11);
+  --soft: var(--g14); --hi: var(--g13); --link: #2f6770; --link-hover: #1f4950; --btn: #2f6770; --btn-fg: var(--g15);
+  --font: Geologica, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --bg: var(--g1); --fg: var(--g14); --fg2: var(--g12); --muted: var(--g9); --rule: var(--g3); --rule2: var(--g5);
+  --soft: var(--g2); --hi: var(--g3); --link: #86bac2; --link-hover: #a9d2d8; --btn: #86bac2; --btn-fg: var(--g1);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--font); }
+a { color: var(--link); }
+a:hover { color: var(--link-hover); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+code, kbd { font-family: var(--mono); font-size: 0.9em; }
+kbd { padding: 0.05em 0.4em; border: 1px solid var(--rule2); border-bottom-width: 2px; border-radius: 4px; background: var(--soft); }
+
+/* The header, as the Docusaurus navbar. */
+.site-header { border-bottom: 1px solid var(--rule); }
+.site-header nav {
+  max-width: 1240px; margin: 0 auto; min-height: 60px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  font-size: 15px; font-weight: 500;
+}
+.site-header a { color: var(--fg); text-decoration: none; }
+.site-header a:hover { color: var(--link); }
+.site-header a[aria-current='page'] { color: var(--link); }
+.site-header .title { font-weight: 600; font-size: 1.2rem; margin-right: 8px; }
+.site-header .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+.theme-toggle {
+  display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--fg); cursor: pointer;
+}
+.theme-toggle:hover { background: var(--soft); }
+.theme-toggle .sun { display: none; }
+:root[data-theme='dark'] .theme-toggle .sun { display: block; }
+:root[data-theme='dark'] .theme-toggle .moon { display: none; }
+
+.site-footer { border-top: 1px solid var(--rule); background: var(--soft); color: var(--muted); font-size: 14px; }
+.site-footer div { max-width: 1240px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-left, 0px)); }
+
+/* Buttons: the main one teal, the others outlined. */
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 18px;
+  border: 1px solid var(--rule2); border-radius: 6px; background: transparent; color: var(--fg); font-weight: 500;
+  text-decoration: none; cursor: pointer;
+}
+.button:hover { background: var(--soft); color: var(--fg); }
+.button.primary { background: var(--btn); border-color: var(--btn); color: var(--btn-fg); }
+.button.primary:hover { filter: brightness(1.08); color: var(--btn-fg); }
+.button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+.linklike { padding: 0; border: 0; background: none; color: var(--link); text-decoration: underline; cursor: pointer; }
+
+.muted { color: var(--muted); }
+.progress { height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: var(--btn); transition: width 0.1s; }
