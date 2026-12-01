@@ -1,0 +1,49 @@
+# The site, https://seawaffle.github.io/enaga/: website/ built by Docusaurus and published to GitHub Pages on
+# pushes to main that change it (the repository's Settings > Pages must have GitHub Actions as its source).
+# onBrokenLinks is 'throw', so a stale link between guide pages fails the build instead of shipping.
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", "tools/screen/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install
+        run: npm ci
+        working-directory: website
+
+      - name: Build
+        run: npm run build
+        working-directory: website
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/build
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
