@@ -3496,7 +3496,8 @@ Run by a Windows agent alone (the person at the unit only flashed and restarted)
     STEP 1 played the tone, Try it sent and started TONE.
 - **The backstop fired on STEP 11 and Enaga recovered, but called it `CPU EXCEPTION`:** EXF is EFR bit 30, not
   bit 1, which the brief to smpltrek-re had wrong, so emulator and firmware agreed and the tests passed. Fixed
-  (`EFR_EXF`); the emulator needs the same fix (relayed). No backstop exception at any other time in the session.
+  (`EFR_EXF`). smpltrek-re's emulator has the same fix (c05efee, merged 5e52503), and on it all 38 files pass
+  again, the backstop's hang tests and `crash_recovery` among them. No backstop exception at any other time in the session.
 - **PRU, STEP 1:** the PRU runs, `1000MS` three times, so its clock is 186 MHz as believed. It reads SYSCFG, PSC and
   GPIO, and writes and reads TIMER64P3. HOST1CFG reads `00700001`, bit 0 set, which the TRM's map calls reserved.
 - **PRU, STEP 2 works:** a PRU holds the DSP in local reset, sets HOST1CFG, and the DSP starts there. STEP 3 and 10
