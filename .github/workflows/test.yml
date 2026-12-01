@@ -81,3 +81,22 @@ jobs:
             for log in $skipped; do echo "::error::tests skipped in $(basename "$log" .log)"; grep -E "skipped|^Ran" "$log"; done
             exit 1
           fi
+
+  # The site builds (website/, Docusaurus, broken links failing it), without the app catalogue, which site.yml
+  # builds when it publishes.
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install
+        run: npm ci
+        working-directory: website
+      - name: Build
+        run: npm run build
+        working-directory: website
