@@ -378,64 +378,14 @@ isr_return:
 	nop 4
 
 ; NMI and exceptions (SPRUFE8B chapter 6; bit values as SYS/BIOS ti/sysbios/family/c64p/Exception.xdc).
-;
-; First the backstop (kernel/watchdog.c): TIMER64P2's event as an external exception, EFR = EXF (2) alone. When
-; the interrupted code can be resumed (NTSR.IB clear) and the 10 ms tick ran within backstop_limit, it counts
-; backstop_checks, clears the event's flag (EVTCLR0 bit 25) and EFR.EXF, and returns with B NRP, which restores
-; TSR from NTSR (GIE as it was) and sets NMIE again. Only B0-B2 are used, pushed below the interrupted stack
-; pointer past the same 16 KiB gap as the interrupt vectors ("Interrupt stack gap" above): the backstop comes
-; anywhere, every 250 ms.
-;
-; Anything else, or a stale tick, is a fault: the faulting context is never resumed, so only what the report
-; needs is saved: NRP, EFR, IERR, NTSR, the stack pointer and B3 into exception_record (B0/B1 are pushed on the
-; old stack first to free them). Then a dedicated stack and enaga_exception (kernel/exception.c), which drops a
-; faulting app or shows the kernel crash screen; it does not return.
+; The faulting context is never resumed, so only what the report needs is saved: NRP, EFR, IERR, NTSR, the
+; stack pointer and B3 into exception_record (B0/B1 are pushed on the old stack first to free them). Then a
+; dedicated stack and enaga_exception (kernel/exception.c), which drops a faulting app or shows the kernel
+; crash screen; it does not return. That includes the backstop's timer (kernel/watchdog.c): the 10 ms tick restarts
+; its count, so it only fires once the tick has stopped, a hang, and is never resumed.
 nmi_entry:
-	addk .S2 -16384, b15            ; the interrupt stack gap
 	stw .D2T2 b0, *b15--[2]
 	stw .D2T2 b1, *b15--[2]
-	stw .D2T2 b2, *b15--[2]
-	mvc .S2 efr, b0
-	cmpeq .L2 2, b0, b1             ; EXF alone: the backstop's timer
-  [!b1]	b .S2 nmi_fault
-	mvc .S2 ntsr, b0
-	extu .S2 b0, 16, 31, b2         ; NTSR.IB (bit 15): not resumable
-	nop 3
-  [b2]	b .S2 nmi_fault
-	mvkl .S2 watchdog_tick_tsc, b0
-	mvkh .S2 watchdog_tick_tsc, b0
-	ldw .D2T2 *b0, b1
-	mvkl .S2 backstop_limit, b2
-	mvkh .S2 backstop_limit, b2
-	ldw .D2T2 *b2, b2               ; (the branch above, if taken, lands before this; its delay slots only load)
-	mvc .S2 tscl, b0
-	nop 3
-	sub .L2 b0, b1, b0              ; time-stamp ticks since the last tick
-	cmpgtu .L2 b0, b2, b1
-  [b1]	b .S2 nmi_fault                 ; stale: a hang with interrupts off
-	mvkl .S2 backstop_checks, b0
-	mvkh .S2 backstop_checks, b0
-	ldw .D2T2 *b0, b1
-	nop 2                           ; the last delay slots of the branch above
-	nop 2
-	add .L2 1, b1, b1
-	stw .D2T2 b1, *b0
-	mvkl .S2 0x01800040, b0         ; EVTCLR0
-	mvkh .S2 0x01800040, b0
-	mvkl .S2 0x02000000, b1         ; event 25
-	mvkh .S2 0x02000000, b1
-	stw .D2T2 b1, *b0
-	mvk .S2 2, b0
-	mvc .S2 b0, ecr                 ; EFR.EXF cleared
-	ldw .D2T2 *++b15[2], b2
-	ldw .D2T2 *++b15[2], b1
-	ldw .D2T2 *++b15[2], b0
-	b .S2 nrp
-	addk .S2 16384, b15             ; the interrupted SP again
-	nop 4
-nmi_fault:
-	ldw .D2T2 *++b15[2], b2         ; back to B0/B1 pushed, as the record expects
-	nop 4
 	mvkl .S2 exception_record, b0
 	mvkh .S2 exception_record, b0
 	mvc .S2 nrp, b1
@@ -446,7 +396,7 @@ nmi_fault:
 	stw .D2T2 b1, *+b0[2]
 	mvc .S2 ntsr, b1
 	stw .D2T2 b1, *+b0[3]
-	addk .S2 16400, b15             ; the stack pointer before the two pushes and the gap
+	addk .S2 16, b15                ; the stack pointer before the two pushes
 	stw .D2T2 b15, *+b0[4]
 	stw .D2T2 b3, *+b0[5]
 	mvkl .S2 exception_stack + 8184, b15   ; the last 8-byte slot of the 8 KiB stack (*SP is writable)

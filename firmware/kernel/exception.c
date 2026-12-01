@@ -84,15 +84,14 @@ static int app_context(void)                  /* was Enaga running for the app w
     return irq_active == 1 && audio_in_callback;   /* the audio interrupt, in the callback; a nested handler is Enaga's */
 }
 
-/* The backstop's exception (EFR = EXF alone) that start.s did not resume: the tick is stale, so interrupts have been
- * off (or one handler has run) for the backstop's limit, or the interrupted code could not be resumed (NTSR.IB). An
- * app's hang drops the app as the watchdog does; the interrupt state is put back (irq_unwind: IER, no handler
- * running) and exception_resume turns GIE on again for the kernel loop. */
+/* The backstop's exception (EFR = EXF alone): the tick hasn't restarted its timer for its whole period, so interrupts
+ * have been off (or one handler has run) that long. An app's hang drops the app as the watchdog does; the interrupt
+ * state is put back (irq_unwind: IER, no handler running) and exception_resume turns GIE on again for the kernel loop.
+ * The timer runs on (the tick restarts it again from the kernel loop). */
 static void backstop_tripped(u32 pc)
 {
     int app = ((app_current || app_busy) && pc >= ENAGA_APP_BASE && pc < ENAGA_APP_LIMIT) || app_context();
     irq_event_clear(BACKSTOP_EVENT);          /* or EXCEP is taken again as soon as NMIE is back */
-    if (!backstop_tick_stale()) kernel_crash("EXCEPTION NOT RESUMABLE");
     if (!app) kernel_crash("INTERRUPTS OFF");
     crash_pc = pc;
     crash_efr = exception_record[1];

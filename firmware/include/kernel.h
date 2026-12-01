@@ -267,13 +267,11 @@ void watchdog_start(void);
 void watchdog_feed(void);                     /* the main loop is progressing */
 void watchdog_feed_card(void);                /* card work is progressing: feeds, up to WATCHDOG_CARD_MS in an app call */
 void watchdog_isr(void);
-/* The backstop (watchdog.c): a timer event taken as an exception, interrupts off or not, checks the tick ran */
-extern volatile u32 watchdog_tick_tsc, backstop_checks;
-extern u32 backstop_limit;
+/* The backstop (watchdog.c): a timer the tick restarts; its event, taken as an exception whatever GIE says, is a hang */
+extern volatile u32 backstop_kicks;
 extern int backstop_running;
 void backstop_start(void);
 void backstop_stop(void);                     /* before waiting with interrupts off on purpose */
-int  backstop_tick_stale(void);               /* the tick hasn't run for the backstop's limit */
 
 /* main.c */
 void kernel_loop(void);                       /* never returns */

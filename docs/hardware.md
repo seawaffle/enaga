@@ -800,10 +800,10 @@ and `synth`, and look at the screenshots.
     Done 2026-11-29 (design log "The gaps were ISOUPDATE"): no gap with ISOUPDATE off; Main "Line" and the default,
     Multitrack "Digital Audio Interface".
 32. **The backstop (branch `exception-backstop`):** first `tools/usb_debug.py status` twice, 10 s apart: `BACKSTOP ON`
-    and `CHECKS` up by about 40 (the timer exception is taken on the chip and returns). Then `unit_test.py`'s
+    and `KICKS` up by about 1000 (the tick restarting its timer). Then `unit_test.py`'s
     `crash_recovery`, which has the crash app's STEP 11 (interrupts off, then a loop). Expected: the app is dropped
     within a second as `APP HUNG, INTERRUPTS OFF`, the debug port answers again, and audio and the menu work
-    afterwards. Also note: after a few minutes in any app, no `EXCEPTION NOT RESUMABLE` crash (which would mean the
-    chip takes the external exception where the code can't be resumed).
+    afterwards. Also note: in the rest of the session, no app dropped as `APP HUNG, INTERRUPTS OFF` or crash
+    `INTERRUPTS OFF` but STEP 11's (which would mean the timer fired with the tick running).
 
 Afterwards the official update restores the unit ("Installing and recovery").

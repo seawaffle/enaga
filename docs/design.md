@@ -3441,41 +3441,39 @@ caught another way.
 - **The route** (`kernel/irq.c` `irq_exception_route`): the interrupt controller's exception combiner sends an event
   whose EXPMASK bit is clear to the CPU's exception input (EXCEP), and the CPU takes an external exception with
   TSR.GEE and TSR.XEN set whatever GIE says. `exceptions_enable` now sets XEN. The event is TIMER64P2's (25,
-  `hal/timer.c` `backstop_timer_start`), every 250 ms, in the dual 32-bit unchained mode TIMER64P0 already uses; its
-  input is believed to be 186 MHz, which only sets how often it looks.
-- **The check** (`start.s` `nmi_entry`): with EFR = EXF alone and NTSR.IB clear, it compares the time-stamp counter
-  with the last 10 ms tick's (`watchdog_tick_tsc`). Within 500 ms (`backstop_limit`) it counts `backstop_checks`,
-  clears the event's flag and EFR.EXF, and returns with B NRP, using B0-B2 only. Otherwise the exception path
-  (`exception.c` `backstop_tripped`): an app's hang (PC in the app window, or Enaga running for the app) drops it as
-  `APP HUNG, INTERRUPTS OFF`, with EFR 2 and the PC on the status page; Enaga's own is the crash screen,
-  `INTERRUPTS OFF` (or `EXCEPTION NOT RESUMABLE` for a fresh tick with NTSR.IB set). 500 ms is under the main-loop
-  watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
-- **Three things found on the way.** Interrupt entry clears TSR.XEN, so `isr_common` sets it again: handlers,
-  the app's audio callback among them, are covered too. An exception taken in a handler saves XEN off in NTSR, and
-  `exception_resume` restored that into the kernel loop: after an app failed in its audio callback, the backstop
-  stayed off for good. It now sets GIE, GEE and XEN in NTSR and clears INT, as the kernel loop is main context. GIE
-  matters for the backstop's own drop, since the app that hung had cleared it. And `nmi_entry` pushed below the
-  interrupted SP with no gap: harmless while every exception was fatal, not once one comes every 250 ms anywhere.
-  It now skips the same 16 KiB as the interrupt vectors.
-- **STATUS** `BACKSTOP ON CHECKS <n>` (debug port, `usb-debug.md`), so a unit shows the exception taken and
-  resumed on the chip.
+  `hal/timer.c`), in the dual 32-bit unchained mode TIMER64P0 already uses, counting to 500 ms of its input (believed
+  186 MHz).
+- **Restarted by the tick:** every 10 ms tick restarts the count (`backstop_timer_restart`, counted in
+  `backstop_kicks`). So the event comes only once the tick has stopped for 500 ms: never in normal running, and when
+  it comes it is a hang, never resumed. The exception path (`exception.c` `backstop_tripped`):
+  - an app's hang (PC in the app window, or Enaga running for the app) drops the app as `APP HUNG, INTERRUPTS OFF`,
+    with EFR 2 and the PC on the status page;
+  - Enaga's own is the crash screen, `INTERRUPTS OFF`.
+
+  500 ms is under the main-loop watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
+- **The first version resumed,** and smpltrek-re's emulator agent suggested this one. Its event came every 250 ms
+  and `nmi_entry` checked the tick's time-stamp and returned with B NRP when it was fresh. That depended on the chip
+  taking the external exception only where the code could be resumed (NTSR.IB clear), which the manuals don't
+  promise. With the restart there is nothing to resume, and `nmi_entry` is fault-only again, as on main.
+- **Two things found on the way.** Interrupt entry clears TSR.XEN, so `isr_common` sets it again: handlers, the
+  app's audio callback among them, are covered too. An exception taken in a handler saves XEN off in NTSR, and
+  `exception_resume` restored that into the kernel loop: after an app failed in its audio callback, no later hang
+  would have been caught. It now sets GIE, GEE and XEN in NTSR and clears INT, as the kernel loop is main context.
+  GIE matters for the backstop's own drop, since the app that hung had cleared it.
+- **STATUS** `BACKSTOP ON KICKS <n>` (debug port, `usb-debug.md`): about 100 a second while armed.
 - **Stopped** (`backstop_stop`) by the crash screen and the switch-off, which wait with interrupts off on purpose,
   and to be stopped before a hand-over to the original firmware. `fault()`'s waits come before it starts.
 - **What it doesn't catch,** where the hardware watchdog would have: the CPU stalled on a bus access that never
   completes, a hang in the exception handler (NMIE is off there), code that rewrites the interrupt controller or
   TIMER64P2. And it can't restart a unit that has locked up completely. The crash screen waits for POWER as before.
-- **Tests:** smpltrek-re's emulator stores EXPMASK but raises no external exception yet (relayed:
-  `build/briefs/BRIEF-emulator-external-exception.md`). Checked against a scratch copy of the emulator with a
-  stand-in model (IFR bit 1 for a pending EXCEP, taken whatever GIE says): all 38 files pass. On the emulator as it
-  is, everything passes except test_e1's four backstop tests and `test_unit_scripts`, because STEP 11 hangs the
-  emulated unit for good. The tests:
-  - the checks resume about 4 a second with the app and its audio running;
-  - the crash app's STEP 11 (from `hw-watchdog`: GIE cleared, a loop) is dropped 500-750 ms in, with the tick
-    stopped meanwhile, and the kernel loop and the backstop go on;
-  - after an exception in the audio callback, the backstop still resumes;
+- **Tests:** smpltrek-re's emulator stores EXPMASK but doesn't raise external exceptions yet (relayed:
+  `build/briefs/BRIEF-emulator-external-exception.md`; its agent is on it). Checked against a scratch copy of the
+  emulator with a stand-in model (IFR bit 1 for a pending EXCEP, taken whatever GIE says). The tests:
+  - every tick restarts the timer and nothing fires, with the app and its audio running;
+    `test_boots_without_card_and_runs_audio` counts every interrupt entry exactly;
+  - the crash app's STEP 11 (from `hw-watchdog`: GIE cleared, a loop) is dropped about 500 ms after the last tick,
+    with the tick stopped meanwhile, and the kernel loop and the restarts go on;
+  - after an exception in the audio callback, an injected hang with interrupts off is still caught;
   - injected Enaga code with GIE cleared ends on the crash screen, which then waits a second with no second crash;
   - `crash_recovery` on the unit has STEP 11.
-
-  `test_boots_without_card_and_runs_audio` accepts the backstop's exceptions in the emulator's interrupt count or
-  not.
 - **On the unit:** checklist step 32.

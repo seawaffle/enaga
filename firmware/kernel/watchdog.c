@@ -17,12 +17,13 @@
  * the call's start, no longer: an app that loops on card work in update is dropped within 1 s after that.
  *
  * Behind the tick, the backstop, for code that hangs with interrupts disabled (a kernel handler, or an app that
- * clears GIE), which stops the tick itself. TIMER64P2's event every BACKSTOP_PERIOD_MS goes to the CPU's exception
- * input, not to an interrupt (irq_exception_route), and an external exception is taken whatever GIE says. start.s
- * nmi_entry checks the tick's time-stamp (watchdog_tick_tsc) in a few instructions and returns to the interrupted
- * code (B NRP) when the tick ran within BACKSTOP_LIMIT_MS, counting backstop_checks. A stale tick goes through the
- * exception path (exception.c): an app's hang drops the app, and the kernel loop goes on with interrupts on;
- * Enaga's own is the crash screen. The crash screen and the switch-off, which wait with interrupts off on purpose,
+ * clears GIE), which stops the tick itself. TIMER64P2 counts to BACKSTOP_MS and its event goes to the CPU's exception
+ * input, not to an interrupt (irq_exception_route); an external exception is taken whatever GIE says. Every tick
+ * restarts the count (backstop_kicks counts them), so the event only comes once the tick has been stopped for
+ * BACKSTOP_MS: never in normal running, and when it comes it is a hang, so it is never resumed (a design from
+ * smpltrek-re's emulator work: resuming would depend on the chip taking the exception only where the code can be
+ * resumed, NTSR.IB clear). It goes through the exception path (exception.c): an app's hang drops the app, and the
+ * kernel loop goes on with interrupts on; Enaga's own is the crash screen. The crash screen and the switch-off, which wait with interrupts off on purpose,
  * stop it first (backstop_stop). It replaces the C6748's hardware watchdog (TIMER64P1 in watchdog mode): once
  * armed only a reset stops that, and Enaga must be able to hand the chip to the original firmware, which uses
  * TIMER64P1 itself. Not covered, as the hardware watchdog would: the CPU stalled on a bus access, a hang in the
@@ -30,13 +31,10 @@
 #define WATCHDOG_MAIN_MS  1000u
 #define WATCHDOG_AUDIO_MS 100u
 #define WATCHDOG_CARD_MS  5000u               /* about 38 MB read or 10 MB written at a unit's card speeds */
-#define BACKSTOP_PERIOD_MS 250u
-#define BACKSTOP_LIMIT_MS  500u               /* 50 ticks missed; under WATCHDOG_MAIN_MS */
+#define BACKSTOP_MS       500u                /* 50 ticks missed; under WATCHDOG_MAIN_MS */
 
 volatile u32 watchdog_ticks;
-volatile u32 watchdog_tick_tsc;               /* the last tick (start.s nmi_entry reads it) */
-u32 backstop_limit;                           /* BACKSTOP_LIMIT_MS in time-stamp ticks (start.s reads it) */
-volatile u32 backstop_checks;                 /* backstop exceptions that found the tick running (start.s counts) */
+volatile u32 backstop_kicks;                  /* restarts of the backstop's count by the tick */
 int backstop_running;
 u32 watchdog_irp;
 int watchdog_tripped;
@@ -59,9 +57,7 @@ void watchdog_start(void)
 
 void backstop_start(void)
 {
-    backstop_limit = BACKSTOP_LIMIT_MS * TICKS_PER_MS;
-    watchdog_tick_tsc = tsc_read();
-    backstop_timer_start(BACKSTOP_PERIOD_MS);
+    backstop_timer_start(BACKSTOP_MS);
     irq_exception_route(BACKSTOP_EVENT, 1);
     backstop_running = 1;
 }
@@ -74,16 +70,14 @@ void backstop_stop(void)                      /* any context */
     backstop_running = 0;
 }
 
-int backstop_tick_stale(void)
-{
-    return tsc_read() - watchdog_tick_tsc > backstop_limit;
-}
-
 void watchdog_isr(void)
 {
     u32 now = tsc_read();
     watchdog_ticks++;
-    watchdog_tick_tsc = now;
+    if (backstop_running) {
+        backstop_timer_restart();
+        backstop_kicks++;
+    }
     if (audio_in_callback && now - audio_callback_start > WATCHDOG_AUDIO_MS * TICKS_PER_MS)
         apps_fatal("APP HUNG IN AUDIO");
     if (app_stopping && now - app_stop_start > APPS_STOP_MS * TICKS_PER_MS)
