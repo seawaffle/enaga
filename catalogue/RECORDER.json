@@ -1,0 +1,12 @@
+{
+  "name": "Recorder",
+  "folder": "RECORDER",
+  "author": "The Enaga project",
+  "licence": "MIT",
+  "kind": "tool",
+  "summary": "Records the input to WAV files on the card.",
+  "description": "Records the unit's input to /RECORD as 16-bit, 24-bit or 32-bit float WAV files, stereo at 48 kHz, with the level and the take's length on screen.",
+  "source": {
+    "path": "examples/recorder"
+  }
+}

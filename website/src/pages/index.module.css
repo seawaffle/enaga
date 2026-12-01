@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: MIT */
+.hero,
+.screens,
+.points {
+  width: 100%;              /* the page's main wrapper is a flex column: without it, auto margins shrink each to its content */
+  box-sizing: border-box;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+}
+
+.hero {
+  padding-block: 4.5rem 2.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 3rem;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.tagline {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 300;
+  line-height: 1.45;
+  max-width: 34em;
+  color: var(--ifm-color-emphasis-800);
+}
+
+.small {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ifm-font-color-secondary);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.6rem;
+}
+
+.screens {
+  padding-block: 1.5rem 3.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1.75rem;
+}
+
+.figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.figure img {
+  width: 100%;
+  height: auto;
+}
+
+.figure figcaption {
+  font-size: 0.9rem;
+  color: var(--ifm-font-color-secondary);
+}
+
+.points {
+  border-top: 1px solid var(--enaga-rule);
+  padding-block: 3rem 4rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2rem 3rem;
+}
+
+.points > div {
+  min-width: 0;
+}
+
+.points h2 {
+  font-size: 1.2rem;
+  margin: 0 0 0.5rem;
+}
+
+.points p {
+  margin: 0;
+  color: var(--ifm-color-emphasis-800);
+}

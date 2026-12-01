@@ -1,0 +1,12 @@
+{
+  "name": "Tone",
+  "folder": "TONE",
+  "author": "The Enaga project",
+  "licence": "MIT",
+  "kind": "example",
+  "summary": "The smallest example app.",
+  "description": "STEP 1 to 8 play a sine at 750 Hz times the step, and VALUE sets the level. The place to start reading Enaga's code.",
+  "source": {
+    "path": "examples/tone"
+  }
+}

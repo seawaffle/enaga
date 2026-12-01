@@ -1,0 +1,165 @@
+/* SPDX-License-Identifier: MIT */
+/* Enaga's look: the unit's screen. Its 16 greys (warmed a little, warmest mid-ramp) are the whole palette: the
+   light theme takes its ground from the top of the ramp and its ink from the bottom, the dark theme the other way
+   round. The one colour is teal, from the unit's arrow keys, for links and the main buttons. Geologica for text,
+   IBM Plex Mono for code. Screenshots of the unit are 128 x 128 PNGs shown with their pixels square (.screen). */
+
+:root {
+  --g0: #0c0b0a; --g1: #121110; --g2: #25231f; --g3: #37342f; --g4: #49463f; --g5: #5b574f; --g6: #6d685f; --g7: #7e7970;
+  --g8: #8f8a81; --g9: #a09b92; --g10: #b0aca4; --g11: #c0bdb6; --g12: #d0cdc8; --g13: #e0deda; --g14: #efeeed; --g15: #fffdfa;
+
+  --ifm-color-primary: #2f6770;
+  --ifm-color-primary-dark: #2a5d65;
+  --ifm-color-primary-darker: #28575f;
+  --ifm-color-primary-darkest: #1f4950;
+  --ifm-color-primary-light: #34717b;
+  --ifm-color-primary-lighter: #377781;
+  --ifm-color-primary-lightest: #3f8893;
+  --enaga-on-primary: var(--g15);
+
+  --ifm-background-color: var(--g15);
+  --ifm-background-surface-color: var(--g15);
+  --ifm-font-color-base: var(--g1);
+  --ifm-font-color-secondary: var(--g5);
+  --ifm-heading-color: var(--g1);
+  --ifm-color-content: var(--g1);
+  --ifm-color-content-secondary: var(--g5);
+  --ifm-color-emphasis-0: var(--g15);
+  --ifm-color-emphasis-100: var(--g14);
+  --ifm-color-emphasis-200: var(--g13);
+  --ifm-color-emphasis-300: var(--g12);
+  --ifm-color-emphasis-400: var(--g11);
+  --ifm-color-emphasis-500: var(--g9);
+  --ifm-color-emphasis-600: var(--g7);
+  --ifm-color-emphasis-700: var(--g5);
+  --ifm-color-emphasis-800: var(--g3);
+  --ifm-color-emphasis-900: var(--g2);
+  --ifm-color-emphasis-1000: var(--g1);
+  --enaga-soft: var(--g14);
+  --enaga-rule: var(--g13);
+  --enaga-rule-strong: var(--g11);
+
+  --ifm-font-family-base: Geologica, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ifm-heading-font-family: Geologica, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ifm-font-family-monospace: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ifm-font-size-base: 106.25%;
+  --ifm-line-height-base: 1.65;
+  --ifm-heading-font-weight: 600;
+  --ifm-code-font-size: 92%;
+  --ifm-code-background: var(--enaga-soft);
+  --ifm-pre-background: var(--enaga-soft);
+  --ifm-hr-background-color: var(--enaga-rule);
+  --ifm-toc-border-color: var(--enaga-rule);
+  --ifm-table-border-color: var(--enaga-rule);
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-head-background: transparent;
+  --ifm-navbar-background-color: var(--ifm-background-color);
+  --ifm-navbar-shadow: none;
+  --ifm-footer-background-color: var(--enaga-soft);
+  --ifm-footer-color: var(--g5);
+  --ifm-footer-link-color: var(--g3);
+  --ifm-footer-title-color: var(--g1);
+  --ifm-menu-color-background-active: var(--g13);
+  --ifm-menu-color-background-hover: var(--g14);
+  --ifm-menu-color-active: var(--g1);
+  --ifm-global-radius: 6px;
+  --docusaurus-highlighted-code-line-bg: rgba(18, 17, 16, 0.08);
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --ifm-color-primary: #86bac2;
+  --ifm-color-primary-dark: #73afb8;
+  --ifm-color-primary-darker: #69a9b3;
+  --ifm-color-primary-darkest: #4f97a2;
+  --ifm-color-primary-light: #99c5cc;
+  --ifm-color-primary-lighter: #a3cbd1;
+  --ifm-color-primary-lightest: #bfdbdf;
+  --enaga-on-primary: var(--g1);
+
+  --ifm-background-color: var(--g1);
+  --ifm-background-surface-color: var(--g1);
+  --ifm-font-color-base: var(--g14);
+  --ifm-font-color-secondary: var(--g9);
+  --ifm-heading-color: var(--g14);
+  --ifm-color-content: var(--g14);
+  --ifm-color-content-secondary: var(--g9);
+  --ifm-color-emphasis-0: var(--g1);
+  --ifm-color-emphasis-100: var(--g2);
+  --ifm-color-emphasis-200: var(--g3);
+  --ifm-color-emphasis-300: var(--g4);
+  --ifm-color-emphasis-400: var(--g5);
+  --ifm-color-emphasis-500: var(--g7);
+  --ifm-color-emphasis-600: var(--g9);
+  --ifm-color-emphasis-700: var(--g11);
+  --ifm-color-emphasis-800: var(--g12);
+  --ifm-color-emphasis-900: var(--g13);
+  --ifm-color-emphasis-1000: var(--g14);
+  --enaga-soft: var(--g2);
+  --enaga-rule: var(--g3);
+  --enaga-rule-strong: var(--g5);
+  --ifm-footer-color: var(--g9);
+  --ifm-footer-link-color: var(--g12);
+  --ifm-footer-title-color: var(--g14);
+  --ifm-menu-color-background-active: var(--g3);
+  --ifm-menu-color-background-hover: var(--g2);
+  --ifm-menu-color-active: var(--g14);
+  --docusaurus-highlighted-code-line-bg: rgba(255, 253, 250, 0.08);
+  color-scheme: dark;
+}
+
+.navbar { border-bottom: 1px solid var(--enaga-rule); }
+.navbar__title { font-weight: 600; font-size: 1.2rem; }
+.footer { border-top: 1px solid var(--enaga-rule); }
+.footer__copyright { font-size: 0.85rem; max-width: 52em; margin: 0 auto; }
+
+h1, h2, h3 { letter-spacing: -0.01em; text-wrap: balance; }
+.markdown h1:first-child { font-size: 2.4rem; letter-spacing: -0.015em; }
+
+.button--primary { color: var(--enaga-on-primary); }
+.button--primary:hover { color: var(--enaga-on-primary); }
+.button--secondary {
+  --ifm-button-background-color: transparent;
+  --ifm-button-border-color: var(--enaga-rule-strong);
+  color: var(--ifm-font-color-base);
+}
+.button--secondary:hover { --ifm-button-background-color: var(--enaga-soft); color: var(--ifm-font-color-base); }
+
+/* Note boxes in the greys: the label says what kind it is. */
+.alert {
+  --ifm-alert-background-color: var(--enaga-soft);
+  --ifm-alert-background-color-highlight: var(--enaga-rule);
+  --ifm-alert-foreground-color: var(--ifm-font-color-base);
+  --ifm-alert-border-color: var(--enaga-rule-strong);
+  --ifm-alert-border-left-width: 1px;
+  border: 1px solid var(--enaga-rule-strong);
+  box-shadow: none;
+}
+.alert a { color: var(--ifm-color-primary); text-decoration-color: currentColor; }
+.alert svg { fill: var(--ifm-font-color-base); }
+
+kbd {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.85em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--enaga-rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--enaga-soft);
+  box-shadow: none;
+  color: var(--ifm-font-color-base);
+}
+
+/* A 128 x 128 screen of the unit, pixels square. */
+.screen { image-rendering: pixelated; display: block; border-radius: 3px; outline: 1px solid var(--enaga-rule); width: 256px; max-width: 100%; height: auto; aspect-ratio: 1 / 1; }
+
+.markdown table th { text-align: left; }
+.markdown table { font-size: 0.95rem; }
+.breadcrumbs__item--active .breadcrumbs__link { background: var(--enaga-soft); color: var(--ifm-font-color-base); }
+figure.screen-figure { margin: 0 0 var(--ifm-spacing-vertical); }
+figure.screen-figure figcaption { font-size: 0.85rem; color: var(--ifm-font-color-secondary); margin-top: 0.4rem; }
+.screens { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1.5rem; margin-bottom: var(--ifm-spacing-vertical); }
+.screens .screen { width: 100%; }
+
+/* The 16 greys, as a strip: the footer's one ornament. */
+.ramp { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); height: 6px; max-width: 320px; margin: 1.2rem auto 0; }

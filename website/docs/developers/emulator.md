@@ -1,0 +1,49 @@
+---
+slug: /developers/emulator
+sidebar_position: 2
+title: Testing without a unit
+---
+
+<!-- SPDX-License-Identifier: MIT -->
+
+Enaga's tests run the real firmware and apps on the **SmplTrek emulator**, a cycle-level emulator of the unit's
+processor and board from the separate reverse-engineering project
+[smpltrek-re](https://github.com/seawaffle/smpltrek-re). You can use it for your own apps: it needs a clone of
+smpltrek-re and of Enaga's repository, the compiler, and a C++ compiler for the emulator's core.
+
+```bash
+git clone https://github.com/seawaffle/smpltrek-re.git
+git clone https://github.com/seawaffle/enaga.git
+export ENAGA_EMULATOR=$PWD/smpltrek-re/emulator
+```
+
+## Playing an app in a browser
+
+`tools/panel.py` runs an app in the emulator's web panel, with the screen, every control and the sound:
+
+```bash
+cd enaga
+python3 -B tools/panel.py ~/my-synth                 # then open http://127.0.0.1:8766 and press Enable audio
+python3 -B tools/panel.py ~/my-synth --file "/SAMPLES/Kick.wav=kick.wav"   # more files on the card
+```
+
+It builds the firmware and your app, puts them on a fresh card image with any `--file` files, and starts the panel.
+Ctrl-C stops it. The emulator runs the synth example at about 0.8 times real speed on a current PC, so a heavy
+app breaks up.
+
+## Scripted runs
+
+`tools/emulate.py` runs an app for a while, plays scripted key presses and knob turns, and saves the last screen
+(`build/emulate/frame.png`), the audio (`build/emulate/audio.wav`) and a report:
+
+```bash
+python3 -B tools/emulate.py ~/my-synth --key 32@300000000          # STEP 1 at 300 million cycles
+python3 -B tools/emulate.py ~/my-synth --turn 0:3@350000000 --power-off 450000000   # knob A, then switch off
+```
+
+`--get CARD_PATH` saves a file from the card afterwards, such as one your app wrote in `stop()`.
+
+In Python, `Emulation` in the same file does each step at a time, for tests of your own.
+
+The emulator isn't the unit: how fast the card is, the exact audio timing and a few hardware details differ, and
+Enaga's own checks on a unit cover those ([docs/hardware.md](https://github.com/seawaffle/enaga/blob/main/docs/hardware.md)).

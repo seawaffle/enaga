@@ -1,0 +1,66 @@
+---
+slug: /developers/debug-port
+sidebar_position: 3
+title: The debug port
+---
+
+<!-- SPDX-License-Identifier: MIT -->
+
+A unit running Enaga has a second USB MIDI port, the debug port. `usb_debug.py`, in the SDK's `tools/`, uses it to:
+
+- follow the log as it happens, including your app's `enaga::log` lines;
+- read Enaga's state: the app, crashes, audio load, USB, MIDI and card counters;
+- take screenshots of the display;
+- press keys, turn knobs and press pads, from the command line or a Python script;
+- send an app and start it from memory, or install it to the card.
+
+The debug port changes nothing for apps: it sends nothing until a computer asks, and an app's own USB MIDI keeps
+working beside it. This site's [Connect](pathname:///enaga/connect/) and [Apps](pathname:///enaga/apps/) pages use
+it too, from the browser.
+
+## Setting up
+
+You need Python 3.9 or newer and python-rtmidi, on Windows, macOS or Linux, and the unit on USB:
+
+```bash
+pip install python-rtmidi
+python3 usb_debug.py status
+```
+
+The tool finds the debug port by asking each Enaga MIDI port, and prints the one it chose. `usb_debug.py ports` lists
+the MIDI ports, and `--port NAME` picks one.
+
+- **One program at a time:** on Windows only one program can open a MIDI port. Close anything holding the debug
+  port, including this site's pages, first.
+- **WSL** doesn't see the PC's MIDI ports: run the tool with Windows' own Python.
+- **Matching versions:** the tool needs the firmware it came with.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `log` | the last 32 log lines, then each new one, until Ctrl-C; `--out FILE` keeps a copy |
+| `status` | Enaga's state, one `NAME VALUE` line each |
+| `screen shot.png` | the display as a PNG |
+| `press KEY [KEY ...]` | keys pressed together, then let go; `--hold MS` |
+| `turn ENCODER DETENTS` | a knob, A–D or VALUE; negative turns it anticlockwise |
+| `pad PAD` | pad 0–14 pressed and let go; `--velocity`, `--hold MS` |
+| `release` | lets go of everything held from the computer |
+| `run APP.ENA` | sends an app and starts it from memory, gone after a switch-off |
+| `install APP.ENA FOLDER [--run]` | writes it to `/ENAGA/APPS/FOLDER/APP.ENA`, and starts it |
+
+Key names are `STEP1`–`STEP16`, `F1`–`F8`, `OK`, `CLR`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `SELECT_LEFT`,
+`SELECT_RIGHT`, `OCTAVE_LEFT`, `OCTAVE_RIGHT`, `PUSH_A`–`PUSH_D`, `PUSH_VALUE` and `POWER` (only with `F1`, for the
+menu):
+
+```bash
+python3 usb_debug.py press F1 POWER          # open the menu
+python3 usb_debug.py screen menu.png         # see it
+python3 usb_debug.py pad 5 --velocity 30     # a soft hit on pad 5
+```
+
+While input comes from the computer, a small square shows at the top right of the unit's screen; touching anything
+on the unit takes over again.
+
+The whole protocol, for writing your own tools, is in
+[docs/usb-debug.md](https://github.com/seawaffle/enaga/blob/main/docs/usb-debug.md).

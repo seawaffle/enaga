@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: MIT */
+/* The Connect page. The panel is drawn in panel units by panel.js (every control by its centre, as a percentage of
+   the panel), sized with container units so it scales as one picture; its look follows smpltrek-re's emulator
+   panel (emulator/ui/stock.css), in the site's greys. It is a picture of the unit, so it doesn't change with the
+   theme; the teal arrow keys and HOME's edge are the unit's own. */
+
+.connect {
+  max-width: 1240px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-start;
+  padding: 28px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px));
+}
+.stage { flex: 1.5 1 520px; min-width: 0; display: flex; justify-content: center; }
+.side { flex: 1 1 320px; min-width: 0; max-width: 440px; display: flex; flex-direction: column; gap: 22px; }
+.side h1 { margin: 0 0 8px; font-size: 2rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+.side h2 { margin: 0 0 6px; font-size: 1.2rem; font-weight: 600; }
+.side p { margin: 0 0 10px; }
+.side .block { padding-top: 18px; border-top: 1px solid var(--rule); }
+.small { font-size: 0.92rem; }
+.mono { font-family: var(--mono); font-size: 0.9rem; }
+.message:empty { display: none; }
+.message { padding: 10px 12px; border: 1px solid var(--rule2); border-radius: 6px; background: var(--soft); }
+fieldset { margin: 0 0 12px; padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.95rem; }
+legend { padding: 0; margin-bottom: 6px; font-weight: 500; }
+fieldset label { display: flex; gap: 8px; align-items: baseline; }
+input[type='radio'], input[type='range'] { accent-color: var(--btn); }
+#appFolder { width: 7.5em; padding: 1px 4px; border: 1px solid var(--rule2); border-radius: 4px; background: var(--bg); font-family: var(--mono); font-size: 0.9rem; text-transform: uppercase; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.keys { border-collapse: collapse; margin: 6px 0 12px; }
+.keys td { padding: 5px 12px 5px 0; border-top: 1px solid var(--rule); vertical-align: top; }
+.keys tr:last-child td { border-bottom: 1px solid var(--rule); }
+
+/* ---- the panel ---- */
+.panel {
+  position: relative; container-type: inline-size; width: min(100%, 660px); aspect-ratio: 310 / 351;
+  background: linear-gradient(160deg, var(--g3), var(--g2) 45%, var(--g1)); border: 1px solid var(--g4); border-radius: 5.5cqw;
+  box-shadow: 0 2.5cqw 7cqw #0006, inset 0 0.3cqw 0 #ffffff12; user-select: none; touch-action: none; font-family: var(--font);
+}
+.panel > * { position: absolute; transform: translate(-50%, -50%); }
+.panel .screen-well {
+  transform: none; left: 36.6%; top: 12.9%; width: 24.6%; padding: 1.5cqw; background: var(--g0); border-radius: 1.6cqw;
+  box-shadow: inset 0 0 0 0.5cqw var(--g1), 0 0.3cqw 0 #ffffff10; box-sizing: content-box;
+}
+.panel canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; image-rendering: pixelated; }
+.screen-note {
+  position: absolute; inset: 1.5cqw; margin: 0; display: grid; place-items: center; text-align: center;
+  color: var(--g7); font-size: 2.2cqw;
+}
+.panel[data-state='on'] .screen-note { display: none; }
+.print { color: var(--g10); font-size: 1.45cqw; font-weight: 500; letter-spacing: 0.06em; white-space: nowrap; pointer-events: none; }
+.frame { border: 0.35cqw solid var(--g7); border-radius: 2.4cqw; pointer-events: none; }
+.frame.round { border-radius: 9cqw; }
+.jack { border-radius: 50%; background: radial-gradient(circle, #000 38%, var(--g3) 42%, var(--g1) 70%); border: 0.3cqw solid var(--g6); }
+.slot { border-radius: 2cqw; background: var(--g0); border: 0.3cqw solid var(--g5); }
+.well { border-radius: 50%; background: radial-gradient(circle at 40% 35%, var(--g2), var(--g0)); box-shadow: inset 0 0.4cqw 1cqw #000a; pointer-events: none; }
+
+.panel button {
+  appearance: none; margin: 0; padding: 0; font: inherit; color: var(--g12); background: var(--g1);
+  border: 0.35cqw solid var(--g6); cursor: pointer; touch-action: none; display: grid; place-items: center; line-height: 1;
+  transition: background-color 0.06s, filter 0.06s;
+}
+.panel button:hover { border-color: var(--g10); }
+.panel button:focus-visible { outline: 0.4cqw solid #86bac2; outline-offset: 0.4cqw; }
+.panel button.down { filter: brightness(1.7); transform: translate(-50%, -46%); }
+.panel .key { border-radius: 2.2cqw; font-size: 1.9cqw; font-weight: 600; }
+.panel .key.pill { border-radius: 1.5cqw; background: var(--g0); }
+.panel .key.round { border-radius: 50%; font-weight: 700; font-size: 1.9cqw; }
+.panel .key.home { border-color: #b9764a; }
+.panel .arrow { border-radius: 38% 38% 30% 30%; background: #3f6f77; border-color: #5d949d; color: #0d1b1e; font-size: 1.7cqw; }
+.panel .step { border-radius: 50%; border-width: 0.55cqw; font-size: 1.9cqw; font-weight: 600; }
+.panel .pad { border-radius: 1.4cqw; background: var(--g12); border-color: var(--g9); }
+.panel .pad.down { filter: brightness(0.8); }
+.panel .octave { border-radius: 1.2cqw 50% 50% 1.2cqw; background: var(--g0); }
+.panel .octave.right { border-radius: 50% 1.2cqw 1.2cqw 50%; }
+.panel .knob {
+  border-radius: 50%; cursor: ns-resize;
+  background: radial-gradient(circle at 38% 30%, var(--g5), var(--g1) 68%); border: 0.35cqw solid var(--g7); box-shadow: 0 0.5cqw 1.2cqw #000a;
+}
+.panel .knob.ring { border-width: 0.6cqw; }
+.panel .knob i { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.panel .knob i::after { content: ''; position: absolute; left: 50%; top: 9%; width: 9%; height: 30%; transform: translateX(-50%); border-radius: 1cqw; background: var(--g14); }
+.panel span.knob { opacity: 0.5; cursor: default; }
+.panel span.knob::after { content: ''; position: absolute; left: 50%; top: 9%; width: 9%; height: 30%; transform: translateX(-50%); border-radius: 1cqw; background: var(--g14); }
+.panel[data-state='off'] button { cursor: default; }

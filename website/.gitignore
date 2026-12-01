@@ -1,0 +1,6 @@
+node_modules/
+build/
+.docusaurus/
+.cache-loader/
+static/shared/debug_port.js
+static/apps/builds/

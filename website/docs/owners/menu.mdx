@@ -1,0 +1,71 @@
+---
+slug: /owners/menu
+sidebar_position: 2
+title: The menu and settings
+---
+
+{/* SPDX-License-Identifier: MIT */}
+
+<figure className="screen-figure" style={{float: 'right', marginLeft: '1.5rem'}}>
+  <img className="screen" src={require('@site/static/img/screens/menu.png').default} alt="Enaga's menu: Synth, Tone, Sampler, Recorder and Widgets with their icons, Sampler chosen" width="128" height="128" />
+  <figcaption>The menu</figcaption>
+</figure>
+
+<kbd>F1</kbd> + <kbd>POWER</kbd> opens the menu over the app you're playing, and closes it again. The app is paused
+while the menu is open: its sound goes on, but your keys go to the menu.
+
+- <kbd>UP</kbd> and <kbd>DOWN</kbd>, or the VALUE knob, move; <kbd>OK</kbd> chooses.
+- The app that's running is marked `ON`. Choosing it, or pressing <kbd>CLR</kbd>, goes back to it.
+- Choosing another app stops this one, with a short fade, and starts that one.
+- Below the apps come **SETTINGS**, **USB DRIVE** ([USB](./usb.md)) and **STATUS**.
+
+The menu lists up to 24 apps. With more on the card, it says how many it shows.
+
+## When the unit starts
+
+Enaga starts the app you used last. With only one app on the card, it starts that one; otherwise it opens the menu.
+Hold <kbd>F1</kbd> while switching on to get the menu whatever happened last.
+
+An app that fails while starting isn't started again at the next power-on: the menu says `NAME DID NOT START`, and
+you can choose it again from there.
+
+## When an app crashes
+
+Enaga stops it and carries on. The screen shows the status page with the reason (`APP NOT RESPONDING`, say).
+<kbd>OK</kbd> opens the menu. If an app keeps crashing, the reason is worth passing on to its author.
+
+## Settings
+
+**SETTINGS** in the menu. <kbd>UP</kbd> and <kbd>DOWN</kbd> move, <kbd>LEFT</kbd> and <kbd>RIGHT</kbd> or the
+VALUE knob change a setting, which applies at once. <kbd>OK</kbd> or <kbd>CLR</kbd> goes back. Settings are kept in
+`/ENAGA/SETTINGS.TXT` on the card, written when you leave the page.
+
+| Setting | Choices (default first) | What it does |
+|---|---|---|
+| VOLUME | 10, 0 – 9 | The output level, 3 dB a step; 0 is silent |
+| BRIGHTNESS | 9, 1 – 10 | The screen's brightness |
+| PADS | MEDIUM, LOW, HIGH | How hard a pad must be pressed to count |
+| AUTO OFF | OFF, 5, 10, 30, 60 MIN | Switches off after that long without a key, knob or pad, unless the app says it's busy |
+| SPEAKER | ON, OFF | The built-in speaker (headphones always cut it) |
+| MIDI CH | 1 – 16 | The channel apps play and send on unless they choose one |
+| MIDI THRU | OFF, ON | Copies what comes in at MIDI IN to MIDI OUT |
+| MIDI IN | BOTH, DIN, USB | Which inputs reach apps and the clock |
+| MIDI OUT | BOTH, DIN, USB | Where apps' MIDI and the clock go |
+| CLOCK SRC | INT, MIDI, SYNC | Who sets the tempo: the app, MIDI clock at MIDI IN, or pulses at SYNC IN |
+| CLOCK OUT | OFF, ON | Sends MIDI clock and start / stop at MIDI OUT |
+| SYNC OUT | ON, OFF | Pulses SYNC OUT, two to the beat |
+| POL IN | RISE, FALL | Which edge of a SYNC IN pulse counts |
+| POL OUT | RISE, FALL | Which way SYNC OUT pulses |
+| BATTERY | ALKALINE, NiMH, LITHIUM | The batteries in the unit, so the battery gauge reads right |
+| USB SPEED | HIGH, FULL | HIGH gives the 18-channel USB audio; FULL is for computers that can't use it ([USB](./usb.md)) |
+
+## Status
+
+**STATUS** shows Enaga's version and build, the audio engine and card, and the last lines of its log, which is
+where apps write what they're doing and where a crash says why. <kbd>OK</kbd> or <kbd>CLR</kbd> goes back.
+
+## Power
+
+Hold <kbd>POWER</kbd> for a second to switch off; the app saves what it needs to first. On batteries, the menu shows
+their level. When they run out, a bar at the bottom of the screen counts down 30 seconds, then the unit switches
+off.

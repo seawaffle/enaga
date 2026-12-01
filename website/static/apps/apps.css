@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+.apps {
+  max-width: 940px; margin: 0 auto;
+  padding: 36px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px));
+}
+.apps h1 { margin: 0 0 10px; font-size: 2.2rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+.intro { margin: 0 0 18px; max-width: 42em; }
+.unit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px; color: var(--fg2); font-size: 0.95rem; }
+.release { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.release select { padding: 4px 6px; border: 1px solid var(--rule2); border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: 0.9rem; }
+.message:empty { display: none; }
+.message { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--rule2); border-radius: 6px; background: var(--soft); font-size: 0.95rem; }
+
+.filters { display: flex; flex-wrap: wrap; margin: 8px 0 4px; border-bottom: 1px solid var(--rule); font-size: 0.95rem; }
+.filters button { padding: 8px 14px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); cursor: pointer; }
+.filters button[aria-pressed='true'] { border-bottom-color: var(--btn); color: var(--fg); font-weight: 500; }
+
+.list { margin: 0; padding: 0; list-style: none; }
+.list .empty { padding: 28px 0; color: var(--muted); }
+.app { display: flex; flex-wrap: wrap; gap: 18px 24px; padding: 24px 0; border-bottom: 1px solid var(--rule); }
+.app[hidden] { display: none; }
+.shot { flex: none; width: 160px; height: 160px; image-rendering: pixelated; border-radius: 3px; outline: 1px solid var(--rule); background: #000; }
+.shot.none { visibility: hidden; }
+.body { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.name { margin: 0; font-size: 1.35rem; font-weight: 600; }
+.meta { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.meta a { color: var(--muted); }
+.summary { margin: 0; font-weight: 500; }
+.description { margin: 0; color: var(--fg2); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 8px; }
+.actions .state { font-size: 0.95rem; color: var(--fg2); }
+.actions .download { margin-left: auto; font-size: 0.9rem; color: var(--muted); }
+.actions .download[aria-disabled='true'] { pointer-events: none; text-decoration: none; opacity: 0.6; }
+.others { margin-top: 40px; font-size: 0.95rem; }
+.others h2 { margin: 0 0 8px; font-size: 1.25rem; font-weight: 600; }
+.others p { margin: 0; color: var(--fg2); max-width: 44em; }

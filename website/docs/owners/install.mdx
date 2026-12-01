@@ -1,0 +1,59 @@
+---
+slug: /owners/install
+sidebar_position: 1
+title: Install
+---
+
+{/* SPDX-License-Identifier: MIT */}
+
+You need a SmplTrek, its SD card, and a computer with a card reader. It takes about ten minutes, and you can go back
+to Sonicware's firmware the same way at any time ([Going back](./going-back.md)).
+
+:::warning Early software
+Enaga runs on the SmplTrek. Update files for the Lofi-12 XT and CyDrums are built too, but nobody has installed one
+yet: only try them if you are ready to restore the unit with its official update.
+:::
+
+## 1. Copy the update to the card
+
+From the [Releases page](https://github.com/seawaffle/enaga/releases), download the zip for your unit and unzip it.
+Copy the file inside to the root of the SD card, keeping its name exactly, spaces included.
+
+| Unit | Download | File on the card |
+|---|---|---|
+| SmplTrek | `enaga-<version>-smpltrek.zip` | `SmplTrek.bin` |
+| Lofi-12 XT | `enaga-<version>-lofi12xt.zip` | `Lofi-12 XT.bin` |
+| CyDrums | `enaga-<version>-cydrums.zip` | `CyDrums.bin` |
+
+## 2. Run the update
+
+1. Put the card back in the unit.
+2. Switch on while holding <kbd>HOME</kbd>, the fourth key of the upper function row (on a Lofi-12 XT or CyDrums
+   that key is <kbd>PAD</kbd>). This is BOOT MODE.
+3. Choose **SYSTEM UPDATE**. When it has finished, restart the unit.
+
+## 3. Check that it started
+
+<figure className="screen-figure">
+  <img className="screen" src={require('@site/static/img/screens/status.png').default} alt="Enaga's status page: the version, NO /ENAGA/APPS, and the log ending with SMPLTREK" width="128" height="128" />
+  <figcaption>The status page, with no apps on the card yet</figcaption>
+</figure>
+
+You see the ENAGA splash with MCU, AUDIO and CARD, then Enaga's status page. Its first line is the version, and the
+second says `NO /ENAGA/APPS`: there are no apps on the card yet. The third log line names the unit, `SMPLTREK`.
+
+If the unit stays on the SONICWARE logo and the power key does nothing, remove the power, then put the official
+firmware back through BOOT MODE ([Going back](./going-back.md)).
+
+## 4. Add apps
+
+Any of these works; the first is the easiest.
+
+- From the [Apps page](./apps.md), with the unit on USB and Chrome or Edge.
+- Open **USB DRIVE** in Enaga's menu: the card appears on your computer as a drive ([USB](./usb.md)).
+- With the card in a card reader ([Copy apps by hand](./copying-apps.md)).
+
+## The menu
+
+Enaga starts the last app you used. <kbd>F1</kbd> + <kbd>POWER</kbd> opens the menu over it, and closes it again.
+Hold <kbd>F1</kbd> while switching on to start in the menu instead. [The menu and settings](./menu.mdx) has the rest.
