@@ -14,7 +14,10 @@
  * trap on this chip (a read returns garbage). Enaga state a host function was changing when it failed is left
  * as it was; the drop resets the file service (files_reset_pending) and the interrupt state (irq_unwind). */
 
-#define EFR_EXF 2u                            /* an external exception: the backstop's timer (watchdog.c) */
+/* EFR's flags: SXF bit 0 (SWE), IXF bit 1 (internal, with IERR), EXF bit 30 (EXCEP, external), NXF bit 31 (NMI). EXF
+ * is bit 30 on the chip (unit session 7, 2026-12-01: STEP 11 was dropped as a CPU EXCEPTION while this read bit 1;
+ * the Linux kernel's arch/c6x/include/asm/traps.h agrees). */
+#define EFR_EXF (1u << 30)                    /* an external exception: the backstop's timer (watchdog.c) */
 
 u32 exception_record[6];
 u64 exception_stack[1024];                    /* 8 KiB; start.s starts SP at its last 8-byte slot */
@@ -84,8 +87,8 @@ static int app_context(void)                  /* was Enaga running for the app w
     return irq_active == 1 && audio_in_callback;   /* the audio interrupt, in the callback; a nested handler is Enaga's */
 }
 
-/* The backstop's exception (EFR = EXF alone): the tick hasn't restarted its timer for its whole period, so interrupts
- * have been off (or one handler has run) that long. An app's hang drops the app as the watchdog does; the interrupt
+/* The backstop's exception (EFR = EXF alone, bit 30): the tick hasn't restarted its timer for its whole period, so
+ * interrupts have been off (or one handler has run) that long. An app's hang drops the app as the watchdog does; the interrupt
  * state is put back (irq_unwind: IER, no handler running) and exception_resume turns GIE on again for the kernel loop.
  * The timer runs on (the tick restarts it again from the kernel loop). */
 static void backstop_tripped(u32 pc)

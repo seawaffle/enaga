@@ -328,7 +328,7 @@ class E1(unittest.TestCase):
             self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", "APP HUNG, INTERRUPTS OFF"))
             self.assertEqual(report["log"][-2:], ["FATAL", "APP HUNG, INTERRUPTS OFF"])
             pc = emu.word("crash_pc")
-            self.assertEqual(emu.word("crash_efr"), 2)                             # EFR.EXF alone
+            self.assertEqual(emu.word("crash_efr"), 1 << 30)                       # EFR.EXF alone (bit 30)
             self.assertTrue(build_app.BASE <= pc < build_app.LIMIT, hex(pc))
             self.assert_recovered(emu)
             kicks = emu.word("backstop_kicks")                                     # the tick restarts it again
@@ -371,7 +371,7 @@ class E1(unittest.TestCase):
             self.assertEqual(emu.word("kernel_crashed"), 1)
             self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])
             record = struct.unpack("<6I", emu.cpu.read(emu.names["exception_record"], 24))
-            self.assertEqual(record[1], 2)                                         # EFR.EXF
+            self.assertEqual(record[1], 1 << 30)                                   # EFR.EXF (bit 30)
             self.assertTrue(NOWHERE <= record[0] < NOWHERE + size, hex(record[0]))
             self.assertEqual(emu.word("backstop_running"), 0)                      # the crash screen stopped it
             self.assertIsNone(emu.run(1000 * MS)["error"])                         # and waits, interrupts off,

@@ -3447,7 +3447,7 @@ caught another way.
   `backstop_kicks`). So the event comes only once the tick has stopped for 500 ms: never in normal running, and when
   it comes it is a hang, never resumed. The exception path (`exception.c` `backstop_tripped`):
   - an app's hang (PC in the app window, or Enaga running for the app) drops the app as `APP HUNG, INTERRUPTS OFF`,
-    with EFR 2 and the PC on the status page;
+    with EFR `40000000` (EXF, bit 30) and the PC on the status page;
   - Enaga's own is the crash screen, `INTERRUPTS OFF`.
 
   500 ms is under the main-loop watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
@@ -3477,3 +3477,43 @@ caught another way.
   - injected Enaga code with GIE cleared ends on the crash screen, which then waits a second with no second crash;
   - `crash_recovery` on the unit has STEP 11.
 - **On the unit:** checklist step 32.
+
+### Unit session 7 (2026-12-01)
+
+Run by a Windows agent alone (the person at the unit only flashed and restarted), branch `unit-session-7`, build
+255d868: the backstop and the PRU experiment on main's firmware. Findings: `~/smpltrek-debug/session-7`.
+
+- **Passed:**
+  - baseline: the backstop on, 1.0005 kicks per 10 ms;
+  - `unit_test.py` (94 of 95 checks);
+  - CHECK's REC, twice: `WROTE 240000 LOST 0`, `PLAYED 240000 BAD 0`, no underrun;
+  - RECORDER's takes in 24-bit and float, valid files;
+  - USB DRIVE, with the debug port answering throughout;
+  - SETTINGS, WIDGETS' pad map, FILES with `KICK_(1).WAV` drawn exactly, knob speed-up, the synth's PATCH page;
+  - full-speed USB audio: no lost packet in 2 x 30 s, and the tone whole in 3 x 30 s recorded while playing. Both
+    full-speed open items are not seen on this build;
+  - the Connect page over Web MIDI (Edge through Playwright): connected, screen live at 30 frames a second, a click on
+    STEP 1 played the tone, Try it sent and started TONE.
+- **The backstop fired on STEP 11 and Enaga recovered, but called it `CPU EXCEPTION`:** EXF is EFR bit 30, not
+  bit 1, which the brief to smpltrek-re had wrong, so emulator and firmware agreed and the tests passed. Fixed
+  (`EFR_EXF`); the emulator needs the same fix (relayed). No backstop exception at any other time in the session.
+- **PRU, STEP 1:** the PRU runs, `1000MS` three times, so its clock is 186 MHz as believed. It reads SYSCFG, PSC and
+  GPIO, and writes and reads TIMER64P3. HOST1CFG reads `00700001`, bit 0 set, which the TRM's map calls reserved.
+- **PRU, STEP 2 works:** a PRU holds the DSP in local reset, sets HOST1CFG, and the DSP starts there. STEP 3 and 10
+  lit green and the unit switched off 3.3-3.5 s after OK, as the target program does.
+- **PRU, STEP 3 froze:** USB went 0.43 s after OK (the teardown reached USB0), the screen kept the PRU app's last
+  frame, no logo, no LED, POWER dead. A power cut recovered it, and with it the PRU's record was lost. Not yet known:
+  whether the teardown finished, whether the boot ROM runs after a local reset at all, and whether HOST1CFG's bit 0
+  matters for it.
+- **Remarks to follow up:**
+  - one debug-port TURN of 20 doesn't speed a knob up, while 20 TURNs of 1 do, and 20 TURN requests back to back got
+    one answer;
+  - USB SPEED reconnects as soon as LEFT or RIGHT changes it, before OK;
+  - WIDGETS' NAME page and RESET dialog hold the page keys;
+  - `crash_recovery` STEP 10 leaves `/SAMPLES/LOOP.BIN.TMP`, and FILES lists non-WAV files;
+  - text cut at the right edge (CHECK REC's hint, LEVELS' hint, long file names);
+  - message bars cover the line below them;
+  - after a USB DRIVE eject the status reads `CARD OK` and the menu keeps `USB DRIVE EJECTED`;
+  - three audio overruns during the crash cases.
+- **The brief copied a `SAMPLES` folder over the card's own,** replacing the owner's `KICK_(1).wav`. Briefs now must
+  not write into existing card folders: test files go in a folder of the session's own.
