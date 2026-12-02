@@ -3518,3 +3518,32 @@ Run by a Windows agent alone (the person at the unit only flashed and restarted)
   - three audio overruns during the crash cases.
 - **The brief copied a `SAMPLES` folder over the card's own,** replacing the owner's `KICK_(1).wav`. Briefs now must
   not write into existing card folders: test files go in a folder of the session's own.
+
+### Unit session 8 (2026-12-02)
+
+Branch `unit-session-8`, build 3d4c99f: the backstop with EFR.EXF at bit 30, and the PRU experiment's second round.
+The person at the unit pressed POWER on cue and reported the LEDs. Findings: `~/smpltrek-debug/session-8`.
+
+- **The backstop passes (checklist step 32):** `crash_recovery` 48 of 48, and STEP 11 by hand gives `APP HUNG, IRQS
+  OFF` in the log, in `status` (`EFR 40000000`) and on the status page (`C0400820 E 000`). Kicks rise at 100 a
+  second throughout.
+- **PRU, STEP 4 (the teardown, then the DSP started in DDR) works:** USB gone 0.55 s after OK, STEP 4, 5 and 6 lit
+  (too quickly to see one by one) and the unit switched off 2 s later. So the teardown finishes and a local reset
+  into DDR runs after it, as STEP 2 did in session 7.
+- **PRU, STEP 3 and STEP 5 (the DSP started at the boot ROM) never restart,** with the teardown or without it, POWER
+  held or not. Six runs, each needing a power cut. With `status` asked every 0.2 s: the DSP runs normally while the
+  PRU waits, and stops within 0.1-0.3 s of the POWER press, when STEP 4 lights. With POWER never pressed, the wait
+  ran out after 19 s (not the 30 s estimated: a read takes about 127 ns) and the reset came anyway, with the same
+  result. No logo at any point. Windows drops the ports about 63 s after the DSP stops; a listed port is not a
+  sign that the unit is running.
+- **So POWER was not the cause, and the teardown isn't either.** What differs between the steps that work and the
+  ones that don't is the target: Enaga's code in DDR runs after a local reset, the boot ROM doesn't. The ROM's first
+  word is a valid branch (`B .S2 0x00700020`, from session M1's read of `00000412`), so the address is right. The
+  likely cause, not yet tested: a local reset restarts the CPU but leaves the cache configuration as it was, and
+  Enaga makes all of L2 cache (L2CFG 4). The ROM expects L2 as RAM, as after a power-on (L2CFG 0), for its own data
+  and stack. The next round would start the DSP at a stub in DDR that puts the cache registers back to their reset
+  values and then branches to the ROM, with a control that doesn't, and the PRU lighting an LED at each milestone
+  it can see from outside: the stub ran, the ROM turned SPI1 on to read the flash, the bootloader arrived in DDR.
+- **Also seen:** the menu said `PRU DID NOT START` at the first switch-on, because session 7 ended with the unit
+  cut off within 2 s of the PRU app starting, so the record still said "starting" (decision 2, as designed).
+  `crash_recovery` again left 3 audio overruns, 690 USB-out overruns and 2 USB-in underruns.
