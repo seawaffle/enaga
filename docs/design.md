@@ -3544,6 +3544,7 @@ The person at the unit pressed POWER on cue and reported the LEDs. Findings: `~/
   and stack. The next round would start the DSP at a stub in DDR that puts the cache registers back to their reset
   values and then branches to the ROM, with a control that doesn't, and the PRU lighting an LED at each milestone
   it can see from outside: the stub ran, the ROM turned SPI1 on to read the flash, the bootloader arrived in DDR.
-- **Also seen:** the menu said `PRU DID NOT START` at the first switch-on, because session 7 ended with the unit
-  cut off within 2 s of the PRU app starting, so the record still said "starting" (decision 2, as designed).
+- **Also seen:** the menu said `PRU DID NOT START` at the first switch-on, which by Enaga's record means the PRU app's
+  last start, at the end of session 7, didn't reach 2 s of running (decision 2, as designed; why it didn't is not
+  recorded).
   `crash_recovery` again left 3 audio overruns, 690 USB-out overruns and 2 USB-in underruns.
