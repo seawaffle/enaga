@@ -21,10 +21,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check out the emulator (smpltrek-re)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: seawaffle/smpltrek-re
           ref: ${{ env.SMPLTREK_RE_REF }}
@@ -37,7 +37,7 @@ jobs:
 
       - name: Restore the toolchain
         id: toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/tic6x
           key: tic6x-ubuntu-24.04-${{ hashFiles('tools/build_tic6x_binutils.sh', 'tools/build_tic6x_gcc.sh', 'tools/patches/**') }}
@@ -50,7 +50,7 @@ jobs:
 
       - name: Restore TI's compiler
         id: cgt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/ti
           key: ti-cgt-c6000-${{ env.CGT_VERSION }}-${{ env.CGT_SHA256 }}
@@ -88,8 +88,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm

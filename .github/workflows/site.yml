@@ -25,21 +25,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  site:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Find the published apps
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/catalogue.py site website/static/apps/builds
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -53,9 +50,19 @@ jobs:
         run: npm run build
         working-directory: website
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: website/build
 
+  # A job of its own, as in GitHub's own Pages workflows: with the upload and the deploy in one job, the deploy
+  # sometimes found no artifact ("No artifacts named github-pages") on pushes.
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
