@@ -4,20 +4,24 @@
 
 /* STOCK FIRMWARE: the original firmware started from the Enaga menu, and Enaga back when the user switches it off,
  * with no power cycle (docs/design.md "The stock firmware from the menu"; the experiment that found each step is
- * the PRU app's STEP 15 on branch pru-experiment). SmplTrek with stock 3.2.174 and BOOT 1.0.17 only: the addresses
- * below were measured for those (smpltrek-re's emulator and dumps).
+ * the PRU app's STEP 15 on branch pru-experiment). A SmplTrek with BOOT 1.0.17; the firmwares in `known` below,
+ * each checked on smpltrek-re's emulator (docs/design.md has how).
  *
- * The user copies Sonicware's update files into /STOCK on the card, any number, each under any name ending .bin
- * (they all come as SmplTrek.bin). Choosing the menu line stops the running app (as USB DRIVE does) and lists them
- * by the version inside each (its header only); versions other than 3.2.174 are listed but can't be chosen. OK on
- * one reads the whole file and checks it (stock_check), then says to hold POWER. POWER pressed on that page hands
- * over (stock_start):
+ * The user copies Sonicware's update files into /STOCK on the card, any number, each under any name ending .bin:
+ * SmplTrek's, and Lofi-12 XT's and CyDrums's (the same board), as Sonicware publishes them or palette-swapped
+ * (smpltrek-re tools/palette_swap.py rewrites only the family word and the two CRCs). Choosing the menu line stops
+ * the running app (as USB DRIVE does) and lists them by the version in each file's header, named from `known` (the
+ * versions of the three differ); a version not there is listed but can't be chosen. OK on one reads its SYSTEM part
+ * (only: SmplTrek's files before 3.0 carry 25 MB of content before it) and checks it (stock_check): its CRC with
+ * any of the three devices' seeds, and its code's CRC-32 the one `known` has for that version. Then the page says
+ * to hold POWER, and POWER hands over (stock_start):
  *
  *   - Enaga stops: interrupts off, the backstop and its exception off, USB0 through reset (the computer sees the
  *     unit leave), the audio as at power-on (Hako's stock/main.c), PINMUX8's power nibbles as at reset (stock's
  *     power manager, like the bootloader's, otherwise skips its power-on path and never switches off), the
  *     interrupt selectors as at reset;
- *   - the way back goes where stock 3.2.174 never writes (0xC1700000-0xC4000000, the emulator): a stub
+ *   - the way back goes where none of `known` ever writes (0xC2DBD000-0xC3400000 is free in all of them, the
+ *     emulator): at STUB a stub
  *     (return_target) and the bootloader as it was in DDR when Enaga started (stock_boot keeps a copy: an app's
  *     memory covers the bootloader's place, 0xC7000000);
  *   - PRU0 is given a script (pru_script.S, an interpreter): wait 3 s (stock drops the power hold for its first
@@ -36,11 +40,13 @@
 #define STOCK_DIR       "/STOCK"
 #define STOCK_FILES     8                     /* listed; more are left out */
 #define STOCK_NAME      64                    /* bytes for a file name, with the NUL; longer ones are left out */
-#define STOCK_BUFFER    ENAGA_APP_BASE        /* the app is stopped first; below STOCK_LOW */
-#define STOCK_MAX       (3u << 20)            /* the update file (3.2.174's: 1,953,681 bytes) */
-#define STOCK_LOW       0xC1400000u           /* where its sections may go (3.2.174: 0xC15052B8 up) */
-#define STUB            0xC1700000u           /* return_target, 1 KiB aligned for HOST1CFG */
-#define STASH           0xC1701000u           /* the bootloader's loaded sections, as return_target copies them */
+#define STOCK_BUFFER    ENAGA_APP_BASE        /* the SYSTEM part; the app is stopped first */
+#define STOCK_MAX       (3u << 20)            /* its size (the largest known, CyDrums 2.0.97's: 2,389,141 bytes) */
+#define STOCK_LOW       (STOCK_BUFFER + STOCK_MAX)   /* where its sections may go: above the buffer (the known ones */
+                                                     /* from 0xC132B318, SmplTrek 1.2.86's) and below STUB (to */
+                                                     /* 0xC2DBC698, Lofi-12 XT 1.5.205's) */
+#define STUB            0xC3000000u           /* return_target, 1 KiB aligned for HOST1CFG */
+#define STASH           0xC3001000u           /* the bootloader's loaded sections, as return_target copies them */
 
 /* BOOT 1.0.17 (smpltrek-re work/a4/boot-1.0.17, from a unit's flash dump): its loaded sections, the code section's
  * 32-bit sum of little-endian words, and its entry's first instruction. */
@@ -96,7 +102,42 @@
 
 enum { END = 0, WRITE = 1, DELAY = 3, SKIPZERO = 6, JUMP = 7 };
 
+/* The firmwares that round-trip on smpltrek-re's emulator (tests/test_stock.py): started from the menu, used,
+ * switched off with POWER, Enaga back, nothing written at STUB or in the shared RAM. The CRC is zlib's CRC-32 of the
+ * SYSTEM part past its 36-byte header (the sections), which a palette swap leaves alone. */
+static const struct { const char *name; u32 version[3]; u32 crc; } known[] = {
+    { "SMPLTREK", { 1, 0, 65 }, 0xAC467C18u },
+    { "SMPLTREK", { 1, 1, 72 }, 0x2426A24Du },
+    { "SMPLTREK", { 1, 2, 86 }, 0xB174353Fu },
+    { "SMPLTREK", { 1, 3, 90 }, 0x31E644C0u },
+    { "SMPLTREK", { 1, 4, 99 }, 0x2E344494u },
+    { "SMPLTREK", { 2, 0, 129 }, 0x6F13F8F8u },
+    { "SMPLTREK", { 3, 0, 148 }, 0xF242E16Eu },
+    { "SMPLTREK", { 3, 2, 174 }, 0xC3DF5BA4u },
+    { "LOFI-12 XT", { 1, 1, 156 }, 0xB0F50524u },
+    { "LOFI-12 XT", { 1, 2, 179 }, 0x0EA006E2u },
+    { "LOFI-12 XT", { 1, 5, 205 }, 0xF9AABF91u },
+    { "CYDRUMS", { 1, 1, 84 }, 0x539F7C7Au },
+    { "CYDRUMS", { 2, 0, 97 }, 0xC0FF52C6u },
+};
+#define KNOWN (sizeof known / sizeof known[0])
+static const u32 mmtd_seeds[3] = { 0x1FC67D2Fu, 0x2929E2B7u, 0x2C577CBBu };   /* SmplTrek, Lofi-12 XT, CyDrums */
+
+static int known_version(const u32 *v)        /* its index in known, or -1 */
+{
+    unsigned i;
+    for (i = 0; i < KNOWN; i++)
+        if (known[i].version[0] == v[0] && known[i].version[1] == v[1] && known[i].version[2] == v[2]) return (int)i;
+    return -1;
+}
+
+static const char *family_name(u32 family)
+{
+    return family == 5 ? "SMPLTREK" : family == 12 ? "LOFI-12 XT" : family == 8 ? "CYDRUMS" : 0;
+}
+
 static u32 boot_copy[(BOOT_LOADED_END - BOOT_LOADED) / 4];   /* the bootloader as in DDR at Enaga's start */
+typedef char stash_matches_return_target[STASH + (BOOT_LOADED_END - BOOT_LOADED) == 0xC303B438u ? 1 : -1];
 static int boot_saved;                        /* 1: boot_copy holds what looked like BOOT 1.0.17 */
 static int came_back;                         /* this start is a return from stock */
 
@@ -105,13 +146,17 @@ static int came_back;                         /* this start is a return from sto
 enum { CLOSED, LISTING, LIST, LOADING, READY, PROBLEM };
 static int page, page_drawn;
 enum { FILE_OK = 1, FILE_OTHER_VERSION, FILE_UNKNOWN };
-static struct { char name[STOCK_NAME]; u32 version[3]; int kind; } files[STOCK_FILES];
+static struct {
+    char name[STOCK_NAME];
+    const char *device;                       /* known's name, else the family word's */
+    u32 version[3], system_at, system_size;   /* the SYSTEM part's place in the file */
+    int kind, known;
+} files[STOCK_FILES];
 static int file_count, cursor;
 static const char *page_problem;
-enum { HELP_COPY = 1, HELP_VERSION, HELP_BOOTLOADER };
+enum { HELP_COPY = 1, HELP_BOOTLOADER };
 static int page_help;                         /* what the page says under the problem */
-static u32 version[3];                        /* the chosen file's, from stock_check */
-static const u8 *system_block;                /* the chosen file's SYSTEM block, once checked */
+static const u8 *system_block;                /* the chosen file's SYSTEM part, once checked */
 
 static u32 le32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
 
@@ -173,41 +218,33 @@ static u32 crc_skip(const u8 *p, u32 n, u32 crc_at, u32 seed)
     return ~crc;
 }
 
-/* The file as smpltrek-re's tools/sonicware_integrity.py reads SmplTrek's (the newer layout): a cmtd container
- * (its size at +4, CRC at +8, the SmplTrek family word 5 at +16, descriptors from +24), its SYSTEM descriptor (kind
- * 3) an mmtd block (size +4, CRC +8, version +16, entry +28, sections from +36 of "sect", address, length and
- * bytes), each CRC zlib's from the seed of its type. The sections all between STOCK_LOW and STUB, the entry inside
- * one. Then 3.2.174 only: the stash's place is known for it alone. 0, or why not. */
-static const char *stock_check(const u8 *f, u32 got)
+/* A SYSTEM part, an mmtd block (smpltrek-re tools/sonicware_integrity.py: size +4, CRC +8, version +16, entry +28,
+ * sections from +36 of "sect", address, length and bytes), against known[k]: its CRC zlib's from one of the three
+ * devices' seeds (its own, or the one a palette swap gave it), the sections between STOCK_LOW and STUB with the
+ * entry inside one, and the sections' CRC known[k]'s. 0, or why not. */
+static const char *stock_check(const u8 *m, u32 size, int k)
 {
-    u32 off = 0, size = 0, i, n, entry, p = 36;
-    const u8 *m;
-    int entry_in = 0;
-    if (got < 64 || got >= STOCK_MAX || le32(f + 4) != got) return "NOT A SMPLTREK FILE";
-    if (f[0] != 'c' || f[1] != 'm' || f[2] != 't' || f[3] != 'd' || le32(f + 16) != 5) return "NOT A SMPLTREK FILE";
-    if (crc_skip(f, got, 8, 0x6D2DCD30u) != le32(f + 8)) return "FILE DAMAGED";
-    for (i = 0, n = le32(f + 20); i < n && 24 + 24 * (i + 1) <= got; i++)
-        if (le32(f + 24 + 24 * i) == 3) { off = le32(f + 24 + 24 * i + 16); size = le32(f + 24 + 24 * i + 20); }
-    m = f + off;
-    if (!size || off > got || size > got - off || size < 36 || m[0] != 'm' || m[1] != 'm' || m[2] != 't' || m[3] != 'd')
-        return "NO SYSTEM PART";
-    if (le32(m + 4) != size || crc_skip(m, size, 8, 0x1FC67D2Fu) != le32(m + 8)) return "FILE DAMAGED";
-    for (i = 0; i < 3; i++) version[i] = le32(m + 16 + 4 * i);
+    u32 i, n, entry, p = 36;
+    int entry_in = 0, crc_ok = 0;
+    if (size < 36 || m[0] != 'm' || m[1] != 'm' || m[2] != 't' || m[3] != 'd' || le32(m + 4) != size)
+        return "NOT A STOCK FILE";
+    for (i = 0; i < 3 && !crc_ok; i++) crc_ok = crc_skip(m, size, 8, mmtd_seeds[i]) == le32(m + 8);
+    if (!crc_ok) return "FILE DAMAGED";
     n = le32(m + 32);
     entry = le32(m + 28);
-    if (n == 0 || n > 64) return "NOT A SMPLTREK FILE";
+    if (n == 0 || n > 64) return "NOT A STOCK FILE";
     for (i = 0; i < n; i++) {
         u32 addr, len;
         if (p + 12 > size || m[p] != 's' || m[p + 1] != 'e' || m[p + 2] != 'c' || m[p + 3] != 't')
-            return "NOT A SMPLTREK FILE";
+            return "NOT A STOCK FILE";
         addr = le32(m + p + 4);
         len = le32(m + p + 8);
         if (len > size - p - 12 || addr < STOCK_LOW || addr > STUB || len > STUB - addr) return "NOT SUPPORTED";
         entry_in |= entry >= addr && entry - addr < len;
         p += 12 + len;
     }
-    if (!entry_in || p != size) return "NOT A SMPLTREK FILE";
-    if (version[0] != 3 || version[1] != 2 || version[2] != 174) return "NOT SUPPORTED";
+    if (!entry_in || p != size) return "NOT A STOCK FILE";
+    if (crc_skip(m + 36, size - 36, size - 36, 0) != known[k].crc) return "UNKNOWN BUILD";   /* no field to skip */
     system_block = m;
     return 0;
 }
@@ -238,6 +275,17 @@ static void copy(char *dst, unsigned size, const char *src)
     dst[i] = 0;
 }
 
+static unsigned strlen7(const char *t) { unsigned n = 0; while (t[n]) n++; return n; }
+
+static void firmware_text(char *out, int at)  /* "LOFI-12 XT 1.5.205": 20 characters at most; out holds 24 */
+{
+    unsigned n = 0;
+    const char *d = files[at].device;
+    while (*d) out[n++] = *d++;
+    out[n++] = ' ';
+    version_text(out + n, files[at].version);
+}
+
 static int ends_bin(const char *name)
 {
     unsigned n = 0;
@@ -252,29 +300,61 @@ static void path_of(char *out, const char *name)   /* "/STOCK/<name>" */
     copy(out + 7, STOCK_NAME, name);
 }
 
-/* What a file's header says: the cmtd container's SYSTEM descriptor, then the version in its mmtd block. */
-static int file_kind(const char *name, u32 *v)
+/* What a file's header says: a cmtd container (its size at +4, the family word at +16: SmplTrek 5, Lofi-12 XT 12,
+ * CyDrums 8; descriptors of 24 bytes from +24, kind 3 the SYSTEM part with its offset at +16 and size at +20), and
+ * the version in its SYSTEM part's header. */
+static void file_kind(int at)
 {
     static FIL f;
     u8 head[24 + 24 * 8], m[28];
     char path[8 + STOCK_NAME];
     UINT got;
-    u32 i, n, off = 0;
-    int kind = FILE_UNKNOWN;
-    path_of(path, name);
-    if (f_open(&f, path, FA_READ) != FR_OK) return FILE_UNKNOWN;
+    u32 i, n, off = 0, size = 0;
+    files[at].kind = FILE_UNKNOWN;
+    files[at].device = 0;
+    files[at].known = -1;
+    for (i = 0; i < 3; i++) files[at].version[i] = 0;
+    path_of(path, files[at].name);
+    if (f_open(&f, path, FA_READ) != FR_OK) return;
     if (f_read(&f, head, sizeof head, &got) == FR_OK && got >= 48 && head[0] == 'c' && head[1] == 'm' &&
-        head[2] == 't' && head[3] == 'd' && le32(head + 16) == 5) {
+        head[2] == 't' && head[3] == 'd' && le32(head + 4) == f_size(&f) && family_name(le32(head + 16))) {
         for (i = 0, n = le32(head + 20); i < n && 24 + 24 * (i + 1) <= got; i++)
-            if (le32(head + 24 + 24 * i) == 3) off = le32(head + 24 + 24 * i + 16);
-        if (off && f_lseek(&f, off) == FR_OK && f_read(&f, m, sizeof m, &got) == FR_OK && got == sizeof m &&
-            m[0] == 'm' && m[1] == 'm' && m[2] == 't' && m[3] == 'd') {
-            for (i = 0; i < 3; i++) v[i] = le32(m + 16 + 4 * i);
-            kind = v[0] == 3 && v[1] == 2 && v[2] == 174 ? FILE_OK : FILE_OTHER_VERSION;
+            if (le32(head + 24 + 24 * i) == 3) { off = le32(head + 24 + 24 * i + 16); size = le32(head + 24 + 24 * i + 20); }
+        if (off && size && off < f_size(&f) && size <= f_size(&f) - off && f_lseek(&f, off) == FR_OK &&
+            f_read(&f, m, sizeof m, &got) == FR_OK && got == sizeof m && m[0] == 'm' && m[1] == 'm' && m[2] == 't' &&
+            m[3] == 'd') {
+            for (i = 0; i < 3; i++) files[at].version[i] = le32(m + 16 + 4 * i);
+            files[at].system_at = off;
+            files[at].system_size = size;
+            files[at].known = known_version(files[at].version);
+            files[at].device = files[at].known >= 0 ? known[files[at].known].name : family_name(le32(head + 16));
+            files[at].kind = files[at].known >= 0 && size <= STOCK_MAX ? FILE_OK : FILE_OTHER_VERSION;
         }
     }
     f_close(&f);
-    return kind;
+}
+
+/* The chosen file's SYSTEM part into STOCK_BUFFER: FR_OK, or FatFs's error. */
+static FRESULT read_system(int at)
+{
+    static FIL f;
+    char path[8 + STOCK_NAME];
+    u32 done = 0;
+    FRESULT r;
+    path_of(path, files[at].name);
+    if ((r = f_open(&f, path, FA_READ)) != FR_OK) return r;
+    r = f_lseek(&f, files[at].system_at);
+    while (r == FR_OK && done < files[at].system_size) {
+        UINT got;
+        u32 want = files[at].system_size - done;
+        if (want > 65536u) want = 65536u;
+        r = f_read(&f, (u8 *)STOCK_BUFFER + done, want, &got);
+        if (r == FR_OK && got < want) r = FR_INT_ERR;   /* shorter than its header said */
+        done += got;
+        watchdog_feed_card();
+    }
+    f_close(&f);
+    return r;
 }
 
 static int name_before(const char *a, const char *b)
@@ -287,7 +367,7 @@ static void list_files(void)
 {
     DIR dir;
     FILINFO info;
-    int i, j;
+    int i;
     file_count = cursor = 0;
     if (!files_mounted() || f_opendir(&dir, STOCK_DIR) != FR_OK) return;
     while (file_count < STOCK_FILES && f_readdir(&dir, &info) == FR_OK && info.fname[0]) {
@@ -301,9 +381,15 @@ static void list_files(void)
         watchdog_feed_card();
     }
     f_closedir(&dir);
-    for (i = 0; i < file_count; i++) {
-        for (j = 0; j < 3; j++) files[i].version[j] = 0;
-        files[i].kind = file_kind(files[i].name, files[i].version);
+    for (i = 0; i < file_count; i++) {       /* "STOCK: LOFI-12 XT 1.5.205", " NO" after a version not known, a */
+        char line[40] = "STOCK: ";            /* name and " ?" for a file that isn't one */
+        file_kind(i);
+        if (files[i].kind == FILE_UNKNOWN) { copy(line + 7, 29, files[i].name); copy(line + 7 + strlen7(line + 7), 3, " ?"); }
+        else {
+            firmware_text(line + 7, i);
+            if (files[i].kind == FILE_OTHER_VERSION) copy(line + 7 + strlen7(line + 7), 4, " NO");
+        }
+        log_line(line);
     }
 }
 
@@ -325,8 +411,8 @@ void stock_open(void)
 /* Main loop, while the page is open: the folder, or the chosen file, is read once the page has said so on screen. */
 void stock_service(void)
 {
-    int32_t got;
-    char path[8 + STOCK_NAME], line[28] = "STOCK ";
+    FRESULT r;
+    char line[32] = "STOCK ";
     if (!page_drawn) return;
     if (page == LISTING) {
         list_files();
@@ -337,14 +423,11 @@ void stock_service(void)
     }
     if (page != LOADING) return;
     system_block = 0;
-    version[0] = version[1] = version[2] = 0;
-    path_of(path, files[cursor].name);
-    got = files_read_all(path, (void *)STOCK_BUFFER, STOCK_MAX);
-    if (got == ENAGA_FILE_TOO_BIG) { problem("NOT A SMPLTREK FILE", HELP_COPY); return; }
-    if (got < 0) { problem(got == ENAGA_FILE_NO_CARD ? "NO CARD" : "CARD ERROR", 0); return; }
-    page_problem = stock_check((const u8 *)STOCK_BUFFER, (u32)got);
-    if (version[0]) { version_text(line + 6, version); log_line(line); }
-    if (page_problem) { problem(page_problem, version[0] && !system_block ? HELP_VERSION : HELP_COPY); return; }
+    firmware_text(line + 6, cursor);
+    log_line(line);
+    if ((r = read_system(cursor)) != FR_OK) { problem(files_mounted() ? "CARD ERROR" : "NO CARD", 0); return; }
+    page_problem = stock_check((const u8 *)STOCK_BUFFER, files[cursor].system_size, files[cursor].known);
+    if (page_problem) { problem(page_problem, HELP_COPY); return; }
     if (!boot_known()) { problem("BOOTLOADER UNKNOWN", HELP_BOOTLOADER); return; }
     page = READY;
     log_line("STOCK READY");
@@ -383,7 +466,7 @@ void stock_close(void) { page = CLOSED; }
 
 void stock_draw(void)
 {
-    char line[28] = "SMPLTREK ";
+    char line[32];
     int i, top;
     /* a file of another version is listed dim, with NO after it; one that isn't a SmplTrek file, by its name */
     gfx_clear(0);
@@ -397,18 +480,15 @@ void stock_draw(void)
             int y = LIST_TOP + (i - top) * LIST_LINE, ok = files[i].kind == FILE_OK;
             if (i == cursor) ui_cursor_bar(y - 2, LIST_LINE - 1);
             if (files[i].kind == FILE_UNKNOWN) copy(line, 22, files[i].name);
-            else {
-                copy(line, sizeof line, "SMPLTREK ");
-                version_text(line + 9, files[i].version);
-            }
+            else firmware_text(line, i);
             gfx_text(0, y, line, ok ? (i == cursor ? 15 : 12) : 6);
-            if (files[i].kind == FILE_OTHER_VERSION) gfx_text(110, y, "NO", 6);
+            if (files[i].kind == FILE_OTHER_VERSION) gfx_text(116, y, "NO", 6);
         }
         ui_hint(files[cursor].kind == FILE_OK ? "OK: CHOOSE  CLR: BACK" : "CLR: BACK", 0);
         return;
     }
     if (page == READY) {
-        version_text(line + 9, version);
+        firmware_text(line, cursor);
         gfx_text(0, 14, line, 15);
         gfx_text(0, 30, "HOLD POWER UNTIL ITS", 12);
         gfx_text(0, 39, "SCREEN APPEARS.", 12);
@@ -424,14 +504,11 @@ void stock_draw(void)
         gfx_text(0, 30, "THIS UNIT'S BOOT", 12);
         gfx_text(0, 39, "VERSION ISN'T", 12);
         gfx_text(0, 48, "SUPPORTED YET.", 12);
-    } else if (page_help == HELP_VERSION) {
-        gfx_text(0, 30, "ONLY STOCK 3.2.174", 12);
-        gfx_text(0, 39, "WORKS SO FAR.", 12);
     } else if (page_help == HELP_COPY) {
         gfx_text(0, 30, "COPY SONICWARE'S", 12);
-        gfx_text(0, 39, "SMPLTREK.BIN FOR", 12);
-        gfx_text(0, 48, "3.2.174 INTO /STOCK", 12);
-        gfx_text(0, 57, "ON THE CARD.", 12);
+        gfx_text(0, 39, "UPDATE FILES (.BIN)", 12);
+        gfx_text(0, 48, "INTO /STOCK ON THE", 12);
+        gfx_text(0, 57, "CARD.", 12);
     }
     ui_hint("CLR: BACK", 0);
 }
@@ -503,10 +580,10 @@ __asm__(
 "    stw .D2T2 b0, *+b4[7]\n"
 "    ldw .D2T2 *+b4[7], b1\n"
 "    nop 4\n"
-"    mvkl .S2 0xC1701000, b4\n"            /* STASH */
-"    mvkh .S2 0xC1701000, b4\n"
-"    mvkl .S2 0xC173B438, b5\n"            /* STASH + the loaded sections' size */
-"    mvkh .S2 0xC173B438, b5\n"
+"    mvkl .S2 0xC3001000, b4\n"            /* STASH */
+"    mvkh .S2 0xC3001000, b4\n"
+"    mvkl .S2 0xC303B438, b5\n"            /* STASH + the loaded sections' size */
+"    mvkh .S2 0xC303B438, b5\n"
 "    mvkl .S2 0xC7074628, b6\n"            /* BOOT_LOADED */
 "    mvkh .S2 0xC7074628, b6\n"
 "1:  ldw .D2T2 *b4++, b0\n"

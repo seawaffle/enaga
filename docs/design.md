@@ -3975,3 +3975,44 @@ them) with the docs moving to `enaga`.
   (noted in docs/release-notes/next.md).
 - Tests: `tests/test_cli.py` (the list, each command's script, `test`'s choice, new + build) and `test_sdk.py`
   (the SDK's own copy: executable, app commands only, new + build from the extracted SDK).
+### The stock firmware from the menu (2026-12-03)
+
+STOCK FIRMWARE, a line in the Enaga menu on a SmplTrek, starts the original firmware and brings Enaga back when it
+is switched off, with no power cycle: the PRU experiment's STEP 15 (branch `pru-experiment`) made into a feature
+(`firmware/kernel/stock.c`; the PRU interpreter in `firmware/pru/`, assembled by `tools/pru_asm.py`). The user's
+decisions: a menu line, not an app or a start-up chord; the app stops when its page opens; any number of update
+files in `/STOCK` on the card, chosen from a list; Lofi-12 XT and CyDrums firmware as well as SmplTrek's (the same
+board), official or palette-swapped; the settings that Lofi-12 XT and CyDrums save in the SmplTrek's settings block
+documented, not warned about on the unit; each firmware checked on the emulator by starting, using and leaving it.
+
+- **The page** lists the `.bin` files in `/STOCK` by the version in each one's header, named from Enaga's table
+  (`known` in stock.c; the 13 versions of the three devices are all different, so a palette-swapped file, whose
+  family word says SmplTrek, is still named for what it is). A version not in the table is listed dim with NO; a
+  file that isn't an update, by its name. OK on a known one reads only its SYSTEM part (SmplTrek's files before
+  3.0 carry 25 MB of content first) and checks it: its CRC with any of the three devices' seeds, its sections
+  between the read buffer and the stub, and the CRC-32 of its sections the table's for that version (a palette
+  swap changes only the family word and the two CRC fields). Then the bootloader copy's code is summed against
+  BOOT 1.0.17's, and the page says to hold POWER. Each listed file and each problem is logged.
+- **The bootloader copy:** an app's memory covers the bootloader's place in DDR (0xC7000000), so Enaga copies its
+  loaded sections into its own BSS at start-up (239 KB), only when the entry's first word is BOOT 1.0.17's (one
+  read, so start-up isn't slowed elsewhere). The full sum waits for the page.
+- **Where the way back goes:** the stub and the bootloader stash moved from 0xC1700000 (free in 3.2.174) to
+  0xC3000000. Each of the 13 firmwares under smpltrek-re's `firmware/` was run on its emulator with everything
+  outside its sections marked: only five leave 0xC1700000 alone, and 0xC2DBD000-0xC3400000 is free in all of
+  them (Lofi-12 XT and CyDrums load at 0xC24-0xC2D million and use 0xC3400000 or 0xC3C00000 up). None writes the
+  shared RAM, where the PRU's script is, and all let go of the power hold 2.02-2.08 s into POWER, as 3.2.174 does.
+- **The hand-over** is STEP 15's (Hako's teardown, PINMUX8's power nibbles, the interrupt selectors), with the PRU's
+  script built and started at the end, just before the jump: 3 s, then the power hold watched; on its drop with
+  POWER held, the keeper on, the DSP held, STEP 14's light teardown, the release at the stub. No LEDs or watch, as
+  in the experiment; after 20 s the PRU stops the keeper, so a return that fails doesn't keep the unit on, and
+  Enaga stops it as it starts and logs BACK FROM STOCK FIRMWARE.
+- **Tests** (`tests/test_stock.py`): StockPage, with made-up update files (the line only on a SmplTrek, the app
+  stopped, the list, each problem); StockRoundTrip, local only (BOOT 1.0.17's dump and Sonicware's files): all 13
+  official files and two palette-swapped ones through the menu, started, keys pressed (CyDrums with its card
+  content: without it, BLANK MEDIA), switched off, Enaga back, nothing written at the stub or in the PRU's script.
+  It needs an emulator change (smpltrek-re's reserved-low policy can't be ended mid-run, and Enaga's backstop
+  unmasks an exception after the firmware has handed back); until then it skips and says why. With the change,
+  on a scratch copy: all 15 pass. Sound isn't checked: with no project loaded these firmwares play silence from a
+  clean start too.
+- `test_clock` failed with the 239 KB copy in the BSS: a real clock bug the layout exposed (branch `clock-cap`).
+- **Not yet:** a unit (session 17 is staged with the PRU app, not this); the users' page on the site.
