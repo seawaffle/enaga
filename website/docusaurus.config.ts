@@ -58,8 +58,10 @@ const config: Config = {
     },
     navbar: {
       title: 'Enaga',
+      // tools/logo.py draws these: outlined for the light theme, as drawn for the dark one.
+      logo: { alt: 'Enaga', src: 'img/logo.svg', srcDark: 'img/logo-dark.svg', width: 34, height: 32 },
       items: [
-        { to: '/docs/owners/', label: 'For owners', position: 'left', activeBaseRegex: '/docs/(owners/)?($|intro|owners)' },
+        { to: '/docs/users/', label: 'For users', position: 'left', activeBaseRegex: '/docs/(users/)?($|intro|users)' },
         { to: '/docs/developers/', label: 'For developers', position: 'left', activeBaseRegex: '/docs/developers/' },
         { href: 'pathname:///enaga/apps/', label: 'Apps', position: 'left' },
         { href: 'pathname:///enaga/connect/', label: 'Connect', position: 'left' },
@@ -69,13 +71,13 @@ const config: Config = {
     footer: {
       links: [
         {
-          title: 'For owners',
+          title: 'For users',
           items: [
-            { label: 'Install', to: '/docs/owners/install/' },
-            { label: 'The menu and settings', to: '/docs/owners/menu/' },
-            { label: 'Get apps', to: '/docs/owners/apps/' },
-            { label: 'Going back', to: '/docs/owners/going-back/' },
-            { label: 'FAQ', to: '/docs/owners/faq/' },
+            { label: 'Install', to: '/docs/users/install/' },
+            { label: 'The menu and settings', to: '/docs/users/menu/' },
+            { label: 'Get apps', to: '/docs/users/apps/' },
+            { label: 'Going back', to: '/docs/users/going-back/' },
+            { label: 'FAQ', to: '/docs/users/faq/' },
           ],
         },
         {

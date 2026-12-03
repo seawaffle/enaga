@@ -36,7 +36,12 @@ kbd { padding: 0.05em 0.4em; border: 1px solid var(--rule2); border-bottom-width
 .site-header a { color: var(--fg); text-decoration: none; }
 .site-header a:hover { color: var(--link); }
 .site-header a[aria-current='page'] { color: var(--link); }
-.site-header .title { font-weight: 600; font-size: 1.2rem; margin-right: 8px; }
+.site-header .title { font-weight: 600; font-size: 1.2rem; margin-right: 8px; display: inline-flex; align-items: center; gap: 10px; }
+/* The logo (tools/logo.py): outlined on the light theme, as drawn on the dark one, at exactly twice its 17 x 16. */
+.site-header .logo { width: 34px; height: 32px; }
+.site-header .logo-dark { display: none; }
+:root[data-theme='dark'] .site-header .logo-light { display: none; }
+:root[data-theme='dark'] .site-header .logo-dark { display: block; }
 .site-header .right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .theme-toggle {
   display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;

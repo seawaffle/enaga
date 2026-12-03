@@ -1,5 +1,5 @@
 ---
-slug: /owners/usb
+slug: /users/usb
 sidebar_position: 5
 title: 'USB: drive, audio and MIDI'
 ---

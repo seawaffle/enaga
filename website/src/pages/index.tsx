@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
+import ThemedImage from '@theme/ThemedImage';
 import styles from './index.module.css';
 
 const screens = [
@@ -25,14 +26,23 @@ export default function Home(): ReactNode {
   return (
     <Layout description="Enaga: replacement firmware that turns the Sonicware SmplTrek into a platform for apps. Unofficial.">
       <header className={styles.hero}>
-        <h1 className={styles.title}>Enaga</h1>
+        <div className={styles.brand}>
+          <ThemedImage
+            className={styles.logo}
+            alt=""
+            sources={{ light: useBaseUrl('/img/logo-large.svg'), dark: useBaseUrl('/img/logo-large-dark.svg') }}
+            width={99}
+            height={84}
+          />
+          <h1 className={styles.title}>Enaga</h1>
+        </div>
         <p className={styles.tagline}>
           Replacement firmware that turns the Sonicware SmplTrek into a platform for apps. An app is a whole
           instrument, and it runs from the SD card.
         </p>
         <p className={styles.small}>Unofficial: not by, affiliated with or supported by Sonicware. Early development.</p>
         <div className={styles.buttons}>
-          <Link className="button button--primary button--lg" to="/docs/owners/">I have a SmplTrek</Link>
+          <Link className="button button--primary button--lg" to="/docs/users/">I have a SmplTrek</Link>
           <Link className="button button--secondary button--lg" to="/docs/developers/first-app/">I want to write an app</Link>
         </div>
       </header>

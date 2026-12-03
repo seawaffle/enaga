@@ -3592,3 +3592,17 @@ it), the guides' SDK commands and the README's status line. The release notes ar
 What was tested on a unit and what only on the emulator is in the notes. The toolchain needs nothing by hand: the
 release builds it from `tools/build_tic6x_*.sh` and `tools/patches/` (the dp2 patch included), cached by their
 hashes. Tagging and pushing are the user's.
+
+### The logo; "users" for the site's other audience (2026-12-03)
+
+The user's choices: a shima enaga in pixel art, in three-quarter view with the face turned to the right, so the
+tiny black beak sits inside the white face (side-on, it stuck out past the head and vanished on the black screen).
+The black tail has white outer feathers for the same reason. Two drawings: a 32 x 32 one with a 2 x 2 near eye
+and the 16 x 16 cut with both eyes one wide and two tall. They live in `tools/logo.py` in the icon.txt alphabet,
+which writes the site's header logo and home-page logo (SVG, outlined in grey 3 for the light theme, as drawn for
+the dark one), the favicon and the README's PNGs. Each is shown at a whole multiple of its pixels. The unit doesn't
+show the logo yet; the design canvas also has a 16 x 16 wordmark for it (the bird, then ENAGA in 5 x 7 letters).
+
+The site now says "users" for people running Enaga and its apps and "developers" for people writing apps, never
+"owners": the "For owners" section is "For users", under `/docs/users/`. The old `/docs/owners/` addresses, live
+for a few hours, are not redirected.

@@ -1,7 +1,7 @@
 ---
-slug: /owners
+slug: /users
 sidebar_position: 2
-title: For owners
+title: For users
 ---
 
 <!-- SPDX-License-Identifier: MIT -->
