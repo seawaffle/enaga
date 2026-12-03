@@ -163,3 +163,13 @@ figure.screen-figure figcaption { font-size: 0.85rem; color: var(--ifm-font-colo
 
 /* The 16 greys, as a strip: the footer's one ornament. */
 .ramp { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); height: 6px; max-width: 320px; margin: 1.2rem auto 0; }
+
+/* The logo is pixel art, 17 x 16: shown at exactly twice that, so every pixel stays square. */
+.navbar__logo {
+  height: 32px;
+  margin-right: 0.6rem;
+}
+.navbar__logo img {
+  width: 34px;
+  height: 32px;
+}

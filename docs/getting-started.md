@@ -108,7 +108,7 @@ The rules that matter most:
 
 ## 6. Publish it
 
-To put your app on Enaga's [Apps page](https://seawaffle.github.io/enaga/apps/), where owners try and install
+To put your app on Enaga's [Apps page](https://seawaffle.github.io/enaga/apps/), where users try and install
 apps from the browser, release it from a public GitHub repository. Nobody reviews or approves it: the page picks
 up each release by itself, within about six hours.
 

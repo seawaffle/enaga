@@ -1,5 +1,5 @@
 ---
-slug: /owners/faq
+slug: /users/faq
 sidebar_position: 7
 title: FAQ
 ---

@@ -1,5 +1,5 @@
 ---
-slug: /owners/apps
+slug: /users/apps
 sidebar_position: 3
 title: Get apps
 ---

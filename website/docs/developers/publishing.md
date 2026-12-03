@@ -42,7 +42,7 @@ What it takes:
   ones with the same app interface (below).
 - **`folder`**: the app's folder on the card (`/ENAGA/APPS/GRAINCLOUD`), which also names its data folder
   (`/ENAGA/DATA/GRAINCLOUD`). It can be up to 31 characters: capital letters, digits, `_` or `-`. Keep it for the
-  app's whole life, so owners' saved files carry over between versions. If two repositories use the same folder,
+  app's whole life, so users' saved files carry over between versions. If two repositories use the same folder,
   the page keeps the one created first. Enaga's own apps' folders (`SYNTH`, `SAMPLER`) are taken.
 - **`name`**: the name the menu and the page show, up to 23 characters. The release workflow builds the app with
   this name, and the page checks that the package carries it.

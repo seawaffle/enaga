@@ -9,7 +9,7 @@ title: Your first app
 From an empty folder to your own app running on a SmplTrek. You need:
 
 - a Linux PC (x86-64) with Python 3.10 or newer. Windows works through WSL;
-- a SmplTrek with Enaga installed ([Install](../owners/install.mdx)).
+- a SmplTrek with Enaga installed ([Install](../users/install.mdx)).
 
 The prebuilt compiler needs glibc 2.38 or newer and libzstd: Ubuntu 24.04, Debian 13 and Fedora 39 or newer have
 both. On anything older, build the compiler from its source, published beside it with each release.

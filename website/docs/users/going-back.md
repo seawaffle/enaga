@@ -1,5 +1,5 @@
 ---
-slug: /owners/going-back
+slug: /users/going-back
 sidebar_position: 6
 title: Going back
 ---

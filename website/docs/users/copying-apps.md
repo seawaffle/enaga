@@ -1,5 +1,5 @@
 ---
-slug: /owners/copying-apps
+slug: /users/copying-apps
 sidebar_position: 4
 title: Copy apps by hand
 ---

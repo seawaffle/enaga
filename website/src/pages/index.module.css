@@ -17,6 +17,18 @@
   gap: 1.1rem;
 }
 
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.logo {
+  width: 99px;              /* the 33 x 28 drawing at exactly three times */
+  height: 84px;
+  flex: none;
+}
+
 .title {
   margin: 0;
   font-size: 3rem;
