@@ -291,6 +291,92 @@ class E1(unittest.TestCase):
             self.assertEqual(report["log"][-3:], ["hang init", "FATAL", "APP NOT RESPONDING"])
             self.assert_recovered(emu)
 
+    def test_the_tick_keeps_restarting_the_backstop(self):
+        """TIMER64P2 counts to 500 ms and its event is an exception, but every 10 ms tick restarts the count: in normal
+        running it never fires (no exception entry: test_boots_without_card_and_runs_audio counts every interrupt)."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            self.assertEqual(emu.word("backstop_running"), 1)
+            kicks, ticks = emu.word("backstop_kicks"), emu.word("watchdog_ticks")
+            blocks = emu.report()["audio_blocks"]
+            self.assertIsNone(emu.run(1000 * MS)["error"])
+            self.assertEqual(emu.word("backstop_kicks") - kicks, emu.word("watchdog_ticks") - ticks)   # every tick
+            self.assertIn(emu.word("backstop_kicks") - kicks, range(98, 103))
+            report = emu.report()
+            self.assertTrue(report["app_running"])
+            self.assertEqual(emu.word("kernel_crashed"), 0)
+            expected = 1000 * MS // BLOCK_CYCLES
+            self.assertIn(report["audio_blocks"] - blocks, range(expected - 3, expected + 3))
+
+    def test_the_backstop_drops_an_app_hung_with_interrupts_off(self):
+        """STEP 11 clears GIE and loops: the tick stops, so the software watchdog can't see it, and nothing restarts the
+        backstop's count; 500 ms after the last tick its exception drops the app, and the kernel loop goes on with
+        interrupts on and the backstop armed again."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 10, True)
+            self.assertIsNone(emu.run(20 * MS)["error"])
+            self.assertEqual(emu.report()["log"][-1], "interrupts off")
+            ticks = emu.word("watchdog_ticks")
+            self.assertIsNone(emu.run(400 * MS)["error"])
+            self.assertEqual(emu.word("watchdog_ticks"), ticks)                    # the tick is stopped
+            self.assertTrue(emu.report()["app_running"])                           # not yet
+            emu.key(STEP1 + 10, False)
+            self.assertIsNone(emu.run(200 * MS)["error"])
+            report = emu.report()
+            self.assertFalse(report["app_running"])
+            self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", "APP HUNG, IRQS OFF"))
+            self.assertEqual(report["log"][-2:], ["FATAL", "APP HUNG, IRQS OFF"])
+            pc = emu.word("crash_pc")
+            self.assertEqual(emu.word("crash_efr"), 1 << 30)                       # EFR.EXF alone (bit 30)
+            self.assertTrue(build_app.BASE <= pc < build_app.LIMIT, hex(pc))
+            self.assert_recovered(emu)
+            kicks = emu.word("backstop_kicks")                                     # the tick restarts it again
+            self.assertIsNone(emu.run(600 * MS)["error"])
+            self.assertGreater(emu.word("backstop_kicks") - kicks, 50)
+            self.assertEqual(emu.word("kernel_crashed"), 0)
+
+    def inject_hang_with_interrupts_off(self, emu):
+        """Fault injection: GIE cleared and a branch to itself in unused Enaga RAM, through Enaga's own pad callback."""
+        raw = self.assemble("offhang", "\tmvc .S2 csr, b0\n\tand .S2 -2, b0, b0\n\tmvc .S2 b0, csr\n"
+                                       "0:\tb .S2 0b\n\tnop 5\n")
+        emu.cpu.write(NOWHERE, raw)
+        emu.cpu.write(emu.names["pad_callback"], struct.pack("<I", NOWHERE))
+        emu.cpu.uart_receive(1, bytes([0xB0, 0x10, 0x00]))
+        return len(raw)
+
+    def test_the_backstop_survives_an_exception_in_the_audio_callback(self):
+        """Interrupt entry clears TSR.XEN; the exception that drops an app failing in its audio callback saves that TSR,
+        and the kernel loop must not inherit it (exception_resume sets XEN), or no later hang would be caught.
+        Handlers set XEN themselves (isr_common)."""
+        with Emulation(HERE / "apps" / "crash") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.key(STEP1 + 3, True)
+            self.assertIsNone(emu.run(50 * MS)["error"])
+            emu.key(STEP1 + 3, False)
+            self.assertEqual(emu.report()["crash_reason"], "CPU EXCEPTION")
+            self.assertIsNone(emu.run(100 * MS)["error"])
+            self.inject_hang_with_interrupts_off(emu)
+            self.assertIsNone(emu.run(700 * MS)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 1)
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])
+
+    def test_the_backstop_shows_the_crash_screen_when_enaga_hangs_with_interrupts_off(self):
+        with Emulation() as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            size = self.inject_hang_with_interrupts_off(emu)
+            self.assertIsNone(emu.run(400 * MS)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 0)                        # not before 500 ms
+            self.assertIsNone(emu.run(300 * MS)["error"])
+            self.assertEqual(emu.word("kernel_crashed"), 1)
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])
+            record = struct.unpack("<6I", emu.cpu.read(emu.names["exception_record"], 24))
+            self.assertEqual(record[1], 1 << 30)                                   # EFR.EXF (bit 30)
+            self.assertTrue(NOWHERE <= record[0] < NOWHERE + size, hex(record[0]))
+            self.assertEqual(emu.word("backstop_running"), 0)                      # the crash screen stopped it
+            self.assertIsNone(emu.run(1000 * MS)["error"])                         # and waits, interrupts off,
+            self.assertEqual(emu.report()["log"][-2:], ["KERNEL CRASH", "INTERRUPTS OFF"])   # with no second crash
+
     def test_watchdog_shows_the_crash_screen_when_enaga_hangs(self):
         # Fault injection: a branch to itself in unused Enaga RAM, reached through Enaga's own pad callback.
         raw = self.assemble("hang", "0:\tb .S2 0b\n\tnop 5\n")

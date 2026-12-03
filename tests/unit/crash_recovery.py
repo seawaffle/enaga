@@ -1,13 +1,13 @@
 """Enaga recovers from an app that fails: fatal() and a CPU exception from its main loop and its audio, a hang in
-each (the software watchdog), and a main loop saving to the card without end (card work feeds the watchdog for
-5 s of one call, no longer). The crash test app (tests/apps/crash) for each, as test_e1 does on the emulator; its
+each (the software watchdog), a hang with interrupts off (the backstop), and a main loop saving to the card without
+end (card work feeds the watchdog for 5 s of one call, no longer). The crash test app (tests/apps/crash) for each, as test_e1 does on the emulator; its
 STEP 7-9 need an SWE put in memory, which the debug port cannot write, so they stay test_e1's. STEP 10 writes
 /SAMPLES/LOOP.BIN (64 bytes) on the card."""
 import re
 
 CASES = (("STEP1", "main crash", 5.0), ("STEP2", "audio crash", 5.0), ("STEP3", "CPU EXCEPTION", 5.0),
          ("STEP4", "CPU EXCEPTION", 5.0), ("STEP5", "APP NOT RESPONDING", 5.0), ("STEP6", "APP HUNG IN AUDIO", 5.0),
-         ("STEP10", "APP NOT RESPONDING", 10.0))
+         ("STEP10", "APP NOT RESPONDING", 10.0), ("STEP11", "APP HUNG, IRQS OFF", 5.0))
 
 
 def run(u):

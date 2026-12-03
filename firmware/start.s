@@ -251,6 +251,9 @@ vectors:
 ; so nothing live may sit there across the call. ILC/RILC at words 2-3, the registers at 4-53, and the
 ; vector's B0/B1 pushes above the frame.
 isr_common:
+	mvc .S2 tsr, b0                 ; TSR.XEN, which interrupt entry clears: the backstop covers handlers too
+	or .L2 8, b0, b0                ; (B IRP restores TSR from ITSR)
+	mvc .S2 b0, tsr
 	addk .S2 -216, b15
 	stw .D2T1 a0, *+b15[4]
 	stw .D2T1 a1, *+b15[5]
@@ -378,7 +381,8 @@ isr_return:
 ; The faulting context is never resumed, so only what the report needs is saved: NRP, EFR, IERR, NTSR, the
 ; stack pointer and B3 into exception_record (B0/B1 are pushed on the old stack first to free them). Then a
 ; dedicated stack and enaga_exception (kernel/exception.c), which drops a faulting app or shows the kernel
-; crash screen; it does not return.
+; crash screen; it does not return. That includes the backstop's timer (kernel/watchdog.c): the 10 ms tick restarts
+; its count, so it only fires once the tick has stopped, a hang, and is never resumed.
 nmi_entry:
 	stw .D2T2 b0, *b15--[2]
 	stw .D2T2 b1, *b15--[2]
@@ -405,13 +409,20 @@ nmi_entry:
 	nop 5
 
 ; void exception_resume(void (*fn)(void), u32 sp): leave exception context into fn on a fresh stack. EFR and
-; IERR are cleared (ECR, IERR = 0); B NRP restores TSR from NTSR and sets NMIE again.
+; IERR are cleared (ECR, IERR = 0). NTSR gets GIE, GEE and XEN and loses INT, as fn is main context: interrupts on
+; even when the code that failed had cleared GIE (an app hung with interrupts off, caught by the backstop), and
+; external exceptions on even when it failed inside a handler (interrupt entry clears XEN). B NRP restores TSR
+; from NTSR and sets NMIE again.
 	.global exception_resume
 exception_resume:
 	mvc .S2 efr, b0
 	mvc .S2 b0, ecr
 	mvk .S2 0, b0
 	mvc .S2 b0, ierr
+	mvc .S2 ntsr, b0
+	clr .S2 b0, 9, 9, b0            ; INT
+	or .L2 13, b0, b0               ; GIE, GEE, XEN
+	mvc .S2 b0, ntsr
 	mvc .S2X a4, nrp
 	mv .L2 b4, b15
 	b .S2 nrp
@@ -425,12 +436,13 @@ irp_read:
 	mv .L1X b0, a4
 	nop 4
 
-; void exceptions_enable(void): TSR.GEE, so internal and software exceptions are taken (external ones, XEN,
-; stay off: no event is routed to EXCEP).
+; void exceptions_enable(void): TSR.GEE and TSR.XEN, so internal, software and external exceptions are taken.
+; Only the backstop's timer event is routed to EXCEP (kernel/irq.c irq_exception_route), and only once
+; the backstop starts.
 	.global exceptions_enable
 exceptions_enable:
 	mvc .S2 tsr, b0
-	or .L2 4, b0, b0
+	or .L2 12, b0, b0
 	mvc .S2 b0, tsr
 	b .S2 b3
 	nop 5

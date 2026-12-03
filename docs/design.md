@@ -611,10 +611,12 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     emulator; on the unit about 5,800 with the app stopped (USB DRIVE open), from about 13,000, and about 9,600
     while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
     firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
-- Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software
-  watchdog; the C6748's hardware watchdog (TIMER64P1) would catch them by resetting the chip, which probably
-  also drops the power hold. Whether a reset on the unit switches it off or restarts Enaga is to be checked
-  (branch `hw-watchdog`, waiting for checklist step 32).
+- Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software watchdog. The
+  backstop (log "The backstop", branch `exception-backstop`) catches them with a timer event taken as an exception,
+  instead of the hardware watchdog (branch `hw-watchdog`, not merged: once armed it can't be stopped, which rules out
+  handing the chip to the original firmware). Tested on smpltrek-re's emulator, which models external exceptions
+  since c80389c; checklist step 32 for the unit. Still uncaught: the CPU stalled on a
+  bus access, and code that rewrites the interrupt controller or TIMER64P2.
 - Interrupt stack gap (firmware/start.s): GCC code is held to 16 KiB frames by the build; libgcc (prebuilt, small
   frames) and cl6x-built code are not checked. cl6x is not known to release frames early. An app that needs a
   bigger local array puts it in a static or on the heap.
@@ -3427,3 +3429,122 @@ from the emulator.
 - **Left open**: apps that need data files on the card (sample packs) can't install from the browser, since
   protocol 7 sends one package; the Connect panel's layout is the emulator's, not checked against a unit; the
   old `tools/screen` page stays for use without the site.
+
+### The backstop, instead of the hardware watchdog (2026-11-30)
+
+The user's decision: Enaga is to hand the chip over to the original firmware from its menu (an owner switching
+between apps and the stock instrument, as [Hako](https://github.com/chalkwalk/hako)'s STOCK does). The hardware
+watchdog (branch `hw-watchdog`) rules that out: once armed, only a chip reset stops TIMER64P1, and the original
+firmware uses TIMER64P1 itself (its codec PLL trim). So that branch is not merged, and hangs with interrupts off are
+caught another way.
+
+- **The route** (`kernel/irq.c` `irq_exception_route`): the interrupt controller's exception combiner sends an event
+  whose EXPMASK bit is clear to the CPU's exception input (EXCEP), and the CPU takes an external exception with
+  TSR.GEE and TSR.XEN set whatever GIE says. `exceptions_enable` now sets XEN. The event is TIMER64P2's (25,
+  `hal/timer.c`), in the dual 32-bit unchained mode TIMER64P0 already uses, counting to 500 ms of its input (believed
+  186 MHz).
+- **Restarted by the tick:** every 10 ms tick restarts the count (`backstop_timer_restart`, counted in
+  `backstop_kicks`). So the event comes only once the tick has stopped for 500 ms: never in normal running, and when
+  it comes it is a hang, never resumed. The exception path (`exception.c` `backstop_tripped`):
+  - an app's hang (PC in the app window, or Enaga running for the app) drops the app as `APP HUNG, IRQS OFF`, short
+    enough for the status page's 21 characters, which shows `E` for EFR's EXF (bit 30) beside the PC;
+  - Enaga's own is the crash screen, `INTERRUPTS OFF`.
+
+  500 ms is under the main-loop watchdog's 1 s, so an app hung with interrupts on is still that watchdog's.
+- **The first version resumed,** and smpltrek-re's emulator agent suggested this one. Its event came every 250 ms
+  and `nmi_entry` checked the tick's time-stamp and returned with B NRP when it was fresh. That depended on the chip
+  taking the external exception only where the code could be resumed (NTSR.IB clear), which the manuals don't
+  promise. With the restart there is nothing to resume, and `nmi_entry` is fault-only again, as on main.
+- **Two things found on the way.** Interrupt entry clears TSR.XEN, so `isr_common` sets it again: handlers, the
+  app's audio callback among them, are covered too. An exception taken in a handler saves XEN off in NTSR, and
+  `exception_resume` restored that into the kernel loop: after an app failed in its audio callback, no later hang
+  would have been caught. It now sets GIE, GEE and XEN in NTSR and clears INT, as the kernel loop is main context.
+  GIE matters for the backstop's own drop, since the app that hung had cleared it.
+- **STATUS** `BACKSTOP ON KICKS <n>` (debug port, `usb-debug.md`): about 100 a second while armed.
+- **Stopped** (`backstop_stop`) by the crash screen and the switch-off, which wait with interrupts off on purpose,
+  and to be stopped before a hand-over to the original firmware. `fault()`'s waits come before it starts.
+- **What it doesn't catch,** where the hardware watchdog would have: the CPU stalled on a bus access that never
+  completes, a hang in the exception handler (NMIE is off there), code that rewrites the interrupt controller or
+  TIMER64P2. And it can't restart a unit that has locked up completely. The crash screen waits for POWER as before.
+- **Tests:** smpltrek-re's emulator models the exception combiner and external exceptions since c80389c (asked for
+  in `build/briefs/BRIEF-emulator-external-exception.md`); all 38 files pass on it, as they did on a stand-in model
+  in a scratch copy before it landed. The tests:
+  - every tick restarts the timer and nothing fires, with the app and its audio running;
+    `test_boots_without_card_and_runs_audio` counts every interrupt entry exactly;
+  - the crash app's STEP 11 (from `hw-watchdog`: GIE cleared, a loop) is dropped about 500 ms after the last tick,
+    with the tick stopped meanwhile, and the kernel loop and the restarts go on;
+  - after an exception in the audio callback, an injected hang with interrupts off is still caught;
+  - injected Enaga code with GIE cleared ends on the crash screen, which then waits a second with no second crash;
+  - `crash_recovery` on the unit has STEP 11.
+- **On the unit:** checklist step 32.
+
+### Unit session 7 (2026-12-01)
+
+Run by a Windows agent alone (the person at the unit only flashed and restarted), branch `unit-session-7`, build
+255d868: the backstop and the PRU experiment on main's firmware. Findings: `~/smpltrek-debug/session-7`.
+
+- **Passed:**
+  - baseline: the backstop on, 1.0005 kicks per 10 ms;
+  - `unit_test.py` (94 of 95 checks);
+  - CHECK's REC, twice: `WROTE 240000 LOST 0`, `PLAYED 240000 BAD 0`, no underrun;
+  - RECORDER's takes in 24-bit and float, valid files;
+  - USB DRIVE, with the debug port answering throughout;
+  - SETTINGS, WIDGETS' pad map, FILES with `KICK_(1).WAV` drawn exactly, knob speed-up, the synth's PATCH page;
+  - full-speed USB audio: no lost packet in 2 x 30 s, and the tone whole in 3 x 30 s recorded while playing. Both
+    full-speed open items are not seen on this build;
+  - the Connect page over Web MIDI (Edge through Playwright): connected, screen live at 30 frames a second, a click on
+    STEP 1 played the tone, Try it sent and started TONE.
+- **The backstop fired on STEP 11 and Enaga recovered, but called it `CPU EXCEPTION`:** EXF is EFR bit 30, not
+  bit 1, which the brief to smpltrek-re had wrong, so emulator and firmware agreed and the tests passed. Fixed
+  (`EFR_EXF`). smpltrek-re's emulator has the same fix (c05efee, merged 5e52503), and on it all 38 files pass
+  again, the backstop's hang tests and `crash_recovery` among them. No backstop exception at any other time in the session.
+- **PRU, STEP 1:** the PRU runs, `1000MS` three times, so its clock is 186 MHz as believed. It reads SYSCFG, PSC and
+  GPIO, and writes and reads TIMER64P3. HOST1CFG reads `00700001`, bit 0 set, which the TRM's map calls reserved.
+- **PRU, STEP 2 works:** a PRU holds the DSP in local reset, sets HOST1CFG, and the DSP starts there. STEP 3 and 10
+  lit green and the unit switched off 3.3-3.5 s after OK, as the target program does.
+- **PRU, STEP 3 froze:** USB went 0.43 s after OK (the teardown reached USB0), the screen kept the PRU app's last
+  frame, no logo, no LED, POWER dead. A power cut recovered it, and with it the PRU's record was lost. Not yet known:
+  whether the teardown finished, whether the boot ROM runs after a local reset at all, and whether HOST1CFG's bit 0
+  matters for it.
+- **Remarks to follow up:**
+  - one debug-port TURN of 20 doesn't speed a knob up, while 20 TURNs of 1 do, and 20 TURN requests back to back got
+    one answer;
+  - USB SPEED reconnects as soon as LEFT or RIGHT changes it, before OK;
+  - WIDGETS' NAME page and RESET dialog hold the page keys;
+  - `crash_recovery` STEP 10 leaves `/SAMPLES/LOOP.BIN.TMP`, and FILES lists non-WAV files;
+  - text cut at the right edge (CHECK REC's hint, LEVELS' hint, long file names);
+  - message bars cover the line below them;
+  - after a USB DRIVE eject the status reads `CARD OK` and the menu keeps `USB DRIVE EJECTED`;
+  - three audio overruns during the crash cases.
+- **The brief copied a `SAMPLES` folder over the card's own,** replacing the owner's `KICK_(1).wav`. Briefs now must
+  not write into existing card folders: test files go in a folder of the session's own.
+
+### Unit session 8 (2026-12-02)
+
+Branch `unit-session-8`, build 3d4c99f: the backstop with EFR.EXF at bit 30, and the PRU experiment's second round.
+The person at the unit pressed POWER on cue and reported the LEDs. Findings: `~/smpltrek-debug/session-8`.
+
+- **The backstop passes (checklist step 32):** `crash_recovery` 48 of 48, and STEP 11 by hand gives `APP HUNG, IRQS
+  OFF` in the log, in `status` (`EFR 40000000`) and on the status page (`C0400820 E 000`). Kicks rise at 100 a
+  second throughout.
+- **PRU, STEP 4 (the teardown, then the DSP started in DDR) works:** USB gone 0.55 s after OK, STEP 4, 5 and 6 lit
+  (too quickly to see one by one) and the unit switched off 2 s later. So the teardown finishes and a local reset
+  into DDR runs after it, as STEP 2 did in session 7.
+- **PRU, STEP 3 and STEP 5 (the DSP started at the boot ROM) never restart,** with the teardown or without it, POWER
+  held or not. Six runs, each needing a power cut. With `status` asked every 0.2 s: the DSP runs normally while the
+  PRU waits, and stops within 0.1-0.3 s of the POWER press, when STEP 4 lights. With POWER never pressed, the wait
+  ran out after 19 s (not the 30 s estimated: a read takes about 127 ns) and the reset came anyway, with the same
+  result. No logo at any point. Windows drops the ports about 63 s after the DSP stops; a listed port is not a
+  sign that the unit is running.
+- **So POWER was not the cause, and the teardown isn't either.** What differs between the steps that work and the
+  ones that don't is the target: Enaga's code in DDR runs after a local reset, the boot ROM doesn't. The ROM's first
+  word is a valid branch (`B .S2 0x00700020`, from session M1's read of `00000412`), so the address is right. The
+  likely cause, not yet tested: a local reset restarts the CPU but leaves the cache configuration as it was, and
+  Enaga makes all of L2 cache (L2CFG 4). The ROM expects L2 as RAM, as after a power-on (L2CFG 0), for its own data
+  and stack. The next round would start the DSP at a stub in DDR that puts the cache registers back to their reset
+  values and then branches to the ROM, with a control that doesn't, and the PRU lighting an LED at each milestone
+  it can see from outside: the stub ran, the ROM turned SPI1 on to read the flash, the bootloader arrived in DDR.
+- **Also seen:** the menu said `PRU DID NOT START` at the first switch-on, which by Enaga's record means the PRU app's
+  last start, at the end of session 7, didn't reach 2 s of running (decision 2, as designed; why it didn't is not
+  recorded).
+  `crash_recovery` again left 3 audio overruns, 690 USB-out overruns and 2 USB-in underruns.

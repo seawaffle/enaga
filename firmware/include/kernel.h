@@ -33,6 +33,8 @@ extern char _stack_top[];
 #define IRQ_AUDIO 8                           /* CPU interrupt 8 <- event 8, EDMA3_0_CC0_INT1 (shadow region 1) */
 void irq_init(void);
 void irq_enable(u32 mask);                    /* IER |= mask, remembered for irq_unwind */
+void irq_event_clear(u32 event);              /* EVTCLR: the event's flag */
+void irq_exception_route(u32 event, int on);  /* EXPMASK: the event to the CPU's exception input, or not */
 extern volatile int irq_active;               /* handlers running: 2 while the watchdog has nested into audio */
 void enaga_irq(unsigned number);
 void irq_unwind(void);                        /* before leaving interrupt context abnormally: GIE off, no handler
@@ -265,6 +267,11 @@ void watchdog_start(void);
 void watchdog_feed(void);                     /* the main loop is progressing */
 void watchdog_feed_card(void);                /* card work is progressing: feeds, up to WATCHDOG_CARD_MS in an app call */
 void watchdog_isr(void);
+/* The backstop (watchdog.c): a timer the tick restarts; its event, taken as an exception whatever GIE says, is a hang */
+extern volatile u32 backstop_kicks;
+extern int backstop_running;
+void backstop_start(void);
+void backstop_stop(void);                     /* before waiting with interrupts off on purpose */
 
 /* main.c */
 void kernel_loop(void);                       /* never returns */

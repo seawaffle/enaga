@@ -225,7 +225,9 @@ static int status_line(u32 step)
     case 22: add_text("USB_AUDIO_COST WRITE "); add_dec(usb_audio_write_cycles); add_text(" PEAK ");
              add_dec(usb_audio_write_peak); add_text(" LOAD "); add_dec(usb_audio_load_cycles); add_text(" PEAK ");
              add_dec(usb_audio_load_peak); break;
-    case 23: break;                            /* the end: the command alone */
+    case 23: add_text("BACKSTOP "); add_text(backstop_running ? "ON" : "OFF"); add_text(" KICKS ");
+             add_dec(backstop_kicks); break;
+    case 24: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

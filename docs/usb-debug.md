@@ -217,6 +217,7 @@ output, or play into it as an input), a script can check an app's MIDI and sound
 | `USB_ISR` | since USB DRIVE opened: USB interrupts, their total and longest time in microseconds |
 | `USB_SPEED` | `HIGH` or `FULL` once a computer has configured the unit, else `-` (the USB SPEED setting) |
 | `USB_AUDIO_COST` | what sending audio to the computer costs, in CPU cycles (372 a microsecond): `WRITE` the last audio block's conversion of Main and Out 1-8 into the USB ring (the block's budget is 496,000), `LOAD` the last packet's copy into the USB FIFO (each 1 ms frame, or 125 us microframe at high speed), each with its `PEAK` since the recording started |
+| `BACKSTOP` | the watchdog's backstop for hangs with interrupts off: `ON` once started, `OFF` before that and after a kernel crash or the switch-off; `KICKS` the times the 10 ms tick restarted its timer (about 100 a second; the timer only fires if they stop) |
 
 The four `USB_DRIVE_...` lines and `USB_ISR` are for work on Enaga's USB DRIVE speed. On a computer, a port on the
 CPU's own USB controller (often the rear ones) can be several times faster for USB DRIVE than one on the chipset's,

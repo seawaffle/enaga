@@ -122,6 +122,7 @@ class UsbDebug(Emulated):
         self.assertEqual(status["APP_STATUS"], "APP RUNNING")
         self.assertEqual(int(status["LOG_COUNT"]), self.emu.word("log_count"))
         self.assertIn("USB_AUDIO_IN", status)
+        self.assertRegex(status["BACKSTOP"], r"^ON KICKS \d+$")
 
     def test_screen(self):
         from display import pixels

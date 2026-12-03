@@ -56,3 +56,32 @@ void delay_us(u32 us)
     while (tsc_read() - start < us * 372u)
         ;
 }
+
+/* TIMER64P2 for the kernel's backstop (kernel/watchdog.c): its 12 half in dual 32-bit unchained mode, counting to
+ * its period, where it raises event 25 (T64P2_TINTALL). The 10 ms tick restarts the count (backstop_timer_restart),
+ * so the event only comes once the tick has stopped for a whole period. Its input is believed to be PLL0 SYSCLK2
+ * (186 MHz, the ASYNC3 domain's default); a wrong belief only changes how long a hang takes to be seen. It has no PSC
+ * module. */
+#define T2_INPUT_KHZ 186000u
+
+void backstop_timer_start(u32 ms)
+{
+    REG32(TIMER2 + 0x20) = 0;              /* TCR: stopped */
+    REG32(TIMER2 + 0x24) = 0;              /* TGCR: both halves in reset */
+    REG32(TIMER2 + 0x18) = ms * T2_INPUT_KHZ;   /* PRD12 */
+    REG32(TIMER2 + 0x10) = 0;              /* TIM12 */
+    REG32(TIMER2 + 0x24) = 5;              /* TGCR: TIM12 out of reset, dual 32-bit unchained */
+    REG32(TIMER2 + 0x20) = 0x80;           /* TCR: ENAMODE12 continuous */
+}
+
+void backstop_timer_restart(void)          /* any context */
+{
+    REG32(TIMER2 + 0x20) = 0;              /* TCR: stopped, so TIM12 takes the write */
+    REG32(TIMER2 + 0x10) = 0;
+    REG32(TIMER2 + 0x20) = 0x80;
+}
+
+void backstop_timer_stop(void)
+{
+    REG32(TIMER2 + 0x20) = 0;
+}

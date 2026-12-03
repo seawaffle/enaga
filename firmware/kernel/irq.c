@@ -13,6 +13,8 @@
 #define INTC     0x01800000u
 #define INTMUX1  (INTC + 0x104)
 #define INTMUX2  (INTC + 0x108)
+#define EVTCLR0  (INTC + 0x040)               /* EVTCLR0-3: write 1 to clear an event's flag */
+#define EXPMASK0 (INTC + 0x0C0)               /* EXPMASK0-3: 0 routes the event to the CPU's exception input */
 
 volatile int irq_active;
 volatile u32 irq_count[16];
@@ -50,4 +52,24 @@ void irq_unwind(void)
     irq_active = 0;
     irq_enable_mask(enabled);                 /* a nested handler masked the others */
     audio_irq_rearm();
+}
+
+/* The exception combiner (SPRUFK5, the megamodule's interrupt controller): an event whose EXPMASK bit is clear
+ * raises EXCEP while its flag is set, which the CPU takes with TSR.XEN set whatever GIE says (start.s). The
+ * backstop (watchdog.c) is the only user: event 25, TIMER64P2. */
+void irq_event_clear(u32 event)
+{
+    REG32(EVTCLR0 + (event / 32u) * 4u) = 1u << (event % 32u);
+}
+
+void irq_exception_route(u32 event, int on)
+{
+    u32 address = EXPMASK0 + (event / 32u) * 4u, bit = 1u << (event % 32u);
+    if (on) {
+        irq_event_clear(event);               /* a flag left from before would raise it at once */
+        REG32(address) &= ~bit;
+    } else {
+        REG32(address) |= bit;
+        irq_event_clear(event);
+    }
 }
