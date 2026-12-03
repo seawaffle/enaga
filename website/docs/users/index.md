@@ -17,6 +17,8 @@ and you can go back to Sonicware's firmware whenever you like. You don't need to
    You can also [copy an app by hand](./copying-apps.md).
 4. **[USB](./usb.md):** the unit is a MIDI device and an audio interface for your computer, and its card can open
    as a drive.
-5. **[Going back](./going-back.md)** to Sonicware's firmware is the same update with their file.
+5. **[Sonicware's firmware from the menu](./stock.md):** start it from Enaga's menu and switch it off to come back,
+   with nothing reinstalled.
+6. **[Going back](./going-back.md)** to Sonicware's firmware for good is the same update with their file.
 
 Questions people ask first, such as whether it can break the unit: the [FAQ](./faq.md).

@@ -4014,5 +4014,5 @@ documented, not warned about on the unit; each firmware checked on the emulator 
   unmasks an exception after the firmware has handed back); until then it skips and says why. With the change,
   on a scratch copy: all 15 pass. Sound isn't checked: with no project loaded these firmwares play silence from a
   clean start too.
-- `test_clock` failed with the 239 KB copy in the BSS: a real clock bug the layout exposed (branch `clock-cap`).
-- **Not yet:** a unit (session 17 is staged with the PRU app, not this); the users' page on the site.
+- `test_clock` failed with the 239 KB copy in the BSS: a real clock bug the layout exposed (fixed on main, b09c831).
+- **Not yet:** a unit (session 17 is staged with the PRU app, not this). The users' page: website/docs/users/stock.md.
