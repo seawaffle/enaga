@@ -3583,3 +3583,12 @@ this repository, every app built from source for each release) is replaced:
   app in a 31-character folder: it runs, `LAST.TXT` records it, and its data folder takes its name.
 - **Not done**: older versions of an app for older releases of Enaga (the page reads only the latest release);
   apps with data files still can't install from the browser.
+
+### 0.5.0 (2026-12-03)
+
+Branch `release-0.5.0`: `VERSION` 0.5.0 (with Enaga's and the template's `enaga-app.json`, which the tests hold to
+it), the guides' SDK commands and the README's status line. The release notes are now a file reviewed on the branch,
+`docs/release-notes/v0.5.0.md`, which `release.yml` publishes when the tag has one (the old fixed text otherwise).
+What was tested on a unit and what only on the emulator is in the notes. The toolchain needs nothing by hand: the
+release builds it from `tools/build_tic6x_*.sh` and `tools/patches/` (the dp2 patch included), cached by their
+hashes. Tagging and pushing are the user's.

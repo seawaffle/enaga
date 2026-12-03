@@ -94,6 +94,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The release's notes, written for the release and reviewed on its branch, when there are any.
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --title "Enaga ${GITHUB_REF_NAME}" --notes-file "$notes"
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* --title "Enaga ${GITHUB_REF_NAME}" --notes \
             "Firmware update files for the SmplTrek, Lofi-12 XT and CyDrums (only the SmplTrek has been tested).
           Unzip the file for your device and copy the .bin to the root of the SD card, keeping its name; then follow
