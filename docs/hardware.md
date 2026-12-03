@@ -825,4 +825,12 @@ and `synth`, and look at the screenshots.
     --elf build/firmware/enaga.elf` reads 0 after a minute of pads in use, and `peek irq_count+24` (CPU interrupt 6)
     stays where it was.
 
+41. **STOCK FIRMWARE from the menu** (branch `stock-switch`; 33-40 are the PRU experiment's, on branch
+    `pru-experiment`; unit session 17's brief): two Sonicware update files in `/STOCK`. The page lists them as
+    `STOCK: LOFI-12 XT 1.5.205` and `STOCK: SMPLTREK 3.2.174`; choosing 3.2.174 logs `STOCK READY`. POWER held
+    starts it; held again to switch it off and kept held until the logo, Enaga comes back and logs
+    `BACK FROM STOCK FIRMWARE`, USB returns, and TONE plays. Twice in a row with no power cycle. Then POWER switches
+    Enaga off as usual (the PRU's power keeper was stopped). Optionally a Lofi-12 XT round (it writes its own
+    settings into the SmplTrek's settings block: ask first).
+
 Afterwards the official update restores the unit ("Installing and recovery").
