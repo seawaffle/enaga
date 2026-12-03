@@ -58,7 +58,8 @@ python3 -B tools/build_app.py ~/my-app                      # outside Enaga's fo
 Every `*.cpp` and `*.c` file in the directory is compiled and linked with Enaga's runtime and the DSP library into
 one package. `--name` is the display name in the Enaga menu (default: the directory's name; 1-23 printable ASCII
 characters, shown upper case); `--app-version` is a number stored in the package. On the card the package goes at
-`/ENAGA/APPS/<NAME>/APP.ENA`, `<NAME>` a folder name of up to 8 letters, digits, `_` or `-`. With Enaga on the unit,
+`/ENAGA/APPS/<NAME>/APP.ENA`, `<NAME>` a folder name of up to 31 letters, digits, `_` or `-` (kernel.h
+`APPS_FOLDER`; the Apps page and the Connect page take capitals). With Enaga on the unit,
 the menu's USB DRIVE page shows the card to a computer as a USB drive, so packages can be copied without taking the
 card out (the running app is stopped first; eject the drive on the computer to finish, or press OK on the unit,
 which waits until the computer has stopped writing). Choosing the app afterwards loads the new package. That folder name is the app's **package name**, which

@@ -3548,3 +3548,38 @@ The person at the unit pressed POWER on cue and reported the LEDs. Findings: `~/
   last start, at the end of session 7, didn't reach 2 s of running (decision 2, as designed; why it didn't is not
   recorded).
   `crash_recovery` again left 3 audio overruns, 690 USB-out overruns and 2 USB-in underruns.
+
+### The Apps page lists what authors publish; folders up to 31 characters (2026-12-03)
+
+The user's decision: authors publish apps without anyone at Enaga acting, the download comes from the app's own
+repository, and the page says plainly that apps aren't reviewed. So the catalogue of 2026-11-30 (above: entries in
+this repository, every app built from source for each release) is replaced:
+
+- **An author's repository** has the topic `enaga-app`, `enaga-app.json` at the top (`tools/enaga_app.py` has the
+  format and the checks; one repository may list several apps) and GitHub releases carrying each app as
+  `<FOLDER>.ENA`. The SDK's template has the manifest and a workflow that builds with the named release's SDK
+  (`tools/release_app.py`) and attaches the packages on a version tag. A thumbnail PNG in the repository is optional
+  (256 KiB, 16-1024 pixels a side); without one the page draws the package's icon.
+- **The page's job** (`tools/catalogue.py site`, in `site.yml` every six hours, on pushes and after a release)
+  searches the topic, reads each repository's latest release (never a pre-release), checks the manifest at its tag,
+  each package (header, size, CRC, name as the manifest's) and thumbnail, and copies them into the site: the
+  Install and Try it buttons read the package in the browser, which GitHub's release storage doesn't allow from
+  another origin. Download links go to the author's release. What fails is left out, with the reason in
+  `index.json`'s `skipped`. Removal is a pull request to `catalogue/blocklist.json`. A folder two repositories use
+  stays with the older repository; Enaga's own (`enaga-app.json` here: Synth and Sampler, attached to each Enaga
+  release by `release.yml`) come first. The job needs no toolchain, cl6x or emulator.
+- **Which releases**: the manifest's `enaga` (the SDK it was built with; `release_app.py` refuses another SDK) and
+  every later release, among the newest three from 0.4.0, whose `build_app.py` has the package's `ABI_VERSION`.
+  That needs the app interface to mean something before 1.0, so `abi.h` now says: the host table only grows at
+  its end, and any other change raises `ENAGA_ABI_VERSION`. Between 0.4.0 and 0.5.0 it only grew (`usb_send`,
+  `usb_outputs` at the end), so 0 stands.
+- **Tests**: `test_catalogue` against a GitHub in memory (what is listed for which releases, the icon for a missing
+  thumbnail, another interface, eight kinds of refusal, folder conflicts, Enaga's own first), Enaga's and the
+  template's manifests following `VERSION`, and `release_app.py` building packages the checks accept; `test_sdk`
+  publishes the copied template with the SDK's own `release_app.py`.
+- **Folders up to 31 characters**: the 8 was left from FatFs without long names (on since 2026-11-18). The firmware
+  already allowed 31 (`APPS_FOLDER`, 32 bytes; the data folder's 48-byte buffer fits `/ENAGA/DATA/` and 31). Now the
+  docs, the manifest check and the Connect page say 31, capitals, digits, `_` and `-`. `test_usb_debug` installs an
+  app in a 31-character folder: it runs, `LAST.TXT` records it, and its data folder takes its name.
+- **Not done**: older versions of an app for older releases of Enaga (the page reads only the latest release);
+  apps with data files still can't install from the browser.

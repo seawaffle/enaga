@@ -13,7 +13,7 @@ An app is one file, `APP.ENA`. Each goes in its own folder under `/ENAGA/APPS` o
 /ENAGA/APPS/SAMPLER/APP.ENA
 ```
 
-The folder's name is up to 8 letters, digits, `_` or `-`. It also names the app's own folder for its saved files,
+The folder's name is up to 31 capital letters, digits, `_` or `-`. It also names the app's own folder for its saved files,
 `/ENAGA/DATA/SYNTH`, so keep the same name when you update an app. The name in the menu comes from the app itself.
 
 To get the files onto the card, either:
@@ -22,5 +22,6 @@ To get the files onto the card, either:
   eject the drive on the computer ([USB](./usb.md)); or
 - take the card out and use a card reader.
 
-Each app on the [Apps page](pathname:///enaga/apps/) has a **Download APP.ENA** link for this, for the release of
-Enaga you choose. An app built for another release of Enaga doesn't start: the menu says why.
+Each app on the [Apps page](pathname:///enaga/apps/) has a **Download** link for this, to the author's release, for
+the release of Enaga you choose. Save it as `APP.ENA` in the app's folder. An app built for a newer release of Enaga
+than yours doesn't start.

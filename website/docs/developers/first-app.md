@@ -98,3 +98,5 @@ Things to try in `app.cpp`, building and sending again after each:
   card, `sampler` WAV files on the pads with its sound tested on a PC, `recorder` the input to WAV files.
 - To test sound code on your PC: tests in a `tests/` folder in your app, run with
   `python3 enaga-sdk-<version>/tools/host_test.py ~/my-synth`. It needs only g++ and gcc.
+- To share it: the template already has an `enaga-app.json` and a release workflow. [Publishing an
+  app](./publishing.md) puts it on the Apps page from your own GitHub repository.

@@ -69,8 +69,8 @@ only when the SDK changes, so the SDK folder must be writable.
 
 ## 4. Put it on the card
 
-Each app has a folder under `/ENAGA/APPS` on the card, with a short name: up to 8 letters, digits, `_` or `-` (a
-FAT "8.3" name). That folder name is the app's *package name*: it also names the app's data folder
+Each app has a folder under `/ENAGA/APPS` on the card, with a name of up to 31 capital letters, digits, `_` or `-`.
+That folder name is the app's *package name*: it also names the app's data folder
 (`/ENAGA/DATA/<name>`), so keep it when you update the app. It is separate from the name the menu shows, which
 comes from the build (step 2), so here the folder is MYSYNTH and the menu says MY-SYNTH.
 
@@ -105,6 +105,23 @@ The rules that matter most:
 - **Packed data** (file formats, SysEx) at odd addresses: read and write it with `<enaga/bytes.hpp>`. A misaligned
   32-bit access on this processor does not fault; it silently uses the wrong address.
 - **A null pointer** read returns garbage, not a crash.
+
+## 6. Publish it
+
+To put your app on Enaga's [Apps page](https://seawaffle.github.io/enaga/apps/), where owners try and install
+apps from the browser, release it from a public GitHub repository. Nobody reviews or approves it: the page picks
+up each release by itself, within about six hours.
+
+1. Edit `enaga-app.json` in your app's folder (the template has one): the `folder` and `name` above, a `summary`
+   and a `description`, and optionally a `thumbnail` PNG. `"enaga"` is this SDK's release (`VERSION`), the oldest
+   Enaga your app runs on. `python3 enaga-sdk-v0.4.0/tools/release_app.py --check` checks it.
+2. Push the folder to a public GitHub repository, with the template's `.github/workflows/release.yml`.
+3. Give the repository the topic `enaga-app` (on GitHub: the gear beside About).
+4. Tag a version and push it: `git tag v1.0.0`, then `git push --tags`. The workflow builds the app with this SDK
+   and attaches it to the release as `MYSYNTH.ENA`.
+
+The site's guide, [Publishing an app](https://seawaffle.github.io/enaga/docs/developers/publishing/), has the
+details: every field, what the page checks, and which releases of Enaga an app is offered for.
 
 ## Where next
 

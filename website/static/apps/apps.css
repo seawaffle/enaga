@@ -5,6 +5,7 @@
 }
 .apps h1 { margin: 0 0 10px; font-size: 2.2rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
 .intro { margin: 0 0 18px; max-width: 42em; }
+.notice { margin: 0 0 18px; padding: 10px 12px; max-width: 46em; border: 1px solid var(--rule2); border-left-width: 3px; border-radius: 6px; background: var(--soft); font-size: 0.95rem; }
 .unit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px; color: var(--fg2); font-size: 0.95rem; }
 .release { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .release select { padding: 4px 6px; border: 1px solid var(--rule2); border-radius: 6px; background: var(--bg); font-family: var(--mono); font-size: 0.9rem; }
@@ -19,7 +20,7 @@
 .list .empty { padding: 28px 0; color: var(--muted); }
 .app { display: flex; flex-wrap: wrap; gap: 18px 24px; padding: 24px 0; border-bottom: 1px solid var(--rule); }
 .app[hidden] { display: none; }
-.shot { flex: none; width: 160px; height: 160px; image-rendering: pixelated; border-radius: 3px; outline: 1px solid var(--rule); background: #000; }
+.shot { flex: none; width: 160px; height: 160px; object-fit: contain; image-rendering: pixelated; border-radius: 3px; outline: 1px solid var(--rule); background: #000; }
 .shot.none { visibility: hidden; }
 .body { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .name { margin: 0; font-size: 1.35rem; font-weight: 600; }

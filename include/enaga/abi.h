@@ -1,7 +1,10 @@
 /* Enaga: the binary interface between the firmware and an app (docs/design.md).
  *
- * PROVISIONAL. ENAGA_ABI_VERSION 0 carries no compatibility promise; the table is frozen and made
- * append-only at 1.0. The boundary is plain C on purpose: apps are usually C++, but C++ ABIs are not
+ * The host table only grows at its end: an app built against one release runs on every later release with the
+ * same ENAGA_ABI_VERSION (its runtime refuses a table shorter than its own). Any other change to the table, a
+ * structure apps share or the package format raises ENAGA_ABI_VERSION (and build_app.py's ABI_VERSION), and apps
+ * are built again. The Apps page offers an app by this (website/docs/developers/publishing.md). From 1.0 the
+ * number doesn't change again. The boundary is plain C on purpose: apps are usually C++, but C++ ABIs are not
  * stable across compiler versions, so nothing C++ crosses it. Apps use <enaga/app.hpp> on top of this.
  *
  * An app is a flat image linked at ENAGA_APP_BASE, stored on the card as an enaga_package_header followed

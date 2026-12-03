@@ -1,6 +1,7 @@
 # On a version tag (v0.1.0, ...): build the firmware and publish a GitHub release with one zip per device, the
 # SDK (tools/make_sdk.py), the prebuilt toolchain and the toolchain's source (tools/package_toolchain.py: GCC and
-# binutils are GPLv3, so their source goes out with the binaries).
+# binutils are GPLv3, so their source goes out with the binaries), and Enaga's own apps for the Apps page
+# (enaga-app.json, tools/release_app.py: SYNTH.ENA, SAMPLER.ENA).
 # The SDK holds the DSP library prebuilt by TI's cl6x (make_sdk.py --prebuilt). TI's Linux installer for CGT
 # 8.5.0.LTS is a public download (no login), pinned by its SHA-256 from TI's download page and cached, so TI's
 # server is asked only when the cache is empty (tried on branch ci-cl6x, 2026-11-26).
@@ -84,6 +85,7 @@ jobs:
           done
           ENAGA_TI_CGT="$HOME/ti/ti-cgt-c6000_${CGT_VERSION}" python3 -B tools/make_sdk.py "$GITHUB_REF_NAME" --prebuilt
           python3 -B tools/package_toolchain.py "$GITHUB_REF_NAME"
+          ENAGA_TI_CGT="$HOME/ti/ti-cgt-c6000_${CGT_VERSION}" python3 -B tools/release_app.py -o dist
           cp build/dist/* dist/
           (cd dist && sha256sum * > SHA256SUMS)
           cat dist/SHA256SUMS
@@ -99,9 +101,12 @@ jobs:
 
           For writing apps: enaga-sdk-${GITHUB_REF_NAME}.zip and enaga-toolchain-${GITHUB_REF_NAME}-linux-x86_64.tar.xz
           (docs/getting-started.md in the SDK). The toolchain's source, GCC and binutils (GPLv3) with GMP, MPFR,
-          MPC and ISL, is enaga-toolchain-${GITHUB_REF_NAME}-source.tar."
+          MPC and ISL, is enaga-toolchain-${GITHUB_REF_NAME}-source.tar.
 
-      # The site's Apps page builds every app for each release: rebuild it now there is one more.
+          SYNTH.ENA and SAMPLER.ENA are Enaga's own apps, as the Apps page lists them
+          (https://seawaffle.github.io/enaga/apps/)."
+
+      # The Apps page offers apps for the newest releases and lists Enaga's own from this one: refresh it now.
       - name: Rebuild the site
         env:
           GH_TOKEN: ${{ github.token }}

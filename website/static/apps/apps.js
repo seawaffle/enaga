@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
-/* The Apps page: builds/index.json (tools/catalogue.py) as a list, each app's build for the chosen release of Enaga
- * downloadable, and sent to the unit (shared/unit.js) to try or install. A build is checked against the index's size
- * and SHA-256 before anything is sent. Sending apps needs debug protocol 7 (Enaga after 0.4.0). */
+/* The Apps page: builds/index.json (tools/catalogue.py: apps their authors publish on GitHub, not reviewed) as a
+ * list. For the chosen release of Enaga, an app it runs on can be downloaded from its author's release, or sent to
+ * the unit (shared/unit.js) to try or install from the page's copy, checked against the index's size and SHA-256
+ * first. Sending apps needs debug protocol 7 (Enaga after 0.4.0). */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -36,6 +37,12 @@
     }
     $("list").innerHTML = "";
     for (const app of index.apps) rows.push(row(app));
+    if (!index.apps.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No apps are published for these releases of Enaga yet.";
+      $("list").appendChild(li);
+    }
     document.querySelectorAll(".filters button[data-kind]").forEach((b) => {   /* only the kinds there are */
       b.hidden = !!b.dataset.kind && !index.apps.some((a) => a.kind === b.dataset.kind);
     });
@@ -50,8 +57,13 @@
     else shot.classList.add("none");
     q(".name").textContent = app.name;
     q(".kind").textContent = kindName[app.kind] || app.kind;
-    q(".author").textContent = app.author;
+    const author = q(".author");
+    author.textContent = app.author;
+    if (app.author_url) author.href = app.author_url; else author.removeAttribute("href");
     q(".source").href = app.source;
+    q(".version").textContent = app.version;
+    q(".licence").textContent = app.licence ? app.licence + " licence" : "no licence given";
+    q(".unreviewed").hidden = !!app.own;
     q(".summary").textContent = app.summary;
     q(".description").textContent = app.description;
     q(".install").onclick = () => send(app, li, true);
@@ -68,14 +80,14 @@
       li.hidden = !!filter && app.kind !== filter;
       const dl = li.querySelector(".download");
       if (build) {
-        dl.href = "builds/" + build.file;
+        dl.href = app.download;
         dl.removeAttribute("aria-disabled");
-        dl.textContent = "Download APP.ENA";
+        dl.textContent = "Download " + app.folder + ".ENA";
         dl.title = "For Enaga " + v + ": copy it to /ENAGA/APPS/" + app.folder + "/ on the card";
       } else {
         dl.removeAttribute("href");
         dl.setAttribute("aria-disabled", "true");
-        dl.textContent = "No build for Enaga " + v;
+        dl.textContent = "Not for Enaga " + v;
         dl.title = "";
       }
       const sendable = !busy && !!build;
@@ -100,7 +112,7 @@
     $("disconnect").hidden = false;
     if (index && index.releases.includes(unit.version)) { $("release").value = unit.version; update(); }
     if (unit.protocol < 7) say("The Enaga on this unit (" + unit.version + ") can't receive apps over USB. Download them and copy them to the card, or install a newer release of Enaga.");
-    else if (index && !index.releases.includes(unit.version)) say("There are no builds here for Enaga " + unit.version + ". This page has apps for Enaga " + index.releases.join(", ") + ".");
+    else if (index && !index.releases.includes(unit.version)) say("This page lists apps for Enaga " + index.releases.join(", ") + ", not " + unit.version + ". Install a newer release of Enaga, or get apps for yours from their authors' pages.");
   }
   function offline(why) {
     $("unitState").textContent = "Not connected.";
@@ -127,7 +139,7 @@
     if (unit.protocol < 7) return;
     const v = unit.version, build = app.builds[v];
     const state = li.querySelector(".state"), bar = li.querySelector(".progress"), fill = bar.firstElementChild;
-    if (!build) { state.textContent = "No build of " + app.name + " for Enaga " + v + "."; return; }
+    if (!build) { state.textContent = app.name + " doesn't run on Enaga " + v + "."; return; }
     busy = true;
     update();
     state.textContent = "Fetching…";

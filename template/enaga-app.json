@@ -1,0 +1,12 @@
+{
+  "enaga": "0.4.0",
+  "apps": [
+    {
+      "folder": "MYSYNTH",
+      "name": "My Synth",
+      "kind": "instrument",
+      "summary": "A small synth with one voice, played from the pads and MIDI.",
+      "description": "Knobs A-D set its wave, attack, release and level. Replace this with what your app does and how to play it."
+    }
+  ]
+}
