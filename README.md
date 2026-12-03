@@ -1,9 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.png">
-  <img src="docs/img/logo.png" alt="Enaga's logo: a shima enaga, a small round white bird, in pixel art" width="132" height="112">
-</picture>
-
-# Enaga
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/icon-dark.png"><img src="docs/img/icon.png" alt="" width="34" height="32"></picture> Enaga
 
 Enaga is replacement firmware for the **Sonicware SmplTrek** that turns it into a platform for apps. The
 **Lofi-12 XT** and **CyDrums** are the same board with differently printed panels, and the build makes an update

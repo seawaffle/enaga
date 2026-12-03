@@ -3600,7 +3600,7 @@ tiny black beak sits inside the white face (side-on, it stuck out past the head 
 The black tail has white outer feathers for the same reason. Two drawings: a 32 x 32 one with a 2 x 2 near eye
 and the 16 x 16 cut with both eyes one wide and two tall. They live in `tools/logo.py` in the icon.txt alphabet,
 which writes the site's header logo and home-page logo (SVG, outlined in grey 3 for the light theme, as drawn for
-the dark one), the favicon (`img/icon.png`: renamed from favicon.png, which browsers had cached with the old E) and the README's PNGs. Each is shown at a whole multiple of its pixels. The unit doesn't
+the dark one), the favicon (`img/icon.png`: renamed from favicon.png, which browsers had cached with the old E) and the README's icon beside its title. Each is shown at a whole multiple of its pixels. The unit doesn't
 show the logo yet; the design canvas also has a 16 x 16 wordmark for it (the bird, then ENAGA in 5 x 7 letters).
 
 The site now says "users" for people running Enaga and its apps and "developers" for people writing apps, never
