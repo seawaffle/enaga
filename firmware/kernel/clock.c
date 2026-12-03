@@ -328,6 +328,8 @@ void clock_block(void)
     for (;;) {
         d = (float)next_tick - ((float)whole + frac);
         if (d >= avail || block_count >= BLOCK_TICKS) break;   /* ticks left over come first in the next block */
+        if (external && next_tick >= cap) break;        /* d rounds at whole's size (191 + 0.78666 loses the last
+                                                           digits) and room above didn't: never past the cap */
         give(next_tick++, d > 0.0f ? d / per_frame : 0.0f);
     }
     frac += avail;

@@ -3614,3 +3614,14 @@ included, moves to the current releases, all on Node 24: checkout v7, setup-node
 v5, deploy-pages v5. Site's deploy failed twice on a push to main with "No artifacts named github-pages" right
 after a successful upload in the same job, while runs started by hand deployed; `site.yml` is now a build job and
 a deploy job that needs it, as GitHub's own Pages workflows are.
+
+### The clock gave a tick past the next MIDI clock's (2026-12-03)
+
+`test_clock`'s following-MIDI-clock case counted 193 ticks after 48 clocks (at most 192) once any 239 KB was added
+to Enaga's BSS. Not the test: when the tempo matches the clock's exactly, the position creeps up to just under the
+next clock's tick (`cap`), and `clock_block` decides with two float calculations. `room = (cap - whole) - frac` is
+exact at that size; the tick loop's `d = next_tick - (whole + frac)` adds `frac` to `whole` first (191 + 0.78666:
+a float there resolves to about 0.000015), so `d` came out a little small. With `avail` just under `room` the capped
+path was skipped, and the rounded `d` was under `avail`, so tick 192 went out before clock 49. Whether a clock
+lands on that boundary depends on where it falls against the audio blocks, so interrupt timing (and with it the
+memory layout) decided it. The loop now also stops at `cap` when following an outside clock.
