@@ -612,10 +612,10 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
     firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
 - Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software watchdog. The
-  backstop (log "The backstop", branch `exception-backstop`) catches them with a timer event taken as an exception,
+  backstop (log "The backstop") catches them with a timer event taken as an exception,
   instead of the hardware watchdog (branch `hw-watchdog`, not merged: once armed it can't be stopped, which rules out
   handing the chip to the original firmware). Tested on smpltrek-re's emulator, which models external exceptions
-  since c80389c; checklist step 32 for the unit. Still uncaught: the CPU stalled on a
+  since c80389c, and on the unit (session 8, checklist step 32). Still uncaught: the CPU stalled on a
   bus access, and code that rewrites the interrupt controller or TIMER64P2.
 - Interrupt stack gap (firmware/start.s): GCC code is held to 16 KiB frames by the build; libgcc (prebuilt, small
   frames) and cl6x-built code are not checked. cl6x is not known to release frames early. An app that needs a
