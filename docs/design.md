@@ -3606,3 +3606,11 @@ show the logo yet; the design canvas also has a 16 x 16 wordmark for it (the bir
 The site now says "users" for people running Enaga and its apps and "developers" for people writing apps, never
 "owners": the "For owners" section is "For users", under `/docs/users/`. The old `/docs/owners/` addresses, live
 for a few hours, are not redirected.
+
+### Actions on Node 24; the site's deploy in a job of its own (2026-12-03)
+
+GitHub runs actions written for Node 20 on Node 24 now, with a deprecation warning. Every workflow, the template's
+included, moves to the current releases, all on Node 24: checkout v7, setup-node v7, cache v6, upload-pages-artifact
+v5, deploy-pages v5. Site's deploy failed twice on a push to main with "No artifacts named github-pages" right
+after a successful upload in the same job, while runs started by hand deployed; `site.yml` is now a build job and
+a deploy job that needs it, as GitHub's own Pages workflows are.

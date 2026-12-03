@@ -31,7 +31,7 @@ jobs:
     needs: tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check the tag against firmware/build.py
         run: |
@@ -44,7 +44,7 @@ jobs:
       # The tic6x toolchain takes 20-30 minutes to build; it is rebuilt only when its scripts or patch change.
       - name: Restore the toolchain
         id: toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: tools/tic6x
           key: tic6x-ubuntu-24.04-${{ hashFiles('tools/build_tic6x_binutils.sh', 'tools/build_tic6x_gcc.sh', 'tools/patches/**') }}
@@ -62,7 +62,7 @@ jobs:
 
       - name: Restore TI's compiler
         id: cgt
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/ti
           key: ti-cgt-c6000-${{ env.CGT_VERSION }}-${{ env.CGT_SHA256 }}
