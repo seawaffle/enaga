@@ -82,8 +82,8 @@ jobs:
             exit 1
           fi
 
-  # The site builds (website/, Docusaurus, broken links failing it), without the app catalogue, which site.yml
-  # builds when it publishes.
+  # The site builds (website/, Docusaurus, broken links failing it), without the Apps page's list, which site.yml
+  # gathers when it publishes.
   site:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

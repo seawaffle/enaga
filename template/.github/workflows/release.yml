@@ -1,0 +1,43 @@
+# Publishes this repository's apps for Enaga's Apps page (https://seawaffle.github.io/enaga/apps/). On a version
+# tag (git tag v1.0.0, then git push --tags) it builds every app in enaga-app.json with the SDK of the Enaga release
+# that file names, and attaches each to the tag's GitHub release as <FOLDER>.ENA. With the repository's topic set
+# to enaga-app (on GitHub: About, the gear), the page lists the new release within about six hours.
+# The guide: https://seawaffle.github.io/enaga/docs/developers/publishing/
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get Enaga's SDK and toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          enaga=$(python3 -c 'import json; print(json.load(open("enaga-app.json"))["enaga"])')
+          gh release download "v$enaga" --repo seawaffle/enaga --dir "$RUNNER_TEMP/enaga" \
+            --pattern "enaga-sdk-v$enaga.zip" --pattern "enaga-toolchain-v$enaga-linux-x86_64.tar.xz"
+          unzip -q "$RUNNER_TEMP/enaga/enaga-sdk-v$enaga.zip" -d "$RUNNER_TEMP/enaga"
+          tar -xf "$RUNNER_TEMP/enaga/enaga-toolchain-v$enaga-linux-x86_64.tar.xz" -C "$RUNNER_TEMP/enaga/enaga-sdk-v$enaga/tools"
+          echo "SDK=$RUNNER_TEMP/enaga/enaga-sdk-v$enaga" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: python3 "$SDK/tools/release_app.py" -o dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.ENA --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.ENA --title "$GITHUB_REF_NAME" --generate-notes
+          fi

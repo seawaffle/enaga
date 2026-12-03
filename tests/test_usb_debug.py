@@ -305,6 +305,21 @@ class SendApps(Emulated):
         self.transport.run_ms(2100)
         self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
 
+    def test_install_in_a_31_character_folder(self):
+        """Folders up to 31 characters (kernel.h APPS_FOLDER): installed, started, remembered, and its data folder
+        named after it (the battery app saves STOP.TXT there when it stops)."""
+        folder = "A_LONG_FOLDER_NAME_OF_31_CHARS1"
+        self.assertEqual(len(folder), 31)
+        package = self.package("battery", "BATTERY")
+        self.assertEqual(self.client.send_app(package, folder=folder), "APP RUNNING")
+        self.assertEqual(self.emu.card_file(f"/ENAGA/APPS/{folder}/APP.ENA"), package)
+        self.assertEqual(self.emu.text("app_folder", 32), folder)
+        self.transport.run_ms(2100)
+        self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), f"{folder}\nRUNNING\n".encode())
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")      # stops it: it saves STOP.TXT
+        self.transport.run_ms(500)
+        self.assertEqual(self.emu.card_file(f"/ENAGA/DATA/{folder}/STOP.TXT"), b"STOPPED")
+
     def test_install_only(self):
         package = self.package()
         self.assertIsNone(self.client.send_app(package, folder="TONE3", run=False))

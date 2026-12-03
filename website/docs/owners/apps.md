@@ -9,6 +9,12 @@ title: Get apps
 The **[Apps page](pathname:///enaga/apps/)** lists apps for Enaga. You can try each one on the unit from the
 browser, then install it if you like it.
 
+**The apps aren't reviewed.** Their authors publish them from their own GitHub repositories, and the page lists
+each new release by itself, without anyone checking what an app does. Each app shows its author and a link to its
+source. Enaga's own apps, Synth and Sampler, are by the Enaga project; the rest are by other people. An app can
+write only to its own folder and to `/SAMPLES` and `/RECORD` (below), but while it runs it has the whole unit, so
+install apps from people you trust.
+
 You need:
 - Chrome or Edge on a computer. The page talks to the unit with Web MIDI, which Safari and Firefox don't offer for
   this.
@@ -22,8 +28,8 @@ When the browser asks whether the page may use MIDI devices, allow it.
 - **Install** writes the app to the card, as `/ENAGA/APPS/NAME/APP.ENA`, and starts it. It's in the menu from then
   on. Installing an app that's already there replaces it and keeps its saved files.
 
-The page offers the build of each app that matches the Enaga on your unit, since apps are built for one version of
-Enaga until 1.0.
+The page shows which apps run on the Enaga on your unit. An app built for a newer Enaga than yours isn't offered:
+install the newer release of Enaga to use it.
 
 ## Where apps keep their files
 

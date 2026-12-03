@@ -1,16 +1,18 @@
-# The site, https://seawaffle.github.io/enaga/: the app catalogue built for each release (tools/catalogue.py: every
-# catalogue/*.json app from its source, with each release's SDK, started on the emulator for its screen), then
-# website/ built by Docusaurus around it and published to GitHub Pages. On pushes to main that change the site, the
-# catalogue or the apps, and when release.yml has published a release (it starts this on main), so the new release's
-# builds appear. The repository's Settings >
-# Pages must have GitHub Actions as its source. onBrokenLinks is 'throw', so a stale link between guide pages fails
-# the build instead of shipping.
+# The site, https://seawaffle.github.io/enaga/: the Apps page's list (tools/catalogue.py: the apps their authors
+# publish on GitHub, found by the topic enaga-app, checked and copied; nothing is built), then website/ built by
+# Docusaurus around it and published to GitHub Pages. On pushes to main that change the site or the list's tools,
+# every six hours (so a new app or version appears without anyone here doing anything), by hand, and when
+# release.yml has published a release (it starts this on main). The repository's Settings > Pages must have GitHub
+# Actions as its source. onBrokenLinks is 'throw', so a stale link between guide pages fails the build instead of
+# shipping.
 name: Site
 
 on:
   push:
     branches: [main]
-    paths: ["website/**", "catalogue/**", "examples/**", "tools/screen/**", "tools/catalogue.py", ".github/workflows/site.yml"]
+    paths: ["website/**", "catalogue/**", "tools/screen/**", "tools/catalogue.py", "tools/enaga_app.py", ".github/workflows/site.yml"]
+  schedule:
+    - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,72 +24,19 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
-env:
-  SMPLTREK_RE_REF: 599ffd96da305619c712d495789086b913e4c8b6
-  CGT_VERSION: 8.5.0.LTS
-  CGT_URL: https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-vqU2jj6ibH/8.5.0.LTS/ti_cgt_c6000_8.5.0.LTS_linux-x64_installer.bin
-  CGT_SHA256: 772511aa92dc36bd32622aad754c08797cefd8973bfd6c7bc1ceeb784955b37c
-
 jobs:
   site:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0                       # the release tags, which the catalogue builds for
 
-      - name: Check out the emulator (smpltrek-re)
-        uses: actions/checkout@v4
-        with:
-          repository: seawaffle/smpltrek-re
-          ref: ${{ env.SMPLTREK_RE_REF }}
-          path: smpltrek-re
-
-      - name: Install packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y flex bison
-
-      - name: Restore the toolchain
-        id: toolchain
-        uses: actions/cache@v4
-        with:
-          path: tools/tic6x
-          key: tic6x-ubuntu-24.04-${{ hashFiles('tools/build_tic6x_binutils.sh', 'tools/build_tic6x_gcc.sh', 'tools/patches/**') }}
-
-      - name: Build the toolchain
-        if: steps.toolchain.outputs.cache-hit != 'true'
-        run: |
-          tools/build_tic6x_binutils.sh || { tail -50 tools/binutils-build/build/*.log; exit 1; }
-          tools/build_tic6x_gcc.sh || { tail -50 tools/gcc-build/build/*.log; exit 1; }
-
-      - name: Restore TI's compiler
-        id: cgt
-        uses: actions/cache@v4
-        with:
-          path: ~/ti
-          key: ti-cgt-c6000-${{ env.CGT_VERSION }}-${{ env.CGT_SHA256 }}
-
-      - name: Download and install TI's compiler
-        if: steps.cgt.outputs.cache-hit != 'true'
-        run: |
-          curl -sSfL --retry 3 -o /tmp/cgt-installer.bin "$CGT_URL"
-          echo "$CGT_SHA256  /tmp/cgt-installer.bin" | sha256sum -c
-          chmod +x /tmp/cgt-installer.bin
-          /tmp/cgt-installer.bin --mode unattended --prefix "$HOME/ti"
-          rm /tmp/cgt-installer.bin
-
-      # The emulator disassembles with the binutils in its own repository's tools/tic6x.
-      - name: Give the emulator the toolchain
-        run: ln -s "$GITHUB_WORKSPACE/tools/tic6x" smpltrek-re/tools/tic6x
-
-      - name: Build the app catalogue
+      - name: Find the published apps
         env:
-          ENAGA_EMULATOR: ${{ github.workspace }}/smpltrek-re/emulator
+          GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/catalogue.py site website/static/apps/builds
 
       - uses: actions/setup-node@v4

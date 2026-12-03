@@ -1,265 +1,267 @@
 #!/usr/bin/env python3
-"""The app catalogue (catalogue/*.json) for the site's Apps page: checks the entries, builds each app from its source
-for each release of Enaga, runs it on the emulator, and writes what the page serves.
+"""The Apps page's list (website/static/apps): apps published by their authors on GitHub, found and copied by a
+scheduled job (.github/workflows/site.yml). Nothing is built or reviewed here.
 
-    python3 -B tools/catalogue.py check                 # every entry valid, built with this tree, started on the emulator
-    python3 -B tools/catalogue.py site website/static/apps/builds
+    python3 -B tools/catalogue.py site website/static/apps/builds     # GH_TOKEN or GITHUB_TOKEN for the API
 
-An entry names its source: `{"path": ...}` for an app in this repository (the examples), or `{"repo": ..., "commit":
-..., "path": ...}` for one elsewhere, fetched at that commit (website/docs/developers/catalogue.md has the format).
+An app is listed when its repository has the GitHub topic `enaga-app`, an enaga-app.json at the top (tools/enaga_app.py
+has the format) at its latest release's tag, and that release carries each app as <FOLDER>.ENA. Enaga's own
+repository is always looked at, for the apps it publishes with each release (enaga-app.json here). For each app the
+job checks the package (tools/enaga_app.py check_package), takes the thumbnail the manifest names or else draws the
+package's icon, and copies both here: the page's Install and Try it buttons read the package in the browser, which
+GitHub's download servers don't allow from another site. The copy's SHA-256 is in the index, and the Download link
+goes to the author's release.
 
-`site` builds every entry for each release from v0.4.0 on (the newest three), each with that release's own
-build_app.py from its tag's files (an in-repository app from that tag's tree too) and this checkout's
-compiler; an app that doesn't build for an older release is left out of that release. It then starts each app as
-this tree builds it on the emulator (ENAGA_EMULATOR) and keeps its screen. The output: <out>/index.json (the
-entries, each with its builds, sizes and SHA-256s and its screen), <out>/<version>/<FOLDER>.ENA,
-<out>/screens/<FOLDER>.png. Fails if an entry is invalid, builds for no release, or crashes on the emulator.
+Which releases of Enaga an app is offered for: the manifest's "enaga" (the SDK it was built with) and every later
+one with the same app interface (ENAGA_ABI_VERSION, in the package's header and in each release's build_app.py).
+
+Not listed, with the reason in index.json's "skipped": a repository in catalogue/blocklist.json, a fork, a release
+without the manifest or an asset, a package or thumbnail that fails the checks, an app for no release the page has,
+or a folder another repository has (the older repository keeps it; Enaga's own apps come first).
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import enaga_app  # noqa: E402
 import paths  # noqa: E402
 
-CATALOGUE = paths.ROOT / "catalogue"
-WORK = paths.BUILD / "catalogue"
-REPO_URL = "https://github.com/seawaffle/enaga"
-KINDS = ("instrument", "tool", "game", "example")
-FIRST_RELEASE = (0, 4, 0)                    # the first release the catalogue builds for
-RELEASES = 3                                  # how many of the newest it keeps
-MS = 372_000
+API = "https://api.github.com"
+RAW = "https://raw.githubusercontent.com"
+ENAGA = "seawaffle/enaga"
+TOPIC = "enaga-app"
+BLOCKLIST = paths.ROOT / "catalogue" / "blocklist.json"
+FIRST_RELEASE = (0, 4, 0)                    # the first release with apps sent from the computer (protocol 7)
+RELEASES = 3                                  # the newest releases of Enaga the page offers apps for
 
 
-class Invalid(Exception):
-    pass
+class GitHub:
+    """The few GitHub reads the job needs. The API with the workflow's token; downloads without it (release assets
+    redirect to storage that refuses a second credential)."""
 
+    def __init__(self, token=None):
+        self.token = token
 
-def check_entry(entry, stem):
-    """Raises Invalid, naming the field, for anything an entry must not be."""
-    def need(cond, why):
-        if not cond:
-            raise Invalid(f"{stem}.json: {why}")
-    for key in ("name", "folder", "author", "licence", "kind", "summary", "description", "source"):
-        need(key in entry, f"no {key}")
-    extra = set(entry) - {"name", "folder", "author", "licence", "kind", "summary", "description", "source"}
-    need(not extra, "unknown fields: " + ", ".join(sorted(extra)))
-    need(isinstance(entry["name"], str) and re.fullmatch(r"[ -~]{1,23}", entry["name"]) is not None,
-         "name: 1 to 23 printable ASCII characters (the menu shows it)")
-    need(entry["folder"] == stem, f"folder: must be {stem}, as the file is named")
-    need(re.fullmatch(r"[A-Z0-9_-]{1,8}", entry["folder"]) is not None, "folder: 1 to 8 of A-Z 0-9 _ -")
-    for key in ("author", "licence", "description"):
-        need(isinstance(entry[key], str) and entry[key].strip(), f"{key}: empty")
-    need(entry["kind"] in KINDS, "kind: one of " + ", ".join(KINDS))
-    need(isinstance(entry["summary"], str) and 0 < len(entry["summary"]) <= 120, "summary: 1 to 120 characters")
-    src = entry["source"]
-    need(isinstance(src, dict) and isinstance(src.get("path"), str), "source.path: missing")
-    need(not set(src) - {"repo", "commit", "path"}, "source: only repo, commit and path")
-    path = src["path"]
-    need(path == "." or (not path.startswith("/") and ".." not in Path(path).parts and "\\" not in path),
-         "source.path: a folder inside the repository")
-    if "repo" in src or "commit" in src:
-        need(isinstance(src.get("repo"), str) and re.fullmatch(r"https://[^\s]+", src["repo"]) is not None,
-             "source.repo: an https URL")
-        need(isinstance(src.get("commit"), str) and re.fullmatch(r"[0-9a-f]{40}", src["commit"]) is not None,
-             "source.commit: a full 40-character commit hash")
-    else:
-        need((paths.ROOT / path).is_dir(), f"source.path: {path} is not a folder of this repository")
-
-
-def load():
-    """[(entry)] sorted by folder; raises Invalid."""
-    entries, names = [], set()
-    for f in sorted(CATALOGUE.glob("*.json")):
+    def _get(self, url, api=False, limit=enaga_app.PACKAGE_MAX):
+        headers = {"User-Agent": "enaga-apps-page"}
+        if api:
+            headers["Accept"] = "application/vnd.github+json"
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
         try:
-            entry = json.loads(f.read_text())
-        except json.JSONDecodeError as e:
-            raise Invalid(f"{f.name}: not JSON ({e})")
-        check_entry(entry, f.stem)
-        if entry["name"] in names:
-            raise Invalid(f"{f.name}: the name {entry['name']} is taken")
-        names.add(entry["name"])
-        entries.append(entry)
-    return entries
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+                data = r.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+        if len(data) > limit:
+            raise enaga_app.Invalid(f"{url}: bigger than {limit} bytes")
+        return data
+
+    def api(self, path):
+        data = self._get(API + path, api=True, limit=8 * 1024 * 1024)
+        return None if data is None else json.loads(data)
+
+    def topic_repos(self):
+        found = []
+        for page in range(1, 11):
+            r = self.api(f"/search/repositories?q=topic:{TOPIC}&sort=updated&per_page=100&page={page}")
+            found += r["items"]
+            if len(r["items"]) < 100:
+                break
+        return found
+
+    def repo(self, full_name):
+        return self.api(f"/repos/{full_name}")
+
+    def latest_release(self, full_name):
+        return self.api(f"/repos/{full_name}/releases/latest")
+
+    def releases(self, full_name):
+        return self.api(f"/repos/{full_name}/releases?per_page=100") or []
+
+    def file(self, full_name, ref, path):
+        return self._get(f"{RAW}/{full_name}/{urllib.parse.quote(ref)}/{urllib.parse.quote(path)}")
+
+    def download(self, url):
+        return self._get(url)
 
 
-def run(cmd, cwd=None, env=None):
-    return subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, check=True, capture_output=True, text=True)
-
-
-def fetch(entry):
-    """The folder holding an outside app's source at its commit (cached), or None for one in this repository."""
-    src = entry["source"]
-    if "repo" not in src:
-        return None
-    clone = WORK / "sources" / entry["folder"]
-    if not (clone / ".git").exists():
-        clone.mkdir(parents=True, exist_ok=True)
-        run(["git", "init", "-q"], clone)
-        run(["git", "remote", "add", "origin", src["repo"]], clone)
-    have = subprocess.run(["git", "cat-file", "-e", src["commit"] + "^{commit}"], cwd=clone, capture_output=True).returncode == 0
-    if not have:
-        run(["git", "fetch", "-q", "--depth", "1", "origin", src["commit"]], clone)
-    run(["git", "checkout", "-q", "--detach", src["commit"]], clone)
-    return clone / src["path"]
-
-
-def source_url(entry, ref):
-    src = entry["source"]
-    if "repo" in src:
-        return src["repo"].rstrip("/") + "/tree/" + src["commit"] + ("" if src["path"] == "." else "/" + src["path"])
-    return f"{REPO_URL}/tree/{ref}/{src['path']}"
-
-
-def releases():
-    """[(tag, version text)] of the newest RELEASES tags from FIRST_RELEASE on whose build.py VERSION matches."""
-    tags = run(["git", "tag", "-l", "v*"], paths.ROOT).stdout.split()
+def enaga_releases(gh, say=print):
+    """[(version, abi)] of Enaga's newest RELEASES published releases from FIRST_RELEASE, oldest first; the app
+    interface from the release's tools/build_app.py."""
     found = []
-    for tag in tags:
-        m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tag)
-        if not m or tuple(map(int, m.groups())) < FIRST_RELEASE:
+    for rel in gh.releases(ENAGA):
+        m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", rel.get("tag_name", ""))
+        if not m or rel.get("draft") or rel.get("prerelease"):
             continue
-        build_py = run(["git", "show", f"{tag}:firmware/build.py"], paths.ROOT).stdout
-        v = re.search(r"^VERSION = \((\d+), (\d+), (\d+)\)", build_py, re.M)
-        if v and v.groups() == m.groups():
-            found.append((tuple(map(int, m.groups())), tag))
+        v = tuple(map(int, m.groups()))
+        if v < FIRST_RELEASE:
+            continue
+        tool = gh.file(ENAGA, rel["tag_name"], "tools/build_app.py")
+        abi = re.search(rb"^ABI_VERSION = (\d+)", tool or b"", re.M)
+        if not abi:
+            say(f"Enaga {rel['tag_name']}: no ABI_VERSION in its build_app.py; left out")
+            continue
+        found.append((v, int(abi.group(1))))
     found.sort()
-    return [(tag, ".".join(map(str, key))) for key, tag in found[-RELEASES:]]
+    return found[-RELEASES:]
 
 
-def worktree(tag):
-    """The tag's files (cached, from git archive: nothing registered in the repository), for its build tool and its
-    own apps."""
-    tree = WORK / "releases" / tag
-    if not (tree / "tools" / "build_app.py").exists():
-        tree.mkdir(parents=True, exist_ok=True)
-        archive = subprocess.run(["git", "archive", tag], cwd=paths.ROOT, check=True, capture_output=True).stdout
-        subprocess.run(["tar", "-x", "-C", str(tree)], input=archive, check=True)
-    return tree
+def text(v):
+    return ".".join(map(str, v))
 
 
-def build_release(entries, tag, version, out, say):
-    """Builds every entry with the tag's build_app.py; {folder: {file, size, sha256}} of those that built."""
-    tree = worktree(tag)
-    env = dict(os.environ, ENAGA_TOOLCHAIN=str(paths.TOOLCHAIN), ENAGA_BUILD=str(WORK / "build" / tag))
-    built = {}
-    (out / version).mkdir(parents=True, exist_ok=True)
-    for entry in entries:
-        app = fetch(entry) or tree / entry["source"]["path"]
-        target = out / version / f"{entry['folder']}.ENA"
-        if not app.is_dir():
-            say(f"  {entry['folder']} for {version}: not in {tag}")
+def blocklist():
+    if not BLOCKLIST.exists():
+        return {}
+    return {b["repo"].lower(): b["reason"] for b in json.loads(BLOCKLIST.read_text())["repos"]}
+
+
+def collect(gh, blocked=None, say=print):
+    """(index, {path under the output folder: bytes}) for the page."""
+    blocked = blocked or {}
+    releases = enaga_releases(gh, say)
+    if not releases:
+        raise enaga_app.Invalid("Enaga has no releases to offer apps for")
+    repos = {r["full_name"].lower(): r for r in gh.topic_repos()}
+    if ENAGA.lower() not in repos:
+        enaga = gh.repo(ENAGA)
+        if enaga:
+            repos[ENAGA.lower()] = enaga
+    # Enaga's own first, then the oldest repository first: who keeps a folder two repositories use.
+    order = sorted(repos.values(), key=lambda r: (r["full_name"].lower() != ENAGA.lower(), r.get("created_at", ""),
+                                                  r["full_name"].lower()))
+    apps, skipped, files, taken = [], [], {}, {}
+
+    def skip(repo, why):
+        skipped.append({"repo": repo, "why": why})
+        say(f"  {repo}: {why}")
+
+    for repo in order:
+        name = repo["full_name"]
+        if name.lower() in blocked:
+            skip(name, f"blocked: {blocked[name.lower()]}")
+            continue
+        if repo.get("fork"):
+            skip(name, "a fork")
             continue
         try:
-            run([sys.executable, "-B", tree / "tools" / "build_app.py", app, "-o", target, "--name", entry["name"]], env=env)
-        except subprocess.CalledProcessError as e:
-            say(f"  {entry['folder']} for {version}: does not build ({(e.stderr or e.stdout).strip().splitlines()[-1:]})")
+            rel = gh.latest_release(name)
+            if not rel:
+                skip(name, "no release")
+                continue
+            tag = rel["tag_name"]
+            data = gh.file(name, tag, enaga_app.MANIFEST)
+            if data is None:
+                skip(name, f"no {enaga_app.MANIFEST} at {tag}")
+                continue
+            manifest = enaga_app.parse_manifest(data)
+        except (enaga_app.Invalid, urllib.error.URLError, ValueError, KeyError) as e:
+            skip(name, str(e))
             continue
-        data = target.read_bytes()
-        built[entry["folder"]] = {"file": f"{version}/{target.name}", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-        say(f"  {entry['folder']} for {version}: {len(data)} bytes")
-    return built
-
-
-def try_on_emulator(entry, screen=None):
-    """Builds the app with this tree and starts it on the emulator; None, or why it failed. Saves its screen as a
-    128 x 128 PNG at `screen` if given."""
-    from emulate import Emulation
-    app = fetch(entry) or paths.ROOT / entry["source"]["path"]
-    with Emulation(app, name=entry["folder"], card_mib=16) as emu:
-        result = emu.run(1200 * MS)
-        if result["error"]:
-            return f"the emulator stopped: {result['error']}"
-        report = emu.report()
-        if not report["app_running"]:
-            return f"not running after 1.2 s: {report['app_status']} {report.get('crash_reason', '')}".strip()
-        if screen is not None:
-            from display import png
-            frame, _ = emu.cpu.oled_frame()
-            screen.parent.mkdir(parents=True, exist_ok=True)
-            screen.write_bytes(png(frame))
-    return None
-
-
-def site(out, say=print):
-    entries = load()
-    out = Path(out)
-    rels = releases()
-    if not rels:
-        raise Invalid("no release tags to build for")
-    builds = {e["folder"]: {} for e in entries}
-    for tag, version in rels:
-        say(f"{tag}:")
-        for folder, b in build_release(entries, tag, version, out, say).items():
-            builds[folder][version] = b
-    problems = [f"{folder}: builds for no release" for folder, b in builds.items() if not b]
-    have_emulator = paths.emulator_present()
-    for entry in entries:
-        if not have_emulator:
-            break
-        why = try_on_emulator(entry, out / "screens" / f"{entry['folder']}.png")
-        if why:
-            problems.append(f"{entry['folder']}: {why}")
-    if problems:
-        raise Invalid("; ".join(problems))
-    latest_tag = rels[-1][0]
+        assets = {a["name"]: a for a in rel.get("assets", [])}
+        own = name.lower() == ENAGA.lower()
+        for app in manifest["apps"]:
+            folder = app["folder"]
+            where = f"{name} {tag} {folder}"
+            try:
+                if folder in taken:
+                    raise enaga_app.Invalid(f"the folder {folder} is {taken[folder]}'s")
+                asset = assets.get(f"{folder}.ENA")
+                if not asset:
+                    raise enaga_app.Invalid(f"the release has no {folder}.ENA")
+                package = gh.download(asset["browser_download_url"])
+                if package is None:
+                    raise enaga_app.Invalid(f"{folder}.ENA didn't download")
+                info = enaga_app.check_package(package)
+                if info["name"] != app["name"]:
+                    raise enaga_app.Invalid(f"the package is named {info['name']!r}, the manifest {app['name']!r}")
+                offered = [v for v, abi in releases if v >= manifest["enaga"] and abi == info["abi"]]
+                if not offered:
+                    raise enaga_app.Invalid(f"built for Enaga {text(manifest['enaga'])} (app interface {info['abi']}): "
+                                            f"for none of {', '.join(text(v) for v, _ in releases)}")
+                thumb = None
+                if "thumbnail" in app:
+                    thumb = gh.file(name, tag, app["thumbnail"])
+                    if thumb is None:
+                        raise enaga_app.Invalid(f"no thumbnail {app['thumbnail']} at {tag}")
+                    enaga_app.check_png(thumb)
+                elif info["icon"]:
+                    thumb = enaga_app.icon_png(info["icon"])
+            except (enaga_app.Invalid, urllib.error.URLError, ValueError) as e:
+                skip(where, str(e))
+                continue
+            taken[folder] = name
+            digest = hashlib.sha256(package).hexdigest()
+            file = f"apps/{folder}-{digest[:12]}.ENA"
+            files[file] = package
+            screen = None
+            if thumb:
+                screen = f"thumbs/{folder}-{hashlib.sha256(thumb).hexdigest()[:12]}.png"
+                files[screen] = thumb
+            licence = app.get("licence") or ((repo.get("license") or {}).get("spdx_id") or "")
+            build = {"file": file, "size": len(package), "sha256": digest}
+            apps.append({
+                "name": app["name"], "folder": folder, "kind": app["kind"],
+                "summary": app["summary"], "description": app["description"],
+                "author": "The Enaga project" if own else repo["owner"]["login"],
+                "author_url": repo["owner"].get("html_url", ""),
+                "licence": "" if licence == "NOASSERTION" else licence,
+                "source": f"{repo['html_url']}/tree/{tag}" + ("" if app["path"] == "." else f"/{app['path']}"),
+                "release": rel.get("html_url", ""), "version": tag,
+                "download": asset["browser_download_url"],
+                "enaga": text(manifest["enaga"]), "abi": info["abi"], "own": own,
+                "screen": screen,
+                "builds": {text(v): build for v in offered},
+            })
+            say(f"  {where}: for Enaga {', '.join(text(v) for v in offered)}")
+    kinds = enaga_app.KINDS
+    apps.sort(key=lambda a: (not a["own"], kinds.index(a["kind"]), a["name"].lower()))
     index = {
-        "about": "The apps on Enaga's Apps page, built by tools/catalogue.py from catalogue/*.json.",
-        "releases": [v for _, v in rels],
-        "apps": [{
-            "name": e["name"], "folder": e["folder"], "author": e["author"], "licence": e["licence"], "kind": e["kind"],
-            "summary": e["summary"], "description": e["description"],
-            "source": source_url(e, latest_tag),
-            "screen": f"screens/{e['folder']}.png" if have_emulator else None,
-            "builds": builds[e["folder"]],
-        } for e in sorted(entries, key=lambda e: (KINDS.index(e["kind"]), e["name"].lower()))],
+        "about": "The apps on Enaga's Apps page: published by their authors, found by tools/catalogue.py. Not reviewed.",
+        "generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "releases": [text(v) for v, _ in releases],
+        "apps": apps,
+        "skipped": skipped,
     }
+    return index, files
+
+
+def site(out, gh=None, say=print):
+    gh = gh or GitHub(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
+    index, files = collect(gh, blocklist(), say)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    for rel, data in files.items():
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        (out / rel).write_bytes(data)
     (out / "index.json").write_text(json.dumps(index, indent=1) + "\n")
-    say(f"wrote {out / 'index.json'}: {len(entries)} apps for {', '.join(index['releases'])}")
-
-
-def check(say=print):
-    entries = load()
-    say(f"{len(entries)} entries valid")
-    if not paths.emulator_present():
-        say("no ENAGA_EMULATOR: not built or started")
-        return []
-    problems = []
-    for entry in entries:
-        why = try_on_emulator(entry)
-        say(f"  {entry['folder']}: {why or 'starts'}")
-        if why:
-            problems.append(f"{entry['folder']}: {why}")
-    return problems
+    say(f"wrote {out / 'index.json'}: {len(index['apps'])} apps for Enaga {', '.join(index['releases'])}, "
+        f"{len(index['skipped'])} skipped")
+    return index
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    sub.add_parser("check", help="validate, build with this tree, start on the emulator")
-    s = sub.add_parser("site", help="build every entry for each release, for the Apps page")
+    s = sub.add_parser("site", help="find the published apps and write the page's list")
     s.add_argument("out", type=Path)
     args = ap.parse_args(argv)
     try:
-        if args.command == "check":
-            problems = check()
-            if problems:
-                print("catalogue: " + "; ".join(problems), file=sys.stderr)
-                return 1
-        else:
-            site(args.out)
-    except Invalid as e:
+        site(args.out)
+    except (enaga_app.Invalid, urllib.error.URLError) as e:
         print(f"catalogue: {e}", file=sys.stderr)
-        return 1
-    except subprocess.CalledProcessError as e:
-        print(f"catalogue: {' '.join(map(str, e.cmd))} failed: {(e.stderr or '').strip()}", file=sys.stderr)
         return 1
     return 0
 

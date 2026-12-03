@@ -72,6 +72,21 @@ class Sdk(SdkBuilds, unittest.TestCase):
                     self.assertEqual(package[:40] + package[64:], here[:40] + here[64:])
                     if app == mine:
                         self.assertEqual(build_app.HEADER.unpack_from(package)[9], 1)   # with the template's icon
+            # Publishing: the SDK's release_app.py builds the template's enaga-app.json into dist/<FOLDER>.ENA, as
+            # the template's GitHub workflow runs it (website/docs/developers/publishing.md).
+            self.assertTrue((mine / ".github" / "workflows" / "release.yml").exists())
+            env = dict(os.environ, ENAGA_TOOLCHAIN=str(paths.TOOLCHAIN), ENAGA_TI_CGT="none")
+            env.pop("ENAGA_BUILD", None)
+            result = subprocess.run([sys.executable, "-B", str(sdk / "tools" / "release_app.py"), "-o", "dist"],
+                                    env=env, capture_output=True, text=True, cwd=mine)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            sys.path.insert(0, str(sdk / "tools"))
+            try:
+                import enaga_app
+                info = enaga_app.check_package((mine / "dist" / "MYSYNTH.ENA").read_bytes())
+            finally:
+                sys.path.pop(0)
+            self.assertEqual((info["name"], info["abi"]), ("My Synth", build_app.ABI_VERSION))
 
     @unittest.skipUnless(shutil.which("g++") and shutil.which("gcc"), "needs the PC's g++ and gcc")
     def test_host_tests_run_from_the_sdk_alone(self):

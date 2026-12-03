@@ -15,6 +15,7 @@ With TI's cl6x installed (tools/paths.py, TI_CGT), the SDK also holds the DSP li
 (runtime/prebuilt: build_app.prebuilt_dsp_library), which the build tool links when the developer has no cl6x.
 --prebuilt makes it required, as a release does.
 """
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -27,6 +28,7 @@ ROOT = paths.ROOT
 TREES = ["include", "runtime", "template", "examples/tone", "examples/widgets", "examples/synth", "examples/sampler",
          "examples/recorder"]
 FILES = ["LICENSE", "tools/build_app.py", "tools/host_test.py", "tools/paths.py", "tools/usb_debug.py",
+         "tools/release_app.py", "tools/enaga_app.py",
          "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md"]
 README = """Enaga SDK {tag}
 
@@ -38,12 +40,21 @@ CyDrums. Start with docs/getting-started.md.
                 prebuilt/, the DSP library compiled by TI's cl6x, which apps link unless its sources are edited
   tools/        build_app.py, which builds an app folder into APP.ENA (unpack the toolchain here, tools/tic6x);
                 host_test.py, which runs an app's tests on a PC; usb_debug.py, which follows a unit's log, takes
-                screenshots and presses its keys over USB (Windows, macOS or Linux; docs/usb-debug.md)
-  template/     a small app to copy and start from
+                screenshots and presses its keys over USB (Windows, macOS or Linux; docs/usb-debug.md);
+                release_app.py, which builds the apps an enaga-app.json lists, for a release on GitHub that
+                Enaga's Apps page picks up (docs/getting-started.md, "Publish it")
+  template/     a small app to copy and start from, with its enaga-app.json and a GitHub workflow that publishes
+                it (.github/workflows/release.yml)
+  VERSION       the release of Enaga this SDK builds for
   examples/     tone (the smallest app), widgets (the UI toolkit), synth (a full instrument), sampler (WAV files
                 on the pads, with tests on a PC), recorder (the input to WAV files)
   docs/         getting-started.md, api.md, usb-debug.md
 """
+
+
+def firmware_version():
+    m = re.search(r"^VERSION = \((\d+), (\d+), (\d+)\)", (ROOT / "firmware" / "build.py").read_text(), re.M)
+    return tuple(map(int, m.groups()))
 
 
 def files():
@@ -62,11 +73,12 @@ def make(tag, target, prebuilt=None):
         prebuilt = paths.ti_present()
     top = f"enaga-sdk-{tag}"
     target.parent.mkdir(parents=True, exist_ok=True)
-    extra = {}
+    m = re.fullmatch(r"v(\d+\.\d+\.\d+)", tag)
+    extra = {Path("VERSION"): ((m.group(1) if m else ".".join(map(str, firmware_version()))) + "\n").encode()}
     if prebuilt:
         lib = paths.BUILD / "dsplib" / "prebuilt"
         build_app.prebuilt_dsp_library(lib)
-        extra = {Path("runtime/prebuilt") / name: (lib / name).read_bytes() for name in ("libenaga_dsp.a", "sources.txt")}
+        extra.update({Path("runtime/prebuilt") / name: (lib / name).read_bytes() for name in ("libenaga_dsp.a", "sources.txt")})
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{top}/README.txt", README.format(tag=tag))
         for rel, data in [*((rel, (ROOT / rel).read_bytes()) for rel in files()), *extra.items()]:

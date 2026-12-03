@@ -1,0 +1,25 @@
+{
+  "enaga": "0.4.0",
+  "apps": [
+    {
+      "folder": "SYNTH",
+      "name": "Synth",
+      "kind": "instrument",
+      "summary": "An eight-voice virtual analogue synthesizer.",
+      "description": "Two oscillators with sync and ring modulation, a filter with drive, three envelopes, two LFOs, a modulation matrix, chorus, delay and reverb, played from the pads or MIDI. Patches are saved to the card.",
+      "path": "examples/synth",
+      "thumbnail": "examples/synth/screen.png",
+      "licence": "MIT"
+    },
+    {
+      "folder": "SAMPLER",
+      "name": "Sampler",
+      "kind": "instrument",
+      "summary": "A WAV file on each pad, trimmed, tuned and played.",
+      "description": "Load WAV files from the card onto the pads, trim them and tune them on a waveform, and play them with a limiter on the mix.",
+      "path": "examples/sampler",
+      "thumbnail": "examples/sampler/screen.png",
+      "licence": "MIT"
+    }
+  ]
+}

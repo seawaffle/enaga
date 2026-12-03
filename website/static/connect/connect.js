@@ -122,7 +122,7 @@
     return String.fromCharCode(...bytes.slice(40, 64)).split("\0")[0];
   }
   const folderFrom = (name) => (name || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 8);
-  const folderOk = (f) => /^[A-Z0-9_-]{1,8}$/.test(f);
+  const folderOk = (f) => /^[A-Z0-9_-]{1,31}$/.test(f);   // kernel.h APPS_FOLDER: 32 bytes with the NUL
   const install = () => document.querySelector('input[name="how"]:checked').value === "install";
 
   function appButtons() {

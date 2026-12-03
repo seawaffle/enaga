@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Apps · Enaga</title>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- The apps in catalogue/*.json, built for each release by tools/catalogue.py into builds/ (index.json, the
-     packages, their screens): listed here, downloaded, or sent to the unit over Enaga's debug port with Web MIDI. -->
+<!-- The apps their authors publish on GitHub, found by tools/catalogue.py (site.yml, every six hours) into builds/
+     (index.json, copies of the packages, the thumbnails): listed here, downloaded from the author's release, or
+     sent to the unit over Enaga's debug port with Web MIDI. Not reviewed. -->
 <link rel="icon" href="../img/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@300..700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -36,13 +37,18 @@
   <h1>Apps</h1>
   <p class="intro">With the unit on USB and this page open in Chrome or Edge, <strong>Try it</strong> runs an app
     straight from here without writing anything, and <strong>Install</strong> saves it to the card so it's in
-    Enaga's menu. Each app is built from its source for each release of Enaga.</p>
+    Enaga's menu.</p>
+
+  <p class="notice"><strong>Apps here aren't reviewed.</strong> Anyone can publish one: the page lists what their
+    authors release on GitHub, as they release it, and nobody checks what an app does. Enaga lets an app write only
+    to its own folder, <code>/SAMPLES</code> and <code>/RECORD</code>, but while it runs it has the whole unit.
+    Install apps from people you trust, and read the source if you can. Enaga's own apps are marked as such.</p>
 
   <div class="unit-line">
     <span id="unitState">Not connected.</span>
     <button id="connect" class="button" type="button">Connect</button>
     <button id="disconnect" class="linklike" type="button" hidden>Disconnect</button>
-    <label class="release">Builds for Enaga <select id="release" aria-label="The release of Enaga to show builds for"></select></label>
+    <label class="release">Apps for Enaga <select id="release" aria-label="The release of Enaga to show apps for"></select></label>
   </div>
   <p id="message" class="message" role="status" aria-live="polite"></p>
 
@@ -61,14 +67,15 @@
       <img class="shot" width="128" height="128" alt="">
       <div class="body">
         <h2 class="name"></h2>
-        <p class="meta"><span class="kind"></span> · by <span class="author"></span> · <a class="source">source</a></p>
+        <p class="meta"><span class="kind"></span> · by <a class="author"></a> · <a class="source">source</a> ·
+          <span class="version"></span> · <span class="licence"></span> <span class="unreviewed">· not reviewed</span></p>
         <p class="summary"></p>
         <p class="description"></p>
         <div class="actions">
           <button class="button primary install" type="button">Install</button>
           <button class="button try" type="button">Try it</button>
           <span class="state" aria-live="polite"></span>
-          <a class="download" download="APP.ENA">Download APP.ENA</a>
+          <a class="download">Download</a>
         </div>
         <div class="progress" hidden><div></div></div>
       </div>
@@ -76,9 +83,10 @@
   </template>
 
   <section class="others" aria-labelledby="othersTitle">
-    <h2 id="othersTitle">Apps by other people</h2>
-    <p>Every app here is built from public source at a commit someone has reviewed, and each shows its author and a
-      link to that source. To add yours, see <a href="../docs/developers/catalogue/">Adding an app to the Apps page</a>.</p>
+    <h2 id="othersTitle">Publishing your own</h2>
+    <p>Put your app's source on GitHub with an <code>enaga-app.json</code>, give the repository the topic
+      <code>enaga-app</code>, and make a release with the app attached. The page picks it up within about six hours,
+      with no request or review. See <a href="../docs/developers/publishing/">Publishing an app</a>.</p>
   </section>
 </main>
 
