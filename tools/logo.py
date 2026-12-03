@@ -13,7 +13,7 @@ website/static/img/logo.svg, logo-dark.svg              SMALL, for the site's he
 website/static/img/logo-large.svg, logo-large-dark.svg  LARGE, for the home page
 website/static/img/icon.png                             SMALL, outlined, 32 x 32 (each pixel 2 x 2): the favicon,
                                                         renamed from favicon.png so browsers drop the old one
-docs/img/logo.png, logo-dark.png                        LARGE at 4 x, for the README
+docs/img/icon.png, icon-dark.png                        SMALL at 2 x, beside the README's title
 """
 import os
 import struct
@@ -160,8 +160,8 @@ def main():
     write("website/static/img/logo-large.svg", svg(outlined(large), "Enaga"))
     write("website/static/img/logo-large-dark.svg", svg(large, "Enaga"))
     write("website/static/img/icon.png", png(square(outlined(small)), 2))
-    write("docs/img/logo.png", png(outlined(large), 4))
-    write("docs/img/logo-dark.png", png(large, 4))
+    write("docs/img/icon.png", png(outlined(small), 2))
+    write("docs/img/icon-dark.png", png(small, 2))
 
 
 if __name__ == "__main__":
