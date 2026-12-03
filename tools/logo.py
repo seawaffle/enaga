@@ -11,7 +11,8 @@ as it is.
 
 website/static/img/logo.svg, logo-dark.svg              SMALL, for the site's header (light and dark themes)
 website/static/img/logo-large.svg, logo-large-dark.svg  LARGE, for the home page
-website/static/img/favicon.png                          SMALL, outlined, 32 x 32 (each pixel 2 x 2)
+website/static/img/icon.png                             SMALL, outlined, 32 x 32 (each pixel 2 x 2): the favicon,
+                                                        renamed from favicon.png so browsers drop the old one
 docs/img/logo.png, logo-dark.png                        LARGE at 4 x, for the README
 """
 import os
@@ -158,7 +159,7 @@ def main():
     write("website/static/img/logo-dark.svg", svg(small, "Enaga"))
     write("website/static/img/logo-large.svg", svg(outlined(large), "Enaga"))
     write("website/static/img/logo-large-dark.svg", svg(large, "Enaga"))
-    write("website/static/img/favicon.png", png(square(outlined(small)), 2))
+    write("website/static/img/icon.png", png(square(outlined(small)), 2))
     write("docs/img/logo.png", png(outlined(large), 4))
     write("docs/img/logo-dark.png", png(large, 4))
 

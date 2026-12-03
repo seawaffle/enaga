@@ -7,7 +7,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
   title: 'Enaga',
   tagline: 'Replacement firmware that turns the Sonicware SmplTrek into a platform for apps',
-  favicon: 'img/favicon.png',
+  favicon: 'img/icon.png',
 
   future: {
     v4: true,
