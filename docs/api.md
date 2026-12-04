@@ -56,8 +56,11 @@ python3 -B tools/build_app.py DIR -o /media/card/ENAGA/APPS/NAME/APP.ENA --name 
 python3 -B tools/build_app.py ~/my-app                      # outside Enaga's folder -> ~/my-app/build/APP.ENA
 ```
 
-Every `*.cpp` and `*.c` file in the directory is compiled and linked with Enaga's runtime and the DSP library into
-one package. `--name` is the display name in the Enaga menu (default: the directory's name; 1-23 printable ASCII
+Every `*.cpp` and `*.c` file in the directory and its subfolders (but `build/`, `tests/` and hidden ones) is
+compiled and linked with Enaga's runtime and the DSP library into one package. The app's folder is on the include
+path, so `#include "dsp/filter.hpp"` works from any of them. Each file is compiled again only when it, a header it
+reads, its flags or the compiler changed (a `.key` file beside each object in the build folder records them), so a
+second build with nothing changed compiles nothing and gives the same bytes. `--name` is the display name in the Enaga menu (default: the directory's name; 1-23 printable ASCII
 characters, shown upper case); `--app-version` is a number stored in the package. On the card the package goes at
 `/ENAGA/APPS/<NAME>/APP.ENA`, `<NAME>` a folder name of up to 31 letters, digits, `_` or `-` (kernel.h
 `APPS_FOLDER`; the Apps page and the Connect page take capitals). With Enaga on the unit,
@@ -81,6 +84,16 @@ generic icon. `examples/tone/icon.txt`:
 
 Apps are compiled with `-Wall -Wextra -Werror`: warnings stop the build. Files named `*.ti.c` are built with TI's
 cl6x when it is installed ("Writing inner loops for cl6x" below).
+
+**Extra flags** for some files go in the app's entry in `enaga-app.json` (in its folder or the repository's top),
+per compiler, for `"*"` (every file that compiler builds) or files by their path from the app's folder:
+
+```json
+"build": {"gcc": {"dsp/fft.cpp": ["-O3"]}, "cl6x": {"*": ["--opt_for_speed=5"], "dsp/reverb.ti.c": ["-mh"]}}
+```
+
+`cl6x` flags apply only when cl6x builds the file; without it the file goes to GCC with the `gcc` flags. A file
+named there that isn't a source stops the build (a typo would otherwise go unnoticed).
 
 ## The app
 
@@ -1440,6 +1453,16 @@ write `cond ? a : b` rather than `if`, and use the library's math, which never d
 Don't compare floats by their bits through `memcpy` in a `*.ti.c` loop: cl6x 8.5.0 at `-O3` has been seen to reuse
 one pass's temporary for the next, so a loop counting `bits(a[i]) != bits(b[i])` counted half of 1,024 equal pairs
 as different.
+
+`build_app.py --loops` reports, for each loop of the `*.ti.c` files, whether cl6x software-pipelined it, at what
+initiation interval (cycles between iterations: lower is faster) and how many iterations overlap, or why not:
+
+```
+dsp/mix.ti.c:7: pipelined, ii 1 (10 iterations at once)
+dsp/mix.ti.c:11: not pipelined: Loop contains a call; Loop contains non-pipelinable instructions
+```
+
+The assembly with cl6x's full notes stays in the build folder's `asm/`.
 
 ### When GCC crashes
 

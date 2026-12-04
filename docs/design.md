@@ -3779,3 +3779,27 @@ interrupt: inlined there, GCC 13.3 stopped with its C6x `emit_nop_after` interna
 LOAD as average, peak and overruns; the debug port's status has a new last line, `AUDIO_LOAD_AVERAGE` (appended to
 `AUDIO_LOAD_PEAK` it broke the unit scripts that read that line as a number). Tested by `tests/test_load.py` with an
 app whose callback work is set, tripled, then far over budget for 20 blocks.
+
+### Build tooling: an object cache, subfolders, per-file flags, a loop report (2026-12-04)
+
+The review's E4. Every build compiled every file, and `emulate.py` rebuilt the firmware in each process; an app's
+scenario suite compiled it 28 times for 14 scenarios until it wrapped Enaga's tools in its own cache.
+
+- **`tools/objcache.py`**, shared by `build_app.py`, `host_test.py` and `firmware/build.py`: a compile is skipped when
+  a key file beside the object matches the whole command, the compiler's identity (path, size, mtime) and a SHA-256
+  of every file the compile read, from the compiler's own dependency list (GCC `-MD`, cl6x `--preproc_dependency`
+  with `--preproc_with_compile`). Keyed on content, not times, so a checkout or copy that touches files costs
+  nothing. A skipped compile leaves the object as it was, so cached builds are byte-identical (tested against a
+  build into an empty folder). The firmware: 5.6 s fresh, 0.27 s cached. Its `ENAGA_BUILD` define is in every
+  command, so a new commit (or the `+` of a change) recompiles it all; fine for a 5 s build.
+- **Subfolders**: sources found recursively, but `build/`, `tests/` (host tests, each its own program) and hidden
+  folders; objects named by path (`dsp/filter.cpp` -> `dsp__filter.cpp.o`); the app's folder on the include path.
+  `host_test.py` finds them the same way.
+- **Per-file flags** in the app's `enaga-app.json` entry, `"build": {"gcc": {...}, "cl6x": {...}}`, by file path or
+  `"*"`. The manifest is found in the app's folder or above it, up to a repository's top or Enaga's (Enaga's own
+  `enaga-app.json` lists its examples). Unknown file names stop the build. `enaga_app.check_manifest` checks the
+  field's shape for the catalogue.
+- **`--loops`**: cl6x keeps its assembly (`--keep_asm`) and the report reads its SOFTWARE PIPELINE INFORMATION
+  blocks: the loop's line, `ii`, iterations in parallel, or the `Disqualified loop:` reasons.
+- **Tests:** `tests/test_build_tools.py` with `tests/apps/subfolders` (a header in a subfolder, a `*.ti.c` with one
+  loop cl6x pipelines and one with a call it can't, a per-file `-D`).

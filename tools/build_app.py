@@ -35,6 +35,7 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import objcache  # noqa: E402
 import paths  # noqa: E402
 
 GCC, GXX, LD, OBJCOPY, NM, AR = (paths.tool(name) for name in ("gcc", "g++", "ld", "objcopy", "nm", "ar"))
@@ -81,20 +82,106 @@ def symbols(elf):
     return out
 
 
-def compile_ti(src, obj, cwd):
-    run([paths.TI_CGT / "bin" / "cl6x", *TIFLAGS, f"-I{paths.TI_CGT / 'include'}", f"--output_file={obj}", "-c", src],
-        cwd)
-    return obj
+def compile_ti(src, obj, cwd, extra=()):
+    cl6x = paths.TI_CGT / "bin" / "cl6x"
+    return objcache.compile([cl6x, *TIFLAGS, *extra, f"-I{paths.TI_CGT / 'include'}", f"--output_file={obj}", "-c", src],
+                            cl6x, obj, cwd, "cl6x")
 
 
-def compile_source(src, out, name=None, checks=False):
-    """src compiled to out/<name, the source's file name by default>.o: foo.c and foo_c.cpp do not meet."""
+def compile_source(src, out, name=None, checks=False, include=(), flags=None, keep_asm=None):
+    """src compiled to out/<name, the source's file name by default>.o: foo.c and foo_c.cpp do not meet. Skipped
+    when the object cache (tools/objcache.py) says nothing it reads has changed. flags: {"gcc": [...], "cl6x": [...]}
+    added for this file; keep_asm: a folder for cl6x's assembly (the --loops report)."""
     obj = out / f"{name or src.name}.o"
+    flags = flags or {}
     if src.name.endswith(".ti.c") and paths.ti_present():
-        return compile_ti(src, obj, out)
-    compiler, flags = (GCC, CFLAGS) if src.suffix == ".c" else (GXX, CXXFLAGS)
-    run([compiler, *flags, *(CHECKS if checks else []), "-c", "-o", obj, src], out)
-    return obj
+        asm = ["--keep_asm", f"--asm_directory={keep_asm}"] if keep_asm else []
+        return compile_ti(src, obj, out, [*(f"-I{d}" for d in include), *flags.get("cl6x", []), *asm])
+    compiler, base = (GCC, CFLAGS) if src.suffix == ".c" else (GXX, CXXFLAGS)
+    return objcache.compile([compiler, *base, *(CHECKS if checks else []), *(f"-I{d}" for d in include),
+                             *flags.get("gcc", []), "-c", "-o", obj, src], compiler, obj, out, "gcc")
+
+
+SKIPPED_FOLDERS = {"build", "tests"}          # build output; host tests (tools/host_test.py), each its own program
+
+
+def app_sources(app_dir):
+    """The app's *.cpp and *.c files, in its folder and its subfolders but build/, tests/ and hidden ones, sorted by
+    their path from the folder."""
+    app_dir = Path(app_dir)
+    found = []
+    for src in app_dir.rglob("*"):
+        rel = src.relative_to(app_dir)
+        if src.suffix not in (".cpp", ".c") or not src.is_file():
+            continue
+        if any(part in SKIPPED_FOLDERS or part.startswith(".") for part in rel.parts[:-1]):
+            continue
+        found.append(src)
+    return sorted(found, key=lambda src: src.relative_to(app_dir).as_posix())
+
+
+def object_name(rel):
+    """A source's object name in the build folder: its path from the app's folder, "/" as "__" (dsp/filter.cpp ->
+    dsp__filter.cpp.o)."""
+    return rel.as_posix().replace("/", "__")
+
+
+def find_manifest(app_dir):
+    """The app's entry in enaga-app.json, looked for in its folder and the folders above it up to a repository's
+    top (a .git) or Enaga's: the entry whose "path" is this folder. None when there is none."""
+    import enaga_app
+    app_dir = Path(app_dir).resolve()
+    for folder in [app_dir, *app_dir.parents]:
+        manifest = folder / enaga_app.MANIFEST
+        if manifest.exists():
+            try:
+                data = enaga_app.parse_manifest(manifest.read_bytes())
+            except enaga_app.Invalid as error:
+                raise ValueError(str(error)) from error
+            for app in data.get("apps", []):
+                if (folder / app.get("path", ".")).resolve() == app_dir:
+                    return app
+            return None
+        if (folder / ".git").exists() or folder == paths.ROOT:
+            return None
+    return None
+
+
+def file_flags(app_dir, sources):
+    """{source: {"gcc": [...], "cl6x": [...]}} from the app's "build" field in enaga-app.json: per compiler, flags for
+    "*" (every file it builds) and for files by their path from the app's folder."""
+    entry = find_manifest(app_dir) or {}
+    build = entry.get("build", {})
+    rels = {src.relative_to(app_dir).as_posix(): src for src in sources}
+    for compiler, table in build.items():
+        unknown = sorted(set(table) - set(rels) - {"*"})
+        if unknown:
+            raise ValueError(f"enaga-app.json: build.{compiler} names files that aren't sources: {', '.join(unknown)}")
+    return {src: {compiler: [*table.get("*", []), *table.get(rel, [])] for compiler, table in build.items()}
+            for rel, src in rels.items()}
+
+
+def loop_report(asm, source):
+    """cl6x's notes on the loops of one file (its kept assembly): [{"line", "pipelined", "ii", "parallel",
+    "why"}], by source line."""
+    loops, current = [], None
+    for line in Path(asm).read_text(errors="replace").splitlines():
+        text = line.lstrip(";*").strip()
+        if "SOFTWARE PIPELINE INFORMATION" in line:
+            current = {"file": source, "line": 0, "pipelined": False, "ii": None, "parallel": None, "why": []}
+            loops.append(current)
+        elif current is None:
+            continue
+        elif text.startswith("Loop source line"):
+            current["line"] = int(text.split(":")[1])
+        elif text.startswith("Disqualified loop:"):
+            current["why"].append(text.split(":", 1)[1].strip())
+        elif "Schedule found with" in text:
+            parts = text.split()
+            current.update(pipelined=True, ii=int(parts[2]), parallel=int(parts[parts.index("with") + 1]))
+        elif line.startswith(";*----") and current["line"]:
+            current = None
+    return sorted(loops, key=lambda loop: loop["line"])
 
 
 def dsp_sources():
@@ -202,19 +289,25 @@ def read_icon(path):
     return bytes(greys[i] << 4 | greys[i + 1] for i in range(0, len(greys), 2))
 
 
-def build(app_dir, out, name=None, app_version=1, checks=False):
-    """Compile, link and package; returns {"package": bytes, "elf", "payload_size", "bss_size", "entry"}. checks:
-    the app's own sources check the pointers they use (--checks)."""
+def build(app_dir, out, name=None, app_version=1, checks=False, loops=False):
+    """Compile, link and package; returns {"package": bytes, "elf", "payload_size", "bss_size", "entry", "ti_sources",
+    "loops"}. checks: the app's own sources check the pointers they use (--checks). loops: cl6x's notes on each loop
+    of the *.ti.c files it builds (--loops; empty without cl6x)."""
     app_dir, out = Path(app_dir).resolve(), Path(out).resolve()
     name = name or app_dir.name
     encoded = name.encode("ascii")
     if not encoded or len(encoded) >= 24 or not re.fullmatch(rb"[ -~]+", encoded):
         raise ValueError("app name must be 1-23 printable ASCII characters")
-    sources = sorted(app_dir.glob("*.cpp")) + sorted(app_dir.glob("*.c"))
+    sources = app_sources(app_dir)
     if not sources:
         raise ValueError(f"no .cpp or .c sources in {app_dir}")
+    flags = file_flags(app_dir, sources)
     out.mkdir(parents=True, exist_ok=True)
-    objs = [compile_source(src, out, checks=checks) for src in sources]
+    asm = out / "asm" if loops else None
+    if asm:
+        asm.mkdir(exist_ok=True)
+    objs = [compile_source(src, out, object_name(src.relative_to(app_dir)), checks=checks, include=[app_dir],
+                           flags=flags[src], keep_asm=asm) for src in sources]
     objs.append(compile_source(RUNTIME / "runtime.cpp", out, "enaga.runtime.cpp"))   # not an app's runtime.cpp
     libgcc = paths.libgcc()
     elf = out / "app.elf"
@@ -243,9 +336,12 @@ def build(app_dir, out, name=None, app_version=1, checks=False):
     icon = read_icon(app_dir / "icon.txt") if (app_dir / "icon.txt").exists() else b""
     header = HEADER.pack(MAGIC, HEADER.size, ABI_VERSION, BASE, len(payload), bss, entry,
                          zlib.crc32(payload) & 0xFFFFFFFF, app_version, FLAG_ICON if icon else 0, encoded)
-    ti_sources = [src.name for src in sources if src.name.endswith(".ti.c")] if paths.ti_present() else []
+    ti = [src for src in sources if src.name.endswith(".ti.c")] if paths.ti_present() else []
+    report = []
+    for src in ti if loops else []:
+        report += loop_report(asm / (src.name[:-len(".c")] + ".asm"), src.relative_to(app_dir).as_posix())
     return {"package": header + payload + icon, "elf": elf, "payload_size": len(payload), "bss_size": bss, "entry": entry,
-            "ti_sources": ti_sources}
+            "ti_sources": [src.relative_to(app_dir).as_posix() for src in ti], "loops": report}
 
 
 def main(argv=None):
@@ -255,6 +351,8 @@ def main(argv=None):
     ap.add_argument("--name", help="display name (default: the directory name)")
     ap.add_argument("--app-version", type=int, default=1)
     ap.add_argument("--checks", action="store_true", help="stop the app at a null or misaligned pointer, naming the line")
+    ap.add_argument("--loops", action="store_true",
+                    help="report whether cl6x software-pipelined each loop of the *.ti.c files, and why not")
     args = ap.parse_args(argv)
     if not tools_present():
         print(f"the tic6x compiler is not in {paths.TOOLCHAIN}: unpack enaga-toolchain-<version>-linux-x86_64.tar.xz "
@@ -264,7 +362,7 @@ def main(argv=None):
     app = args.app_dir.resolve()
     out = WORK / app.name if app.is_relative_to(paths.ROOT) else app / "build"
     try:
-        b = build(args.app_dir, out, args.name, args.app_version, args.checks)
+        b = build(args.app_dir, out, args.name, args.app_version, args.checks, args.loops)
     except (ValueError, RuntimeError) as e:
         print(f"build_app: {e}", file=sys.stderr)
         return 1
@@ -274,6 +372,14 @@ def main(argv=None):
     target = args.output or out / "APP.ENA"
     target.write_bytes(b["package"])
     print(f"wrote {target}: {len(b['package'])} bytes (payload {b['payload_size']}, bss {b['bss_size']}, entry +{b['entry']:#x})")
+    if args.loops:
+        if not paths.ti_present():
+            print("loops: TI's cl6x isn't installed, so nothing was software-pipelined (docs/getting-started.md, step 3)")
+        elif not b["ti_sources"]:
+            print("loops: no *.ti.c files")
+        for loop in b["loops"]:
+            print(f"{loop['file']}:{loop['line']}: " + (f"pipelined, ii {loop['ii']} ({loop['parallel']} iterations at once)"
+                  if loop["pipelined"] else "not pipelined: " + ("; ".join(loop["why"]) or "no schedule found")))
     choice = dsp_choice()
     print("built with cl6x: " + ", ".join(["the DSP library", *b["ti_sources"]]) if choice == "cl6x" else
           "built with GCC, with the SDK's DSP library prebuilt by cl6x" if choice == "prebuilt" else

@@ -53,6 +53,8 @@ What it takes:
   at most 256 KiB, and 16 to 1024 pixels on a side. A screenshot of the app on the unit's screen works well:
   `usb_debug.py screen` takes one, and so does the [emulator](./emulator.md). Without a thumbnail, the page shows
   the app's menu icon, enlarged.
+- **`build`** (optional): extra compiler flags for some of the app's files, per compiler (`gcc`, `cl6x`): see the
+  API reference's [Building and installing an app](https://github.com/seawaffle/enaga/blob/main/docs/api.md#building-and-installing-an-app).
 - **`licence`** (optional): if you don't give one, the page shows the licence GitHub detects in the repository.
 
 One repository can publish several apps: list each in `apps`.
