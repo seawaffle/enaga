@@ -34,6 +34,7 @@ typedef unsigned long long u64;
 #define PSC1_UART1  12
 #define PSC1_MCASP0 7
 #define PSC0_UART0  9
+#define PSC0_SPI0   4                  /* the NOR flash: the bootloader reads it and leaves it on; Enaga never uses it */
 #define PSC0_EDMA_CC 0
 #define PSC0_EDMA_TC0 1
 

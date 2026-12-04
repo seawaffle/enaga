@@ -3880,3 +3880,13 @@ bulk command was needed. `usb_debug.py profile` maps them to functions from the 
 the SDK needs no nm), C++ names through c++filt when one is at hand. Tests (`tests/test_usb_debug.py`, `Profile`):
 an app spinning a third of each block shows 20-45 % of its samples in its `audio()`, the rest mostly `kernel_loop`;
 the interval holds to 2 % against emulated time; a full buffer stops the sampler. On a unit it is still to be tried.
+
+### SPI0 switched off (2026-12-04)
+
+The review's E13, its SPI0 part (the USB part was dropped: the stock firmware also starts USB0 at boot). The
+bootloader reads the NOR flash through SPI0 and leaves PSC0 module 4 on (the emulator's bootloader run); Enaga never
+uses the flash, so `main` puts the module in Disable (clock gated, state kept: `psc_disable`, beside `psc_enable`)
+right after `device_detect`. The saving is small and unmeasured. `test_the_flash_controller_is_switched_off` starts
+from the module on, as the bootloader leaves it. **For the stock hand-over** (branch `stock-switch`): stock may count
+on the bootloader having left SPI0 on (it writes its settings block there), so the hand-over should enable PSC0
+module 4 again before the jump, beside putting PDCCMD back.

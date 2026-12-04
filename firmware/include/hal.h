@@ -8,6 +8,7 @@
 #include "hw.h"
 
 int  psc_enable(u32 base, unsigned module);   /* 0 = enabled; -1 = the PSC never completed */
+int  psc_disable(u32 base, unsigned module);  /* clock gated (Disable), the module's state kept; 0, or -1 likewise */
 void pinmux_set(unsigned reg, unsigned nibble, unsigned value);
 void pupd_clear_19_20(void);
 

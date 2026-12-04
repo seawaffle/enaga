@@ -538,6 +538,7 @@ void main(void)
     for (p = __bss_start; p < __bss_end; p++) *p = 0;
     cache_setup();
     device_detect();                          /* before anything can reuse the bootloader's memory */
+    psc_disable(PSC0, PSC0_SPI0);             /* the flash, which only the bootloader reads: its clock off */
     irq_init();
     exceptions_enable();
     keys_init();

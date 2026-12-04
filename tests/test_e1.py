@@ -255,6 +255,15 @@ class E1(unittest.TestCase):
             self.assertGreater(emu.word("kernel_passes"), 300)
             self.assertEqual(emu.word("kernel_crashed"), 0)
 
+    def test_the_flash_controller_is_switched_off(self):
+        # The bootloader reads the NOR flash through SPI0 and leaves its power module on; Enaga never uses it.
+        with Emulation(ENAGA / "examples" / "tone") as emu:
+            emu.cpu.write(0x01C10000 + 0xA00 + 4 * 4, (3).to_bytes(4, "little"))   # as the bootloader leaves it
+            emu.cpu.write(0x01C10000 + 0x120, (1).to_bytes(4, "little"))
+            self.assertIsNone(emu.run(BOOT)["error"])
+            spi0 = next(m for m in emu.cpu.psc_modules() if m["psc"] == 0 and m["module"] == 4)
+            self.assertEqual(spi0["state"], "Disable")
+
     def test_the_megamodule_sleeps_and_time_keeps_up(self):
         # IDLE powers the megamodule down (PDCCMD MEGPD), and the cycle counter doesn't count meanwhile; Enaga's time
         # comes from TIMER64P0's count, so timer_ms keeps pace with the board's cycles anyway.
