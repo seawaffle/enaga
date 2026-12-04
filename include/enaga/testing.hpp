@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -288,5 +289,31 @@ void set_ms(uint32_t ms);
 // it) takes the next block's ticks, at ENAGA_CLOCK_PPQN to the quarter note. stop_clock() stops it.
 void run_clock(float bpm, uint32_t from_tick = 0);
 void stop_clock();
+// A tick at `frame` (0-63) of the next block: the next enaga::clock::ticks call returns the ticks placed since the
+// last one, in place of the running clock's, so a test puts a tick exactly where it wants it.
+void place_tick(uint32_t tick, uint32_t frame);
+
+// The card: none at first (every file call answers ENAGA_FILE_NO_CARD). insert_card() puts in an empty one, in
+// memory; card_file() puts a file on it (inserting it); the app's calls work on it as Enaga's would: names without
+// regard to case, writes only in the data folder ("/ENAGA/DATA/TEST"), /SAMPLES and /RECORD, ENAGA_FILES_OPEN
+// handles, NAME.TMP read when NAME is missing. remove_card() takes it out (handles die; the files stay for a
+// later insert_card), erase_card() empties it.
+void insert_card();
+void remove_card();
+void erase_card();
+void card_file(const std::string &path, const std::vector<uint8_t> &bytes);
+std::optional<std::vector<uint8_t>> card_contents(const std::string &path);   // what the app wrote; none if absent
+std::vector<std::string> card_paths();
+// Asynchronous requests (read, write, load, list, and so wav::Loader) wait until the test runs them: run_files()
+// completes up to `max` in the order made, calling their callbacks (requests those make run too), and returns how
+// many ran; pending_files() counts those waiting. A handle closed first gives ENAGA_FILE_CANCELLED.
+size_t run_files(size_t max = SIZE_MAX);
+size_t pending_files();
+// Every call and request from now on fails with `error` (ENAGA_FILE_CARD_ERROR, ENAGA_FILE_FULL, ...), and streams
+// report it as their state, until fail_card(0).
+void fail_card(int32_t error);
+// Streams play from and record to the card at once; starved, every read or write moves nothing and counts an
+// underrun, as a ring run dry or full would.
+void starve_streams(bool starve);
 
 }  // namespace enaga::testing

@@ -1583,9 +1583,22 @@ so return it from `main`. Each check returns whether it passed.
 - `set_ms(ms)` sets what `enaga::ms()` returns.
 - `run_clock(bpm, from_tick)` runs the clock, and each `enaga::clock::ticks` call takes the next block's ticks (call
   it once per block, as `audio()` does). `stop_clock()` stops it. The app's own `enaga::clock::start`, `stop`,
-  `continue_`, `locate` and `set_tempo` work as with the INTERNAL source.
+  `continue_`, `locate` and `set_tempo` work as with the INTERNAL source. `place_tick(tick, frame)` puts a tick at
+  frame 0-63 of the next block instead: the next `ticks` call returns the ticks placed since the last.
 - `enaga::fatal` prints the reason and ends the test with exit status 3.
-- The file and stream services answer `ENAGA_FILE_NO_CARD`.
+- **The card.** None at first: the file and stream services answer `ENAGA_FILE_NO_CARD`. `insert_card()` puts in an
+  empty one, in memory, and `card_file(path, bytes)` puts a file on it (inserting it). The app's calls then work as
+  on Enaga: names without regard to case, writes only in the data folder (`/ENAGA/DATA/TEST`), `/SAMPLES` and
+  `/RECORD`, `ENAGA_FILES_OPEN` handles. `card_contents(path)` gives what is there (`std::nullopt` when nothing),
+  `card_paths()` every file. `remove_card()` takes it out (open handles die; the files come back with
+  `insert_card()`), `erase_card()` empties it.
+- **Asynchronous requests** (`read`, `write`, `load`, `list`, so also `wav::Loader`) wait until the test says:
+  `run_files(max)` completes up to `max` in the order made, calling their callbacks (requests those make run too),
+  and returns how many ran; `pending_files()` counts the waiting. A handle closed first gives
+  `ENAGA_FILE_CANCELLED`. So a test can check what the app does while a load is under way, and after.
+- **Failures:** `fail_card(error)` makes every call and request fail with that error (`ENAGA_FILE_CARD_ERROR`,
+  `ENAGA_FILE_FULL`, ...), and streams report it as their state, until `fail_card(0)`. Streams move bytes at once;
+  `starve_streams(true)` makes every read and write move nothing and count an underrun, as a ring run dry or full.
 - The lights, speaker, input and menu do nothing.
 - Text draws nothing, though `draw()` can run and its other pixels can be read.
 

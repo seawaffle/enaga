@@ -3830,3 +3830,15 @@ The review's E6, from what an app wrote for itself:
 - **Left for a decision:** a faster `enaga_envelope_render` (the recurrence bounds it) would round differently and
   change every app's output, so it needs a new function or a decision before 1.0; and a player for long files as a
   loaded head followed by a stream, a bigger piece of work than the rest.
+
+### A richer stand-in host for PC tests (2026-12-04)
+
+The review's E14: an app wrote its own fake host for what Enaga's lacked. `runtime/host/host.cpp` now has a card
+in memory (files by upper-cased path, the path as given kept for listings, folders as a set, Enaga's write areas
+and path rules, `ENAGA_FILES_OPEN` handles, `NAME.TMP` read when `NAME` is missing), asynchronous requests in a queue
+the test runs (`run_files`, so a test sees an app between a load's start and its end), failure injection
+(`fail_card`, `remove_card`, `starve_streams`) and ticks placed on a frame (`place_tick`). The card stays out until a
+test puts one in, so existing tests that expected `ENAGA_FILE_NO_CARD` are unchanged. Streams copy at once rather than
+through the app's ring: the ring's timing is Enaga's to test on the emulator. Tested by `tests/test_host_test.py`
+(`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
+starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
