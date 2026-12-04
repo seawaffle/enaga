@@ -3649,7 +3649,8 @@ A review of the code (static reading only) listed tasks; these are the small one
   attribute as the workaround. The GCC crash reproduces with this toolchain on every run, on an app's source with
   its workaround taken out; no reducer was at hand, so it isn't reported upstream yet.
 - **Release notes for app authors** were already covered: each release's notes have a "For app developers" section
-  since 0.5.0.
+  since 0.5.0. Since the review batch, `docs/release-notes/next.md` collects them as changes land, to be renamed to
+  the tag at the release.
 - **`test_usb_audio.py` in four files.** Its full-speed, high-speed, all-18-channels and outputs classes ran as one
   file, 322 s of the suite's 404 on a fresh worktree, so `tests/run.py` waited on it. Now `test_usb_audio.py`,
   `test_usb_audio_high.py`, `test_usb_audio_all.py` and `test_usb_outputs.py`, the same 42 tests; the subclasses
