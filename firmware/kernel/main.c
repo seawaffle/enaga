@@ -1,4 +1,5 @@
 #include "kernel.h"
+#include "logo.h"
 
 /* Enaga start-up and the main loop.
  *
@@ -551,8 +552,9 @@ void main(void)
     encoders_init();
     if (oled_init() < 0) fault(2);
     gfx_clear(0);
-    gfx_text(34, 50, "ENAGA", 15);
-    gfx_text(34, 60, ENAGA_VERSION, 8);
+    gfx_art((CANVAS_W - LOGO_LARGE_W) / 2, 14, &logo_large[0][0], LOGO_LARGE_W, LOGO_LARGE_H);
+    gfx_text((CANVAS_W - 5 * 6) / 2, 44, "ENAGA", 15);
+    gfx_text((CANVAS_W - (int)(sizeof ENAGA_VERSION - 1) * 6) / 2, 54, ENAGA_VERSION, 8);
     if (gfx_present() < 0) fault(4);
     splash("MCU");
     uart1_init();

@@ -128,6 +128,7 @@ void gfx_clear(u8 grey);
 void gfx_pixel(int x, int y, u8 grey);
 void gfx_scale(int s);                /* 1 (default) or 2: font pixels as s x s blocks, advance 6 s */
 void gfx_text(int x, int y, const char *s, u8 grey);
+void gfx_art(int x, int y, const char *rows, int w, int h);   /* rows of w + 1 chars: hex greys, '.' left alone */
 void gfx_hex(int x, int y, u32 value, int digits, u8 grey);
 void gfx_dec(int x, int y, int value, u8 grey);
 

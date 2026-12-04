@@ -126,6 +126,16 @@ void gfx_scale(int s)                     /* font pixels drawn as s x s blocks; 
     scale = s;
 }
 
+void gfx_art(int x, int y, const char *rows, int w, int h)
+{
+    int i, j;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++) {
+            char c = rows[j * (w + 1) + i];
+            if (c != '.') gfx_pixel(x + i, y + j, (u8)(c <= '9' ? c - '0' : c - 'A' + 10));
+        }
+}
+
 void gfx_text(int x, int y, const char *s, u8 grey)
 {
     for (; *s; s++, x += 6 * scale) {
