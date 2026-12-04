@@ -278,9 +278,10 @@ class E1(unittest.TestCase):
             self.assertEqual(emu.word("wall_khz"), 24000)
             print(f"\nemulator: megamodule asleep {100 * slept / (3000 * MS):.0f}% of 3 s with the tone example")
 
-    def test_the_panel_stream_takes_one_interrupt_a_message(self):
-        # UART1's receive trigger is 8 bytes, and the character time-out takes the rest of each 3-byte message: one
-        # interrupt (and one main-loop pass) a message instead of one a byte, with every byte and message kept.
+    def test_the_panel_stream_comes_by_edma(self):
+        # UART1's bytes come by EDMA into a ring the main loop reads (uart1.c): no UART interrupt at all, and no
+        # main-loop pass of its own, with every byte and message kept. (By interrupt at trigger 1 it was one
+        # interrupt a byte, 12,582 a second; at trigger 8, one a message, 4,194.)
         with Emulation(ENAGA / "examples" / "tone") as emu:
             emu.cpu.panel_stream(True)
             self.assertIsNone(emu.run(BOOT)["error"])
@@ -288,13 +289,29 @@ class E1(unittest.TestCase):
             def snap():
                 return (struct.unpack("<16I", emu.cpu.read(emu.names["irq_count"], 64))[6],
                         emu.word("uart1_rx_bytes"), emu.word("pad_messages"), emu.word("uart1_overruns"),
-                        emu.word("uart1_ring_lost"), emu.cpu.panel_stream_state()["messages"])
+                        emu.word("uart1_ring_lost"), emu.cpu.panel_stream_state()["messages"], emu.word("kernel_passes"))
             before = snap()
             self.assertIsNone(emu.run(1000 * MS)["error"])
-            interrupts, received, pads, overruns, lost, sent = (b - a for a, b in zip(before, snap()))
+            interrupts, received, pads, overruns, lost, sent, passes = (b - a for a, b in zip(before, snap()))
             self.assertGreater(sent, 4000)
             self.assertEqual((received, pads, overruns, lost), (3 * sent, sent, 0, 0))
-            self.assertLessEqual(interrupts, sent + 2)              # trigger 1 gave one a byte, 3 * sent
+            self.assertEqual(interrupts, 0)
+            self.assertLess(passes, 1000)                           # the audio block's 750 and the tick's 100
+            self.assertEqual(emu.word("uart1_dma_failed"), 0)
+
+    def test_the_panel_stream_falls_back_to_the_interrupt(self):
+        # If the EDMA's event never comes (switched off here), bytes wait in the FIFO; within 5 ms Enaga goes back
+        # to the receive interrupt, logs it, and the messages go on.
+        with Emulation(ENAGA / "examples" / "tone") as emu:
+            emu.cpu.panel_stream(True)
+            self.assertIsNone(emu.run(BOOT)["error"])
+            emu.cpu.write(0x01C00000 + 0x2228, (1 << 12).to_bytes(4, "little"))   # shadow region 1 EECR: event 12 off
+            self.assertIsNone(emu.run(100 * MS)["error"])
+            self.assertIn("UART1 DMA FAILED", emu.log())
+            pads, overruns = emu.word("pad_messages"), emu.word("uart1_overruns")   # some lost in the 5 ms before
+            self.assertIsNone(emu.run(500 * MS)["error"])
+            self.assertGreater(emu.word("pad_messages") - pads, 2000)
+            self.assertEqual(emu.word("uart1_overruns"), overruns)                   # none after
 
     def test_interrupts_leave_a_just_released_frame_alone(self):
         # GCC releases pick()'s frame before its last reads of the array in it (tests/apps/stack). Before the

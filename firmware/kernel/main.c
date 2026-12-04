@@ -422,6 +422,10 @@ static void poll_inputs(u32 ms)
             if (e.value) deliver(&e);
         }
     uart1_poll();                             /* pads arrive through on_pad */
+    if (uart1_dma_failed == 1) {              /* said once: the panel's bytes by interrupt from here */
+        uart1_dma_failed = 2;
+        log_line("UART1 DMA FAILED");
+    }
     if (usb_poll(ms)) last_input = ms;        /* USB MIDI bytes into the parser */
     if (midi_poll(ms)) last_input = ms;       /* MIDI goes to the app even while the menu is open */
     clock_poll();                             /* transport events likewise */
@@ -509,10 +513,11 @@ void kernel_loop(void)
             if (marked) remote_mark(0);
         }
         kernel_stage = 7;
-        /* Sleep until the next interrupt: the audio block (every 1.33 ms), UART1 (each message from the panel MCU,
-         * about 4,200 a second on the unit), the timer (10 ms). So a pass still runs at least 750 times a second,
-         * more often than the original firmware polls the encoders (each 1 ms tick). Work an interrupt leaves
-         * after this pass's polls waits at most for the next one; nothing is lost (the UART ring holds 80 ms).
+        /* Sleep until the next interrupt: the audio block (every 1.33 ms), the timer (10 ms), MIDI and USB; the
+         * panel MCU's bytes come by EDMA and wake nothing (uart1.c). So a pass still runs at least 750 times a
+         * second, more often than the original firmware polls the encoders (each 1 ms tick). Work an interrupt
+         * leaves after this pass's polls waits at most for the next one; nothing is lost (the panel's ring holds
+         * 650 ms).
          * Not while file requests are queued: they continue on the next pass at once. The app's background job
          * (worker.c) runs here instead of the sleep, for a slice, unless the menu has paused the app. */
         if (filing) continue;
@@ -571,7 +576,7 @@ void main(void)
     files_write_probe();
     last_keys = last_physical = keys_reset(timer_ms());   /* keys held through start-up do not become events */
     boot_menu = (last_keys >> ENAGA_KEY_F1) & 1;   /* F1 held through start-up: the menu, no app */
-    uart1_irq_start();                        /* the MCU's bytes by interrupt from here (start-up may have lost some) */
+    uart1_irq_start();                        /* the MCU's bytes by EDMA from here (start-up may have lost some) */
     irq_enable(1u << IRQ_UART1);
     uart0_init();                             /* MIDI DIN */
     irq_enable(1u << IRQ_UART0);

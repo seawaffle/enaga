@@ -820,4 +820,9 @@ and `synth`, and look at the screenshots.
     in the sound while it runs (the sampling interrupt costs a few hundred cycles a millisecond). Then the same with
     `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean.
 
+44. **The panel's bytes by EDMA** (UART1, docs/design.md "UART1 by EDMA"): the log has no `UART1 DMA FAILED` after
+    start-up; the pads play and their pressure follows the finger as before; `tools/usb_debug.py peek uart1_overruns
+    --elf build/firmware/enaga.elf` reads 0 after a minute of pads in use, and `peek irq_count+24` (CPU interrupt 6)
+    stays where it was.
+
 Afterwards the official update restores the unit ("Installing and recovery").

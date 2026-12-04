@@ -3891,3 +3891,25 @@ right after `device_detect`. The saving is small and unmeasured. `test_the_flash
 from the module on, as the bootloader leaves it. **For the stock hand-over** (branch `stock-switch`): stock may count
 on the bootloader having left SPI0 on (it writes its settings block there), so the hand-over should enable PSC0
 module 4 again before the jump, beside putting PDCCMD back.
+
+### UART1 by EDMA (2026-12-04)
+
+The review's E3, step 2, now that the emulator models the UARTs' EDMA events (smpltrek-re d8175ff; CI pinned at
+d1941f3). From `uart1_irq_start` on, UART1's receive event (EDMA3_0 event 12, FCR DMAMODE1 at trigger 1) moves each
+byte into an 8 KiB ring through PaRAM set 12, relinked from set 68 (audio has 0, 1 and 64-67) so it goes round; no
+completion interrupt. `uart1_poll` reads up to the channel's destination address after `cache_inv` over the new
+bytes; the ring was written back and invalidated at the start so no dirty line from the BSS zeroing can land on the
+EDMA's bytes. The FIFO is drained and DMA mode set straight after, inside one character time (21.5 us), so the first
+level rise is the event's (the model, like the manual's 30.2.9, raises it on a rise to the trigger only).
+
+- **On the emulator, with the panel stream on, over 1 s of the tone example:** interrupts 850 against 5,044 on main
+  (UART1's 4,194 gone; what is left is the audio block's 750 and the tick's 100), main-loop passes 850 against
+  4,871, and the megamodule asleep 95 % against 91 %. Every byte and message kept, no overrun
+  (`test_the_panel_stream_comes_by_edma`). Pads now reach the app at the next audio block's pass: within 1.33 ms.
+- **A fallback, for the unit:** if bytes wait in the FIFO while the ring stands still for 5 ms, the event is switched
+  off, the receive interrupt at trigger 8 takes over, and the log says `UART1 DMA FAILED`
+  (`test_the_panel_stream_falls_back_to_the_interrupt`, which switches the event off under it; a few bytes are lost
+  in the 5 ms). The 5 ms is timed with `wall_cycles`: the first version used the cycle counter, which stops while
+  the CPU sleeps, and with the UART's interrupts gone it sleeps nearly all the time, so it never fired.
+- **Limits:** a main loop held up for more than the ring's 650 ms loses the oldest bytes unseen (the parser
+  resynchronises at the next status byte; the interrupt's ring held 80 ms). Untried on a unit: hardware.md step 44.
