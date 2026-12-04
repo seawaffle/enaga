@@ -3715,15 +3715,22 @@ The review's E8, unblocked by the emulator's model of the megamodule's power-dow
   interrupt (SPRUFK5A 9.2.5). `sleep_setup` sets it at the end of start-up. With the tone example the emulator has
   the megamodule asleep 95 % of the time; what that saves in current is for a unit to say (hardware.md step 42).
 - **The cycle counter stops meanwhile** (SPRUFE8B 2.9.14.3), and was Enaga's only clock. So time that spans a
-  sleep now comes from `wall_cycles`: TIMER64P1's 12 half counting freely from its input, scaled to CPU cycles
-  (16.16, accumulated, so its u32 wraps like the cycle counter's). `timer_init` measures that input against the
-  cycle counter over 10 ms before anything sleeps (24,000 kHz on the emulator), so the believed 24 MHz can't skew
-  time; the log's third line says what it measured (`CLOCK 24000 KHZ`). If TIMER64P1 doesn't count, `wall_cycles`
-  is the cycle counter and the megamodule stays on (`CLOCK TSC`).
-- **TIMER64P1, not TIMER64P0's other half:** the emulator counts only the 12 half of a timer in dual 32-bit mode,
-  and TIMER64P1 is unused by Enaga. The original firmware uses it as its watchdog and sets it up itself; the stock
-  hand-over (branch `stock-switch`) should put TIMER64P1 back in reset and PDCCMD back to `0x0000FFFF` before the
-  jump.
+  sleep now comes from `wall_cycles`: TIMER64P0's count, the same timer as the 10 ms tick, scaled to CPU cycles
+  (16.16, accumulated, so its u32 wraps like the cycle counter's). The timer counts `PRD12 + 1` a period (SPRUH79C
+  ch. 29), so PRD12 is now 239,999 (it was 240,000: a tick 10.00004 ms long), and a count lower than the last
+  reading has passed the period once. The tick reads `wall_cycles` itself, so no period goes by unread unless
+  interrupts are off for over 10 ms. Until `sleep_setup` (which runs after the tick's interrupt is on) `wall_cycles`
+  follows the cycle counter. `timer_init` measures the timer's input against the cycle counter over 10 ms (24,000
+  kHz on the emulator), so the believed 24 MHz can't skew time; the log's third line says what it measured
+  (`CLOCK 24000 KHZ`). If the timer doesn't count, `wall_cycles` is the cycle counter and the megamodule stays on
+  (`CLOCK TSC`).
+- **TIMER64P0's own count, not another timer** (asked of the emulator agent, smpltrek-re d1941f3): it needs no
+  timer Enaga didn't already use, the emulator models it, and it runs from the oscillator (PLL0_AUXCLK), so no PLL
+  change moves it. The first version used TIMER64P1 free-running; that would work (stock never arms its watchdog,
+  only runs it as a 64-bit counter to trim the codec PLL while USB audio streams), but it is the only timer with a
+  watchdog mode. TIMER64P0's 34 half isn't modelled (it would read 0 without an error); TIMER64P3 runs from the
+  PLL. The stock hand-over (branch `stock-switch`) already stops TIMER64P0; it should also put PDCCMD back to
+  `0x0000FFFF` before the jump.
 - **What moved to `wall_cycles`:** `timer_ms`; the clock's timestamps (MIDI clock and SYNC intervals, the SYNC
   pulse, the clock time-out), taken in interrupts that may be the first thing after a sleep; USB audio's frames
   since the last packet or block; USB DRIVE's gap statistics. Waits, loads, the watchdog and the app-call limits

@@ -45,7 +45,7 @@ static u16 remote_pads;                      /* pads held */
 int remote_active;
 u32 kernel_drawn;
 
-static void log_clock(void)                  /* "CLOCK 24000 KHZ": TIMER64P1's input as measured, or "CLOCK TSC" */
+static void log_clock(void)                  /* "CLOCK 24000 KHZ": TIMER64P0's input as measured, or "CLOCK TSC" */
 {
     char line[] = "CLOCK 000000 KHZ";
     u32 k = wall_khz, i;

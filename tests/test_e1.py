@@ -31,7 +31,7 @@ VERSION = ".".join(map(str, firmware_build.VERSION))
 FIRST_LOG = f"ENAGA {VERSION} " + firmware_build.build_id()   # the version and the commit built from
 NOWHERE = 0xC0300000                 # unused Enaga RAM: where fault injection puts an SWE (the crash app's kNowhere)
 CACHE_LOG = "CACHE 043 8F>444 FF"   # the bootloader's hand-over as measured (smpltrek-re session M1), then after set-up
-CLOCK_LOG = "CLOCK 24000 KHZ"       # TIMER64P1's input as Enaga measured it (the emulator's 24 MHz)
+CLOCK_LOG = "CLOCK 24000 KHZ"       # TIMER64P0's input as Enaga measured it (the emulator's 24 MHz)
 
 
 def samples(emu):
@@ -257,7 +257,7 @@ class E1(unittest.TestCase):
 
     def test_the_megamodule_sleeps_and_time_keeps_up(self):
         # IDLE powers the megamodule down (PDCCMD MEGPD), and the cycle counter doesn't count meanwhile; Enaga's time
-        # comes from TIMER64P1, so timer_ms keeps pace with the board's cycles anyway.
+        # comes from TIMER64P0's count, so timer_ms keeps pace with the board's cycles anyway.
         with Emulation(ENAGA / "examples" / "tone") as emu:
             self.assertIsNone(emu.run(BOOT)["error"])
             slept, ms, cycles = emu.cpu.megamodule_sleep()["cycles"], emu.word("ms_count"), emu.cpu.cycles()

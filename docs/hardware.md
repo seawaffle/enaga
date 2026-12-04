@@ -806,10 +806,12 @@ and `synth`, and look at the screenshots.
     afterwards. Also note: in the rest of the session, no app dropped as `APP HUNG, IRQS OFF` or crash
     `INTERRUPTS OFF` but STEP 11's (which would mean the timer fired with the tick running).
 42. **Sleeping at IDLE and the wall clock** (steps 33-41 are on the `pru-experiment` and `stock-switch` branches):
-    the log's third line reads `CLOCK 24000 KHZ` (TIMER64P1's input as Enaga measured it; another figure settles
-    what the input is, and `CLOCK TSC` means TIMER64P1 didn't count and the megamodule is never powered down). Then,
+    the log's third line reads `CLOCK 24000 KHZ` (TIMER64P0's input as Enaga measured it; another figure settles
+    what the input is, and `CLOCK TSC` means the timer didn't count and the megamodule is never powered down). Then,
     with the tone example running and a stopwatch: `tools/usb_debug.py status` twice, 60 s apart; `UPTIME_MS` moves
-    60,000, so time keeps up through the sleeps. The battery current with Enaga idle (status page, no app), against
-    the same on a build without `sleep_setup` if one is at hand: the saving.
+    60,000, so time keeps up through the sleeps. For a closer check, the same two readings' `AUDIO ... BLOCKS`:
+    the codec's crystal moves it 750 a second (64 frames at 48 kHz), so `UPTIME_MS` against BLOCKS x 4/3 ms settles
+    the timer's input, that it runs during the sleeps and the tick's length at once. The battery current with Enaga idle (status page, no app),
+    against the same on a build without `sleep_setup` if one is at hand: the saving.
 
 Afterwards the official update restores the unit ("Installing and recovery").

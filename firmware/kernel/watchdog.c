@@ -74,6 +74,7 @@ void watchdog_isr(void)
 {
     u32 now = tsc_read();
     watchdog_ticks++;
+    wall_cycles();                            /* read at least once a period, or the wall clock loses one (timer.c) */
     if (backstop_running) {
         backstop_timer_restart();
         backstop_kicks++;
