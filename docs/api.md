@@ -525,7 +525,9 @@ is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When i
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
 one of the app's 16 streams. Eight stems of 16-bit stereo (1,500 KiB/s) fit in the 2,000 KiB/s a unit's card
-wrote; eight of 24-bit (2,250 KiB/s) do not, six do.
+wrote; eight of 24-bit (2,250 KiB/s) do not, six do. So the card, not the 16 streams, is what limits recording:
+open streams cost the audio path nothing, but more than the card can write at once lose frames, counted in
+`frames_lost()`.
 
 ```cpp
 enaga::wav::Format format;                               // stereo at 48 kHz
