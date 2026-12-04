@@ -45,5 +45,18 @@ python3 -B tools/emulate.py ~/my-synth --turn 0:3@350000000 --power-off 45000000
 
 In Python, `Emulation` in the same file does each step at a time, for tests of your own.
 
+## Counting cache misses
+
+The emulator's loads leave out the caches: a buffer layout that thrashes the unit's cache costs nothing here. Its
+cache model counts the misses the unit would have, by function:
+
+```bash
+python3 -B tools/emulate.py ~/my-synth --cache 1000000000          # count from a billion cycles on
+```
+
+The table (also `build/emulate/cache.txt`) gives L2 and L1D misses per audio frame. Keep the whole firmware and
+app under 2 L2 misses a frame; the API reference's
+[The caches](https://github.com/seawaffle/enaga/blob/main/docs/api.md#the-caches) has the rule behind it.
+
 The emulator isn't the unit: how fast the card is, the exact audio timing and a few hardware details differ, and
 Enaga's own checks on a unit cover those ([docs/hardware.md](https://github.com/seawaffle/enaga/blob/main/docs/hardware.md)).

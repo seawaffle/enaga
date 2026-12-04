@@ -3741,3 +3741,29 @@ The review's E8, unblocked by the emulator's model of the megamodule's power-dow
   out time spent in USB transfers, so its last HELLO came up to 1.25 s before the wait ended) and the sampler
   example's quick knob turn (1 ms phases, faster than the main loop samples the encoders, now 3 ms).
 - CI's emulator moves to b884200, the first with the model.
+
+### The caches: a staggered heap and the emulator's cache probe (2026-12-04)
+
+The review's E1. An app's reverb cost about 40 points of load on a unit and 4-5 on the emulator: its eight delay
+rings were 64 KiB apart (one way of L2), so every write head fell in one four-line set. The emulator's data cache
+model (smpltrek-re 35dd995, an observer that charges no cycles) now shows such cases without a unit.
+
+- **The heap staggers blocks of 16 KiB or more** (`runtime/runtime.cpp`): each leaves a free block of 1,920 bytes
+  (15 L2 lines, 30 L1D lines) in front of it, which smaller allocations can use; with no room for the gap, first
+  fit as before. 34 blocks of 64 KiB in a row start in different L2 sets. Picked over staggering only the DSP
+  library's buffers or an explicit helper (the user, 2026-12-04): it covers `new` and `malloc` too and needs no
+  change in apps. It can't help rings carved from one block; docs/api.md says how to offset those.
+- **The probe is the emulator's model, not cachegrind** (the user, 2026-12-04): the app's real compiled code, heap
+  and the chip's own allocation rules (L1D allocates on reads only, which cachegrind doesn't model).
+  `tools/emulate.py --cache CYCLE` prints misses per audio frame by function (`build/emulate/cache.txt`);
+  `Emulation.cache_start()`, `cache_counts()` and `cache_text()` do it from Python.
+- **Enaga's effects**, measured with the synth example: the whole firmware and app at 0.45 L2 misses an audio
+  frame (`reverb_chunk` 0.12, `stereo_delay_chunk` 0.13, `audio_isr` 0.13). Reverb's 11 L1D misses a frame are
+  stores (L1D doesn't allocate on a write); its L1D load misses are 0.84, about one a ring per new line. Nothing
+  needed changing. The docs' budget is 2 L2 misses an audio frame.
+- **Tests** (`tests/test_cache.py`, `tests/apps/rings`): eight 64 KiB rings worked on every sample, carved from one
+  block, take 16 L2 misses an audio frame; the same from separate `new`s take 0.46 (each ring starts a new line
+  every 32 frames), and their start addresses fall in eight different L2 sets. With staggering off the test fails
+  (all eight in one set). And the synth example stays under the budget.
+- **Not measured:** what a miss costs on the unit (the model counts, it doesn't price), so the budget is a guide,
+  not a load figure. A unit reading of the rings app's load, together against apart, would price it.

@@ -1350,6 +1350,9 @@ adds `mix` × the chorus (out may be in).
 `set(decay_s, damping)` (time to fall 60 dB, 0.2-30 s; damping 0 bright to 1 dark);
 `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the reverb of in_l + in_r.
 
+Each of these keeps its lines in one heap block; several delays or effects working together are staggered across
+the caches by the heap ([The caches](#the-caches)).
+
 **`Memory`**: the zeroed heap block behind these classes, freed with its owner; `allocate(floats)`. Use it for C
 state of your own (an `enaga_delay_line` in a `*.ti.c` loop, say).
 
@@ -1391,6 +1394,38 @@ C: `enaga_compressor` (`enaga_compressor_init`, `enaga_compressor_set`, `enaga_c
 `enaga_limiter` (`enaga_limiter_memory`, `enaga_limiter_init`, `enaga_limiter_set`, `enaga_limiter_latency`,
 `enaga_limiter_process`) and `enaga_crusher` (`enaga_crusher_init`, `enaga_crusher_set`,
 `enaga_crusher_process`).
+
+### The caches
+
+The processor reads DDR through two data caches, and an app's buffers decide how well they work:
+
+| Cache | Size | Ways | Line | Notes |
+|---|---|---|---|---|
+| L1D | 32 KiB | 2 | 64 bytes | allocates on a read only: a write that misses goes on to L2 through a write buffer |
+| L2 | 256 KiB | 4 | 128 bytes | allocates on a read or a write; one way is 64 KiB |
+| L1P (code) | 32 KiB | 1 | 32 bytes | |
+
+**The rule: buffers worked on together must not sit a multiple of 64 KiB apart.** Two addresses 64 KiB apart (or
+128, 192, ...) fall in the same L2 set, which holds only four lines. A reverb that writes eight delay lines on every
+sample, each 64 KiB from the next, evicts a line with every write: one app's reverb cost about 40 points of load on
+a unit this way, against 4 to 5 on the emulator, until its lines were moved 1,056 frames further on each. The same
+goes for L1D at 16 KiB (one way of it), at a lower price.
+
+- **The heap staggers large blocks for you.** Each allocation of 16 KiB or more (`new`, `malloc`, the DSP
+  library's buffers) starts 1,920 bytes (15 L2 lines) further on than it would, so blocks allocated one after
+  another start in different sets. The gap stays free for smaller allocations.
+- **Within one block it's up to you.** Rings carved out of one allocation at power-of-two offsets line up again:
+  allocate each on its own, or offset each by an odd number of 128-byte lines (1,056 floats is 33 lines).
+- Enaga's `Reverb` and `StereoDelay` stay well inside the budget below (measured with the synth example: about
+  0.1 L2 misses an audio frame each).
+
+**Counting the misses.** The emulator's cache model counts the misses the unit would have, by function, without
+a unit: `tools/emulate.py my-app --cache 1000000000` starts counting at a billion cycles (after start-up) and
+prints, per audio frame, the L2 and L1D misses of the functions with the most (also in `build/emulate/cache.txt`;
+in Python, `Emulation.cache_start()` and `cache_counts()`). As a budget, keep the whole firmware and app under
+**2 L2 misses an audio frame**; Enaga with the synth example is at about 0.45. The emulator charges no cycles for a
+miss (the unit's costs aren't measured), so its load figures don't change: read the counts, not the load. Many L1D
+store misses are normal (L1D doesn't allocate on a write); L1D load misses and L2 misses are the ones to watch.
 
 ### Writing inner loops for cl6x
 
