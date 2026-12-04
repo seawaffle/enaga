@@ -607,7 +607,7 @@ take_.close();                                           // in the main context,
 
 | Member | Does |
 |---|---|
-| `load<&T::done>(path, sample, object, to_output_rate = true)`, `load(path, sample, done, user, ...)` | starts loading; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
+| `load<&T::done>(path, sample, object, to_output_rate = true, int16 = false)`, `load(path, sample, done, user, ...)` | starts loading (`int16`: into an int16 sample, half the memory); `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
 | `not_wav` (-64), `no_memory` (-65) (enum `LoadError`) | its errors besides `ENAGA_FILE_*`: not a WAV it can read (a sample rate outside `min_rate` - `max_rate` included), or no room on the heap for the sample (the app goes on) |
@@ -1188,14 +1188,16 @@ ratio is exact (32.32 fixed point), so a long sound does not drift.
 
 In `<enaga/dsp/sample.hpp>` (C: `enaga_sample`, `enaga_sample_player` in `<enaga/dsp.h>`).
 
-**`Sample`** is a sound in memory: `frames` frames of float at `rate` Hz, one channel or two interleaved (L R L R).
-It owns its frames and is not copyable. `wav::Loader` fills one from a file; an app can also fill its own.
+**`Sample`** is a sound in memory: `frames` frames of float, or of int16 for half the memory, at `rate` Hz, one
+channel or two interleaved (L R L R). It owns its frames and is not copyable. `wav::Loader` fills one from a file;
+an app can also fill its own. `SamplePlayer` plays either; `ui::Waveform` shows float ones only.
 
 | Member | Does |
 |---|---|
-| `allocate(frames, channels, rate)` | room for that many frames (channels 1 or 2), zeroed; `false`, leaving it empty, when the heap has no room (unlike `new`, which stops the app). Main context |
+| `allocate(frames, channels, rate, int16 = false)` | room for that many frames (channels 1 or 2), zeroed; `false`, leaving it empty, when the heap has no room (unlike `new`, which stops the app). Main context. `int16`: as int16, each frame x / 32768 |
 | `release()` | frees the frames |
-| `data()`, `frames()`, `channels()`, `rate()`, `empty()` | frame i is `data()[i]`, or `[2 i]` and `[2 i + 1]` |
+| `data()`, `frames()`, `channels()`, `rate()`, `empty()` | frame i is `data()[i]`, or `[2 i]` and `[2 i + 1]` (float samples; `nullptr` for int16) |
+| `data16()`, `int16()` | the same frames of an int16 sample (`nullptr` for float); whether it is one |
 | `set_frames(frames)` | shortens it (the memory stays) |
 | `rate_for(semitones, out_rate = 48000)` | the player's `rate` for that pitch offset: 0 plays it as recorded, whatever its rate |
 | `state_` | the C struct, for C code |
@@ -1253,13 +1255,14 @@ priority). `examples/synth` uses both, and `enaga::Queue` for its note events.
 
 ### Oscillators: `Oscillator`, `Wave`
 
-Saw and pulse are PolyBLEP band-limited; triangle and sine are plain. `dt` is the frequency in cycles per sample
-(frequency / rate), in (0, 0.5), and `inv_dt` its reciprocal. The phase is a 32-bit fraction of a turn and wraps by
+Saw and pulse are PolyBLEP band-limited; triangle, sine and square are plain. `dt` is the frequency in cycles per
+sample (frequency / rate), in [0, 0.5), and `inv_dt` its reciprocal; `dt` 0 holds the phase, so the wave stays at
+its value (`inv_dt` is then unused), and `reset(phase)` pins it. The phase is a 32-bit fraction of a turn and wraps by
 itself.
 
 | Member | Does |
 |---|---|
-| `render_add(out, n, wave, dt, inv_dt, level, width = 0.5)` | adds `level` × the wave; `wave` is `Wave::saw`, `pulse`, `triangle` or `sine`; pulse `width` 0.05-0.95 |
+| `render_add(out, n, wave, dt, inv_dt, level, width = 0.5)` | adds `level` × the wave; `wave` is `Wave::saw`, `pulse`, `triangle`, `sine` or `square`; pulse and square `width` 0.05-0.95. `Wave::square` is plain, +1 then -1 with no band-limiting and no DC removed: for sub-oscillators, LFO-like uses and deliberately aliased sounds (`sync_add` plays it as the pulse) |
 | `sync_add(out, n, master, master_dt, master_inv_dt, carry, wave, dt, inv_dt, level, width = 0.5)` | hard sync: this oscillator's phase restarts whenever `master`'s wraps, band-limited. Call it **before** rendering the master's own block (it reads the master without moving it). `carry` is a float the caller keeps per voice, zeroed at the note's start |
 | `advance(n, dt)` | moves the phase on silently, as `render_add` would (a muted sync master) |
 | `table_add(out, n, table, bits, dt, level)` | a wavetable the app fills: 2^`bits` samples of one cycle (bits 1-24) plus a guard sample equal to the first; linear interpolation; `dt` in (-0.5, 0.5), negative runs backwards. Band-limiting is the table's job |
@@ -1274,6 +1277,7 @@ modulation, with low-, band- and high-pass at once.
 | Member | Does |
 |---|---|
 | `SvfCoefficients::make(cutoff, resonance, rate)` | cutoff in Hz, resonance 0 (none) to 1 (just short of self-oscillation) |
+| `SvfCoefficients::from_q(cutoff, q, rate)` | from Q instead, as filter designs give it: 0.5 none, 0.707 Butterworth, up to 50 (`make`'s resonance 1) |
 | `SvfCoefficients::from_g(g, k)` | from g = tan(π cutoff / rate) and k = 1 / Q (2 for none, towards 0) |
 | `Svf::process(in, out, n, c, output = low_pass)` | a block of one output, an `Svf::Output`: `Svf::low_pass`, `band_pass` or `high_pass` (out may be in) |
 | `Svf::cascade(a, ca, b, cb, in, out, n, output = low_pass)` | two in series (a 24 dB filter from two 12 dB ones), about twice as fast as two `process` calls |
@@ -1314,15 +1318,21 @@ modulation. Their settings are computed for that rate.
 
 | Member | Does |
 |---|---|
-| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target), sustain 0-1, `step_rate` the rate it is stepped at |
+| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target, not time constants), sustain 0-1, `step_rate` the rate it is stepped at |
+| `EnvelopeShape::make(attack_s, hold_s, decay_s, sustain, release_s, step_rate)` | the same with a hold at full level between attack and decay (AHDSR); the shape's `hold` is in steps |
+| `EnvelopeShape::from_tau(attack_tau, decay_tau, sustain, release_tau, step_rate)` | from time constants (63 % of the way in one tau, 99 % in 4.6), as analogue designs give them |
 | `gate_on(retrigger_from_zero = false)` | starts the attack, from the current level unless told to restart from 0 |
 | `gate_off()` | starts the release |
 | `kill()` | silent and idle at once |
 | `render(out, n, shape)` | `n` steps into `out` (a block function) |
 | `step(shape)` | one step; returns the level |
-| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `decay`, `sustain`, `release`; whether not idle; the level |
+| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level |
 
 The shape's constants `kAttackSpan` and `kSpan` are what `make` uses to turn times into coefficients.
+
+**Sustain 0** makes a percussive envelope: once the decay settles (within 1e-4 of 0) the level is 0 and the envelope
+is idle, though the gate is still on, so `active()` tells a voice it can be reused. A sustain turned down to 0 while
+held ends the same way.
 
 **`Lfo`, `LfoShape`**: bipolar, -1 to 1. `step(shape, dt, random)` with `dt` = rate in Hz / step rate and a
 `Random` for sample-and-hold; `value(shape)` without stepping; `phase()`, `reset(phase = 0)`. Shapes:
@@ -1647,7 +1657,7 @@ row, two pixels a byte with the left one in the high nibble. The entry point is 
 
 | C++ | C state | C functions |
 |---|---|---|
-| `Oscillator` | `enaga_oscillator` | `enaga_oscillator_add`, `enaga_oscillator_sync_add`, `enaga_oscillator_advance`, `enaga_oscillator_phase`, `enaga_oscillator_reset`, `enaga_wavetable_add`, `enaga_wavetable_morph_add`; waves `ENAGA_WAVE_SAW`, `ENAGA_WAVE_PULSE`, `ENAGA_WAVE_TRIANGLE`, `ENAGA_WAVE_SINE` |
+| `Oscillator` | `enaga_oscillator` | `enaga_oscillator_add`, `enaga_oscillator_sync_add`, `enaga_oscillator_advance`, `enaga_oscillator_phase`, `enaga_oscillator_reset`, `enaga_wavetable_add`, `enaga_wavetable_morph_add`; waves `ENAGA_WAVE_SAW`, `ENAGA_WAVE_PULSE`, `ENAGA_WAVE_TRIANGLE`, `ENAGA_WAVE_SINE`, `ENAGA_WAVE_SQUARE` |
 | `Svf` | `enaga_svf`, `enaga_svf_coefficients` | `enaga_svf_step`, `enaga_svf_process`, `enaga_svf_cascade`, `enaga_svf_coefficients_buffer`; outputs `ENAGA_SVF_LOW`, `ENAGA_SVF_BAND`, `ENAGA_SVF_HIGH` |
 | `OnePole` | `enaga_one_pole` | `enaga_one_pole_coefficient`, `enaga_one_pole_step`, `enaga_one_pole_process` |
 | `Biquad` | `enaga_biquad`, `enaga_biquad_coefficients` | `enaga_biquad_design`, `enaga_biquad_step`, `enaga_biquad_process`, `enaga_biquad_cascade`; types `ENAGA_BIQUAD_LOW_PASS`, `ENAGA_BIQUAD_HIGH_PASS`, `ENAGA_BIQUAD_BAND_PASS`, `ENAGA_BIQUAD_NOTCH`, `ENAGA_BIQUAD_ALL_PASS`, `ENAGA_BIQUAD_PEAK`, `ENAGA_BIQUAD_LOW_SHELF`, `ENAGA_BIQUAD_HIGH_SHELF` |
@@ -1656,7 +1666,7 @@ row, two pixels a byte with the left one in the high nibble. The entry point is 
 | `StereoDelay` | `enaga_stereo_delay` | `enaga_stereo_delay_memory`, `enaga_stereo_delay_init`, `enaga_stereo_delay_set`, `enaga_stereo_delay_process` |
 | `Chorus` | `enaga_chorus` | `enaga_chorus_memory`, `enaga_chorus_init`, `enaga_chorus_set`, `enaga_chorus_process` |
 | `Reverb` | `enaga_reverb` | `enaga_reverb_memory`, `enaga_reverb_init`, `enaga_reverb_set`, `enaga_reverb_process`; `ENAGA_REVERB_LINES`, `ENAGA_REVERB_DIFFUSERS` |
-| `Envelope` | `enaga_envelope`, `enaga_envelope_shape` | `enaga_envelope_step`, `enaga_envelope_render`; stages `ENAGA_ENV_IDLE`, `ENAGA_ENV_ATTACK`, `ENAGA_ENV_DECAY`, `ENAGA_ENV_SUSTAIN`, `ENAGA_ENV_RELEASE`; `ENAGA_ENV_ATTACK_TARGET` |
+| `Envelope` | `enaga_envelope`, `enaga_envelope_shape` | `enaga_envelope_step`, `enaga_envelope_render`; stages `ENAGA_ENV_IDLE`, `ENAGA_ENV_ATTACK`, `ENAGA_ENV_HOLD`, `ENAGA_ENV_DECAY`, `ENAGA_ENV_SUSTAIN`, `ENAGA_ENV_RELEASE`; `ENAGA_ENV_ATTACK_TARGET` |
 | `Random` | a `uint32_t` | `enaga_xorshift`, `enaga_bipolar`, `enaga_unipolar`, `enaga_noise_add` |
 
 The `_memory` functions give the floats of zeroed memory the `_init` functions need; the caller provides it.

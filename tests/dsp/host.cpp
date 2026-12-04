@@ -1322,7 +1322,7 @@ static void player_against_reference() {
         uint32_t frames = 1 + pick(trial % 3 ? 300 : 8), channels = 1 + pick(2);
         std::vector<float> data(frames * channels);
         for (float &v : data) v = enaga_bipolar(next());
-        enaga_sample s = {data.data(), frames, channels, 48000};
+        enaga_sample s = {data.data(), frames, channels, 48000, nullptr};
         enaga_sample_player a, b;
         uint32_t start = pick(frames + 2), end = pick(4) ? pick(frames + 3) : 0;
         enaga_sample_player_start(&a, &s, start, end, pick(3) == 0);
@@ -1798,6 +1798,123 @@ static void dynamics() {
     }
 }
 
+// The review's E6 additions: the envelope's hold and its end with sustain 0, time-constant and Q helpers, the
+// plain square and a held phase.
+static void additions() {
+    // Hold: full level for the hold's steps after the attack peaks, then the decay; render = step in blocks.
+    {
+        auto shape = EnvelopeShape::make(0.002f, 0.010f, 0.05f, 0.5f, 0.03f, kRate);
+        check(shape.hold == 480, "hold steps for 10 ms", shape.hold, 480);
+        Envelope a, b;
+        std::vector<float> ya, yb;
+        a.gate_on(); b.gate_on();
+        int at_full = 0;
+        for (int i = 0; i < 9600; i += 16) {
+            float buf[16];
+            a.render(buf, 16, shape);
+            ya.insert(ya.end(), buf, buf + 16);
+            for (int j = 0; j < 16; j++) yb.push_back(b.step(shape));
+            check(a.stage() == b.stage(), "hold: stage after a block", a.stage(), b.stage());
+        }
+        for (float y : yb) at_full += y == 1.0f;
+        check(at_full == 481, "hold: steps at 1 (the peak and the hold)", at_full, 481);
+        same("hold: render = step", ya, yb);
+    }
+    // Sustain 0: idle where the decay settles, with the gate still on; render = step.
+    {
+        auto shape = EnvelopeShape::make(0.001f, 0.05f, 0.0f, 0.03f, kRate);
+        Envelope a, b;
+        std::vector<float> ya, yb;
+        a.gate_on(); b.gate_on();
+        for (int i = 0; i < 9600; i += 16) {
+            float buf[16];
+            a.render(buf, 16, shape);
+            ya.insert(ya.end(), buf, buf + 16);
+            for (int j = 0; j < 16; j++) yb.push_back(b.step(shape));
+        }
+        check(!a.active() && !b.active(), "sustain 0: idle after the decay", a.stage(), 0);
+        check(a.level() == 0.0f, "sustain 0: level 0", a.level(), 0);
+        same("sustain 0: render = step", ya, yb);
+        // A sustain turned down to 0 while held ends the same way.
+        auto held = EnvelopeShape::make(0.001f, 0.01f, 0.5f, 0.03f, kRate);
+        Envelope c;
+        c.gate_on();
+        for (int i = 0; i < 4800; i++) c.step(held);
+        held.sustain = 0.0f;
+        for (int i = 0; i < 9600; i++) c.step(held);
+        check(!c.active(), "sustain turned to 0: idle", c.stage(), 0);
+    }
+    // from_tau: one tau of decay towards 0 leaves 1/e.
+    {
+        auto shape = EnvelopeShape::from_tau(0.0001f, 0.02f, 0.0f, 0.02f, kRate);
+        Envelope e;
+        e.gate_on();
+        while (e.stage() == Envelope::attack) e.step(shape);
+        for (int i = 0; i < 960; i++) e.step(shape);
+        near("from_tau: 1/e after one tau", e.level(), std::exp(-1.0), 0.002);
+    }
+    // from_q: k = 1/Q, and the same as from_g.
+    {
+        auto c = SvfCoefficients::from_q(1000.0f, 0.7071f, kRate);
+        near("from_q: k", c.k, 1.0 / 0.7071, 1e-5);
+        auto d = SvfCoefficients::from_g(tan_pi(1000.0f / kRate), 1.0f / 0.7071f);
+        near("from_q = from_g", c.a1, d.a1, 1e-6);
+        near("from_q: Q below 0.5 is 0.5", SvfCoefficients::from_q(1000.0f, 0.1f, kRate).k, 2.0, 1e-5);
+    }
+    // int16 samples play as their float twins (x / 32768), mono and stereo, at odd rates, looping and reversed.
+    for (uint32_t channels : {1u, 2u}) {
+        Sample f, h;
+        check(f.allocate(3000, channels, 44100) && h.allocate(3000, channels, 44100, true) && h.int16() && !h.data(),
+              "int16 sample allocate", channels, 1);
+        uint32_t seed = 12345;
+        for (uint32_t i = 0; i < 3000 * channels; i++) {
+            seed = seed * 1664525u + 1013904223u;
+            int16_t v = int16_t(seed >> 16);
+            h.data16()[i] = v;
+            f.data()[i] = float(v) / 32768.0f;
+        }
+        for (int mode = 0; mode < 4; mode++) {
+            SamplePlayer a, b;
+            a.start(f, 100, 2900, mode == 3);
+            b.start(h, 100, 2900, mode == 3);
+            if (mode == 1) { a.set_loop(SamplePlayer::forward, 500, 1500); b.set_loop(SamplePlayer::forward, 500, 1500); }
+            if (mode == 2) { a.set_loop(SamplePlayer::ping_pong, 500, 1500); b.set_loop(SamplePlayer::ping_pong, 500, 1500); }
+            double worst = 0;
+            for (int block = 0; block < 60; block++) {
+                float al[64], ar[64], bl[64], br[64];
+                float rate = 0.73f + 0.5f * float(block % 3);
+                int ma = a.render(al, ar, 64, rate), mb = b.render(bl, br, 64, rate);
+                check(ma == mb, "int16: frames played as float's", ma, mb);
+                for (int i = 0; i < 64; i++) {
+                    worst = std::fmax(worst, std::fabs(al[i] - bl[i]));
+                    if (channels == 2) worst = std::fmax(worst, std::fabs(ar[i] - br[i]));
+                }
+            }
+            near("int16 sample = its float twin", worst, 0, 2e-6);
+        }
+    }
+    // The plain square: only +-1 x level, high for `width` of the cycle; dt 0 holds the phase (no NaN).
+    {
+        Oscillator o;
+        std::vector<float> y(4800, 0.0f);
+        o.render_add(y.data(), 4800, Wave::square, 100.0f / kRate, kRate / 100.0f, 0.5f, 0.25f);
+        int high = 0;
+        bool plain = true;
+        for (float v : y) { high += v > 0.0f; plain &= v == 0.5f || v == -0.5f; }
+        check(plain, "square: only +-level", 0, 0);
+        near("square: high a quarter of the time", high / 4800.0, 0.25, 0.01);
+        for (Wave wave : {Wave::saw, Wave::pulse, Wave::triangle, Wave::sine, Wave::square}) {
+            Oscillator h;
+            h.reset(0.3f);
+            float z[64] = {};
+            h.render_add(z, 64, wave, 0.0f, 0.0f, 1.0f);
+            bool steady = true;
+            for (float v : z) steady &= v == z[0] && std::isfinite(v);
+            check(steady && h.phase() == 0.3f, "dt 0 holds the phase", int(wave), 0);
+        }
+    }
+}
+
 int main() {
     dynamics();
     sequencing();
@@ -1816,6 +1933,7 @@ int main() {
     effects_against_reference();
     building_blocks();
     synth_blocks();
+    additions();
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }

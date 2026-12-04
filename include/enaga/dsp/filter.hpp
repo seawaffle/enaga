@@ -16,6 +16,11 @@ struct SvfCoefficients : enaga_svf_coefficients {
     static SvfCoefficients make(float cutoff, float resonance, float sample_rate) {
         return from_g(tan_pi(cutoff / sample_rate), 2.0f - 1.98f * clamp(resonance, 0.0f, 1.0f));
     }
+    // From Q, as filter designs give it (0.5 none, 0.707 Butterworth, higher rings), rather than make's 0-1:
+    // Q up to 50 (make's resonance 1 is Q 50).
+    static SvfCoefficients from_q(float cutoff, float q, float sample_rate) {
+        return from_g(tan_pi(cutoff / sample_rate), reciprocal(clamp(q, 0.5f, 50.0f)));
+    }
     // g = tan(pi cutoff / sample rate); k = 1 / Q, 2 for none down towards 0.
     static SvfCoefficients from_g(float g, float k) {
         SvfCoefficients c;

@@ -81,7 +81,8 @@ class Layout(unittest.TestCase):
                            check=True)
             raw = (d / "layout.bin").read_bytes()
             values = [int.from_bytes(raw[i:i + 4], "little") for i in range(0, len(raw), 4)]
-            self.assertEqual(len(values), len(items))
+            self.assertIn(len(values), (len(items), len(items) + 1))   # an odd count is padded to 8 bytes
+            values = values[:len(items)]
 
             def cl6x(asserts):
                 (d / "check.c").write_text(head + asserts)

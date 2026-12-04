@@ -171,7 +171,7 @@ public:
 
         // Envelopes and smoothing
         static enaga_envelope env = {ENAGA_ENV_ATTACK, 0.0f};
-        static enaga_envelope_shape shape = {0.001f, 0.001f, 0.5f, 0.001f};
+        static enaga_envelope_shape shape = {0.001f, 0.001f, 0.5f, 0.001f, 0};
         time("envelope", [] { enaga_envelope_render(&env, &shape, c, N); });
         static enaga_smoother sm = {0.0f, 1.0f, 0.001f};
         time("smoother", [] { enaga_smoother_render(&sm, c, N); });
@@ -195,7 +195,7 @@ public:
         time("resample64", [] { int used; fill(c, 0.5f); enaga_resample(&rs, c, 60, d, N, &used); });
 
         // Sample player: mono and stereo, rate 1 and an off rate, plain and added with gains
-        static enaga_sample mono = {take(8000), 8000, 1, 48000}, stereo = {take(16000), 8000, 2, 48000};
+        static enaga_sample mono = {take(8000), 8000, 1, 48000, nullptr}, stereo = {take(16000), 8000, 2, 48000, nullptr};
         for (uint32_t i = 0; i < 8000; i++) mono.data[i] = stereo.data[2 * i] = stereo.data[2 * i + 1] = 0.001f * (i % 1000);
         static enaga_sample_player pm, ps;
         enaga_sample_player_start(&pm, &mono, 0, 0, 0);

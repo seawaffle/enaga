@@ -53,7 +53,7 @@ void enaga_noise_add(uint32_t *state, float *out, int n, float level);
 
 /* ---- Oscillators: PolyBLEP saw and pulse, triangle, sine ---- */
 
-enum { ENAGA_WAVE_SAW, ENAGA_WAVE_PULSE, ENAGA_WAVE_TRIANGLE, ENAGA_WAVE_SINE };
+enum { ENAGA_WAVE_SAW, ENAGA_WAVE_PULSE, ENAGA_WAVE_TRIANGLE, ENAGA_WAVE_SINE, ENAGA_WAVE_SQUARE };
 
 /* The phase is a 32-bit fraction of a turn: it wraps by itself, which keeps the per-sample chain short. */
 typedef struct { uint32_t phase; } enaga_oscillator;
@@ -62,8 +62,10 @@ static inline float enaga_oscillator_phase(const enaga_oscillator *o) { return e
 static inline void enaga_oscillator_reset(enaga_oscillator *o, float phase) {
     o->phase = (uint32_t)(int32_t)(phase * 16777216.0f) << 8;
 }
-/* Adds level x the wave to out. dt (cycles per sample) in (0, 0.5) with inv_dt = 1 / dt, computed by the caller
- * at control rate; pulse width 0.05-0.95. */
+/* Adds level x the wave to out. dt (cycles per sample) in [0, 0.5) with inv_dt = 1 / dt, computed by the caller
+ * at control rate (dt 0 holds the phase: the wave stays at its value, inv_dt unused); pulse and square width
+ * 0.05-0.95. ENAGA_WAVE_SQUARE is a plain square, +1 then -1, with no PolyBLEP and no DC removed: for LFO-like
+ * uses, sub-oscillators and deliberately aliased sounds; enaga_oscillator_sync_add plays it as the pulse. */
 void enaga_oscillator_add(enaga_oscillator *o, float *out, int n, int wave, float dt, float inv_dt, float level,
                           float width);
 /* Moves the phase on n samples without sound, exactly as enaga_oscillator_add would: for a silent sync master. */
@@ -352,11 +354,13 @@ void enaga_limiter_process(enaga_limiter *l, float *left, float *right, int n);
 
 /* ---- ADSR envelope: one-pole segments ---- */
 
-enum { ENAGA_ENV_IDLE, ENAGA_ENV_ATTACK, ENAGA_ENV_DECAY, ENAGA_ENV_SUSTAIN, ENAGA_ENV_RELEASE };
+enum { ENAGA_ENV_IDLE, ENAGA_ENV_ATTACK, ENAGA_ENV_DECAY, ENAGA_ENV_SUSTAIN, ENAGA_ENV_RELEASE, ENAGA_ENV_HOLD };
 
-/* One-pole coefficients per step, and the sustain level (0-1). See EnvelopeShape::make in modulation.hpp. */
-typedef struct { float attack, decay, sustain, release; } enaga_envelope_shape;
-typedef struct { int32_t stage; float level; } enaga_envelope;
+/* One-pole coefficients per step, the sustain level (0-1) and the steps held at full level between attack and
+ * decay (0: none). See EnvelopeShape::make in modulation.hpp. With sustain 0 the envelope ends where the decay
+ * settles (within 1e-4 of 0): level 0, idle, though the gate is still on, as a percussive envelope should. */
+typedef struct { float attack, decay, sustain, release; uint32_t hold; } enaga_envelope_shape;
+typedef struct { int32_t stage; float level; uint32_t held; } enaga_envelope;
 
 #define ENAGA_ENV_ATTACK_TARGET 1.3f    /* the attack heads here and stops at 1: a curve like an analogue one */
 
@@ -366,14 +370,23 @@ static inline float enaga_envelope_step(enaga_envelope *e, const enaga_envelope_
     switch (e->stage) {
     case ENAGA_ENV_ATTACK:
         l += s->attack * (ENAGA_ENV_ATTACK_TARGET - l);
-        if (l >= 1.0f) { l = 1.0f; e->stage = ENAGA_ENV_DECAY; }
+        if (l >= 1.0f) {
+            l = 1.0f;
+            e->held = 0;
+            e->stage = s->hold ? ENAGA_ENV_HOLD : ENAGA_ENV_DECAY;
+        }
+        break;
+    case ENAGA_ENV_HOLD:
+        if (++e->held >= s->hold) e->stage = ENAGA_ENV_DECAY;
         break;
     case ENAGA_ENV_DECAY:
         l += s->decay * (s->sustain - l);
         if (l - s->sustain < 1e-4f) e->stage = ENAGA_ENV_SUSTAIN;
+        if (l < 1e-4f && s->sustain <= 0.0f) { l = 0.0f; e->stage = ENAGA_ENV_IDLE; }   /* nothing to sustain */
         break;
     case ENAGA_ENV_SUSTAIN:
         l += s->decay * (s->sustain - l);          /* follows sustain changes smoothly */
+        if (l < 1e-4f && s->sustain <= 0.0f) { l = 0.0f; e->stage = ENAGA_ENV_IDLE; }
         break;
     case ENAGA_ENV_RELEASE:
         l += s->release * (-0.001f - l);           /* aims just below zero so it ends in finite time */
@@ -474,12 +487,14 @@ int enaga_resample(enaga_resampler *r, const float *in, int n_in, float *out, in
 
 /* ---- Samples in memory and their player ---- */
 
-/* A sample: `frames` frames of float at `rate` Hz, one channel, or two interleaved (L R L R). */
+/* A sample: `frames` frames at `rate` Hz, one channel, or two interleaved (L R L R): as float in `data`, or, when
+ * `data16` is not NULL, as int16 there (x / 32768: half the memory, for long samples), `data` then unused. */
 typedef struct {
     float *data;
     uint32_t frames;
     uint32_t channels;                       /* 1 or 2 */
     uint32_t rate;
+    int16_t *data16;
 } enaga_sample;
 
 enum { ENAGA_LOOP_OFF = 0, ENAGA_LOOP_FORWARD = 1, ENAGA_LOOP_PING_PONG = 2 };

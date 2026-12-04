@@ -20,7 +20,8 @@
 
 namespace enaga::dsp {
 
-// A sample in memory: frames of float, mono or stereo interleaved, at a rate. Owns its frames; not copyable.
+// A sample in memory: frames of float (or int16: allocate's last argument), mono or stereo interleaved, at a rate.
+// Owns its frames; not copyable.
 class Sample {
 public:
     Sample() = default;
@@ -29,23 +30,36 @@ public:
     ~Sample() { release(); }
 
     // Room for `frames` frames of `channels` (1 or 2) at `rate` Hz, zeroed; false (and empty) if the heap has no
-    // room, rather than stopping the app as new would. Main context.
-    bool allocate(uint32_t frames, uint32_t channels, uint32_t rate) {
+    // room, rather than stopping the app as new would. Main context. int16: as int16 (data16(), x / 32768), half
+    // the memory of float, for long samples; data() is then nullptr.
+    bool allocate(uint32_t frames, uint32_t channels, uint32_t rate, bool int16 = false) {
         release();
         if (channels < 1 || channels > 2 || frames > 0x0FFFFFFFu / channels) return false;   // over 1 GiB
-        float *data = new (std::nothrow) float[std::size_t(frames) * channels];
+        std::size_t count = std::size_t(frames) * channels;
+        if (int16) {
+            int16_t *data = new (std::nothrow) int16_t[count];
+            if (!data) return false;
+            for (std::size_t i = 0; i < count; i++) data[i] = 0;
+            state_ = {nullptr, frames, channels, rate, data};
+            return true;
+        }
+        float *data = new (std::nothrow) float[count];
         if (!data) return false;
-        for (uint32_t i = 0; i < frames * channels; i++) data[i] = 0.0f;
-        state_ = {data, frames, channels, rate};
+        for (std::size_t i = 0; i < count; i++) data[i] = 0.0f;
+        state_ = {data, frames, channels, rate, nullptr};
         return true;
     }
     void release() {
         delete[] state_.data;
-        state_ = {nullptr, 0, 1, 48000};
+        delete[] state_.data16;
+        state_ = {nullptr, 0, 1, 48000, nullptr};
     }
 
-    float *data() { return state_.data; }                 // frame i: data()[i], or [2 i] and [2 i + 1]
+    float *data() { return state_.data; }                 // frame i: data()[i], or [2 i] and [2 i + 1]; float only
     const float *data() const { return state_.data; }
+    int16_t *data16() { return state_.data16; }           // the same, for an int16 sample; nullptr for float
+    const int16_t *data16() const { return state_.data16; }
+    bool int16() const { return state_.data16 != nullptr; }
     uint32_t frames() const { return state_.frames; }
     uint32_t channels() const { return state_.channels; }
     uint32_t rate() const { return state_.rate; }
@@ -57,7 +71,7 @@ public:
         return enaga_semitones(semitones) * float(state_.rate) * enaga_reciprocal(out_rate);
     }
 
-    enaga_sample state_{nullptr, 0, 1, 48000};
+    enaga_sample state_{nullptr, 0, 1, 48000, nullptr};
 };
 
 // Plays a Sample: enaga_sample_player. One voice; the Sample must outlive its playing.

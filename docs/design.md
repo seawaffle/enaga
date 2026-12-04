@@ -3803,3 +3803,30 @@ scenario suite compiled it 28 times for 14 scenarios until it wrapped Enaga's to
   blocks: the loop's line, `ii`, iterations in parallel, or the `Disqualified loop:` reasons.
 - **Tests:** `tests/test_build_tools.py` with `tests/apps/subfolders` (a header in a subfolder, a `*.ti.c` with one
   loop cl6x pipelines and one with a call it can't, a per-file `-D`).
+
+### DSP library additions (2026-12-04)
+
+The review's E6, from what an app wrote for itself:
+
+- **Envelope hold** (`ENAGA_ENV_HOLD`, the shape's `hold` in steps, `EnvelopeShape::make` with `hold_s`): full level
+  for the hold after the attack peaks. A block with a hold to start or under way is stepped one by one (the hold is
+  a short stretch at 1); the branch-free loop is unchanged otherwise. The new enum value goes at the end, so the
+  others keep theirs.
+- **Sustain 0 ends the envelope**: idle, level 0, where the decay settles within 1e-4 of 0 (also a sustain turned to
+  0 while held). Before, it parked in the sustain stage and never reported idle, so voices weren't freed. Outputs
+  change only there: the last 1e-4 (-80 dB) of the tail becomes 0.
+- **`EnvelopeShape::from_tau`** and **`SvfCoefficients::from_q`**: `make` takes times to 1 % and resonance 0-1, a
+  trap for code written from time constants and Q.
+- **`Wave::square`**: plain, no PolyBLEP and no DC removed (sub-oscillators, LFO-like uses, chiptune); `sync_add`
+  plays it as the pulse. **dt 0 holds the phase**: the selects form computes the PolyBLEP's terms with `inv_dt`
+  but picks them only inside the region `t < dt`, empty at 0, so an `inv_dt` of 0 or infinity is harmless (tested for
+  every wave).
+- **int16 samples**: `enaga_sample.data16` (half the memory of float, for long samples), `Sample::allocate(..., int16)`,
+  `wav::Loader::load(..., int16)`. The player has int16 twins of its two inner loops and the edge path; the result
+  matches the float twin to 2e-6 (host test, all loop modes, mono and stereo). `ui::Waveform` shows float only.
+- **Struct changes** (`enaga_envelope_shape.hold`, `enaga_envelope.held`, `enaga_sample.data16`, each at the end): C++
+  code that aggregate-initialises them with the old field count now fails `-Wextra -Werror`
+  (`missing-field-initializers`); the bench app was one. The DSP API is provisional until 1.0; the release notes say so.
+- **Left for a decision:** a faster `enaga_envelope_render` (the recurrence bounds it) would round differently and
+  change every app's output, so it needs a new function or a decision before 1.0; and a player for long files as a
+  loaded head followed by a stream, a bigger piece of work than the rest.

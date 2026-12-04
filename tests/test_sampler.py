@@ -75,7 +75,7 @@ CASES = {
     1: (dict(channels=1, rate=48000, bits=24, seconds=0.25), 48000, False),
     2: (dict(channels=2, rate=96000, bits=32, seconds=0.25, floating=True), 48000, True),
     3: (dict(channels=1, rate=22050, bits=8, seconds=0.5), 48000, True),
-    6: (dict(channels=1, rate=48000, bits=16, seconds=0.25, junk=40000), 48000, False),
+    6: (dict(channels=1, rate=48000, bits=16, seconds=0.25, junk=40000), 48000, False),    # loaded as int16
     7: (dict(channels=1, rate=44100, bits=16, seconds=0.5), 44100, False),    # loaded keeping its rate
     8: (dict(channels=2, rate=48000, bits=32, seconds=0.25, size_field=0, trailing=b"\x01\x02\x03"), 48000, False),
 }
@@ -140,6 +140,11 @@ class Sampler(unittest.TestCase):
                         want = round(f32(f32(self.decoded[n][frame][c]) * f32(1e6)))
                         self.assertLessEqual(abs(v - want), 1, f"file {n} frame {frame} channel {c}")
                 self.assertTrue(values, f"file {n} logged no frames")
+
+    def test_a_load_into_int16_keeps_the_values(self):
+        types = {line.split()[0][1:]: int(line.split()[1]) for line in self.log if line.startswith("T")}
+        self.assertEqual(types.get("6"), 16, self.log)
+        self.assertEqual(types.get("0"), 32)
 
     def test_a_cancelled_load_calls_nothing_and_frees_the_loader(self):
         self.assertLess(self.log.index("CANCEL BUSY"), self.log.index("CANCELLED"))
