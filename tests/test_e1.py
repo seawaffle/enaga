@@ -31,6 +31,7 @@ VERSION = ".".join(map(str, firmware_build.VERSION))
 FIRST_LOG = f"ENAGA {VERSION} " + firmware_build.build_id()   # the version and the commit built from
 NOWHERE = 0xC0300000                 # unused Enaga RAM: where fault injection puts an SWE (the crash app's kNowhere)
 CACHE_LOG = "CACHE 043 8F>444 FF"   # the bootloader's hand-over as measured (smpltrek-re session M1), then after set-up
+CLOCK_LOG = "CLOCK 24000 KHZ"       # TIMER64P1's input as Enaga measured it (the emulator's 24 MHz)
 
 
 def samples(emu):
@@ -70,7 +71,7 @@ class E1(unittest.TestCase):
             with self.subTest(file=file), Emulation(bootloader_file=file) as emu:
                 self.assertIsNone(emu.run(BOOT)["error"])
                 self.assertEqual(emu.word("device_id"), device)
-                self.assertEqual(emu.report()["log"][2], name)
+                self.assertEqual(emu.report()["log"][3], name)
 
     def test_boots_without_card_and_runs_audio(self):
         with Emulation() as emu:
@@ -89,7 +90,7 @@ class E1(unittest.TestCase):
             self.assertIn(emu.word("watchdog_ticks") - ticks, range(10, 13))    # one tick per 10 ms
             self.assertEqual(emu.report()["audio_overruns"], 0)
             self.assertTrue(all(v == 0 for v in samples(emu)[-4096:]))
-            self.assertEqual(report["log"], [FIRST_LOG, CACHE_LOG, "SMPLTREK"])
+            self.assertEqual(report["log"], [FIRST_LOG, CACHE_LOG, CLOCK_LOG, "SMPLTREK"])
             self.assertGreater(report["oled"]["complete_frames"], 0)
 
     def test_cache_set_up_from_the_bootloaders_hand_over(self):
@@ -114,7 +115,7 @@ class E1(unittest.TestCase):
             self.assertIsNone(emu.run(BOOT)["error"])
             report = emu.report()
             self.assertEqual((report["app_status"], report["app_name"]), ("APP RUNNING", "TONE"))
-            self.assertEqual(report["log"], [FIRST_LOG, CACHE_LOG, "SMPLTREK", "tone ready", "TONE"])
+            self.assertEqual(report["log"], [FIRST_LOG, CACHE_LOG, CLOCK_LOG, "SMPLTREK", "tone ready", "TONE"])
             # The heap follows the image (4 KiB aligned) and runs to the end of the 128 MiB DDR.
             package = (paths.BUILD / "emulate" / "TONE.ENA").read_bytes()
             _, _, _, base, size, bss, *_ = build_app.HEADER.unpack_from(package)
@@ -253,6 +254,20 @@ class E1(unittest.TestCase):
             self.assertLessEqual(interrupts, emu.word("audio_blocks") + 2)    # one interrupt per block
             self.assertGreater(emu.word("kernel_passes"), 300)
             self.assertEqual(emu.word("kernel_crashed"), 0)
+
+    def test_the_megamodule_sleeps_and_time_keeps_up(self):
+        # IDLE powers the megamodule down (PDCCMD MEGPD), and the cycle counter doesn't count meanwhile; Enaga's time
+        # comes from TIMER64P1, so timer_ms keeps pace with the board's cycles anyway.
+        with Emulation(ENAGA / "examples" / "tone") as emu:
+            self.assertIsNone(emu.run(BOOT)["error"])
+            slept, ms, cycles = emu.cpu.megamodule_sleep()["cycles"], emu.word("ms_count"), emu.cpu.cycles()
+            self.assertIsNone(emu.run(3000 * MS)["error"])
+            slept = emu.cpu.megamodule_sleep()["cycles"] - slept
+            elapsed_ms = (emu.cpu.cycles() - cycles) / MS
+            self.assertGreater(slept, 0.3 * 3000 * MS)                  # tone idles most of the time
+            self.assertAlmostEqual(emu.word("ms_count") - ms, elapsed_ms, delta=2)
+            self.assertEqual(emu.word("wall_khz"), 24000)
+            print(f"\nemulator: megamodule asleep {100 * slept / (3000 * MS):.0f}% of 3 s with the tone example")
 
     def test_the_panel_stream_takes_one_interrupt_a_message(self):
         # UART1's receive trigger is 8 bytes, and the character time-out takes the rest of each 3-byte message: one

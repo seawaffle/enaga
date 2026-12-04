@@ -119,7 +119,7 @@ class SamplerExample(unittest.TestCase):
 
         # START past the tone (knob A to 60 %): the pad plays only silence.
         self.emu.turn(KNOB_C, -12, 20)
-        self.emu.turn(KNOB_A, 600, 1)                 # quick turns move it faster; 1000 steps cover it either way
+        self.emu.turn(KNOB_A, 200)                    # 12 ms a detent: quick, so 8 steps each; 1000 steps cover it
         self.run_ms(50)
         self.pad(0)
         self.run_ms(150)

@@ -22,8 +22,11 @@ u32  tsc_read(void);                 /* its low word: CPU cycles, 372,000 per ms
 #define TIMER_PERIOD 240000u         /* TIMER64P0 period: 10 ms at 24 MHz; event 4 (TINT12) each period */
 void timer_init(void);               /* TIMER64P0 running continuously, one event per period (the watchdog's tick) */
 int  timer64_counts(void);           /* 1 = TIM12 advanced over 1 ms (its 24 MHz input clock is running) */
-u32  timer_ticks(void);              /* the time base: tsc_read() */
-u32  timer_ms(void);                 /* milliseconds since tsc_enable, maintained by timer_ms() calls */
+u32  timer_ticks(void);              /* the CPU's cycle counter, tsc_read(): for waits and loads, not across a sleep */
+u32  wall_cycles(void);              /* time in CPU cycles (TICKS_PER_MS a ms) that goes on while the CPU sleeps */
+u32  timer_ms(void);                 /* milliseconds since timer_init, from wall_cycles */
+extern u32 wall_khz;                 /* TIMER64P1's input as measured at timer_init; 0: not counting, the TSC instead */
+void sleep_setup(void);              /* the megamodule powered down at IDLE, if the wall clock runs (timer.c) */
 void delay_us(u32 us);
 /* TIMER64P2: an event `ms` after its last restart (its input believed 186 MHz), routed to the CPU's exception input by
  * the kernel (watchdog.c) */

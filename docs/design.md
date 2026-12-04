@@ -3706,3 +3706,31 @@ winds up for up to 0.5 s when its app stops; it pauses while the menu is open.
   no audio overrun and a second start refused; a job that never yields dropped by the watchdog; the wind-up before
   `stop()` and a job that ignores it; the job paused with the menu open; a fault in the job; 320 KiB of stack.
   On a PC, `runtime/host/host.cpp` runs the job to its end inside `start`.
+
+### Sleeping at IDLE (2026-12-04)
+
+The review's E8, unblocked by the emulator's model of the megamodule's power-down (smpltrek-re 892f581).
+
+- **PDCCMD's MEGPD** (`0x01810000`, bit 16) makes the kernel loop's `IDLE` power the megamodule down until the next
+  interrupt (SPRUFK5A 9.2.5). `sleep_setup` sets it at the end of start-up. With the tone example the emulator has
+  the megamodule asleep 95 % of the time; what that saves in current is for a unit to say (hardware.md step 42).
+- **The cycle counter stops meanwhile** (SPRUFE8B 2.9.14.3), and was Enaga's only clock. So time that spans a
+  sleep now comes from `wall_cycles`: TIMER64P1's 12 half counting freely from its input, scaled to CPU cycles
+  (16.16, accumulated, so its u32 wraps like the cycle counter's). `timer_init` measures that input against the
+  cycle counter over 10 ms before anything sleeps (24,000 kHz on the emulator), so the believed 24 MHz can't skew
+  time; the log's third line says what it measured (`CLOCK 24000 KHZ`). If TIMER64P1 doesn't count, `wall_cycles`
+  is the cycle counter and the megamodule stays on (`CLOCK TSC`).
+- **TIMER64P1, not TIMER64P0's other half:** the emulator counts only the 12 half of a timer in dual 32-bit mode,
+  and TIMER64P1 is unused by Enaga. The original firmware uses it as its watchdog and sets it up itself; the stock
+  hand-over (branch `stock-switch`) should put TIMER64P1 back in reset and PDCCMD back to `0x0000FFFF` before the
+  jump.
+- **What moved to `wall_cycles`:** `timer_ms`; the clock's timestamps (MIDI clock and SYNC intervals, the SYNC
+  pulse, the clock time-out), taken in interrupts that may be the first thing after a sleep; USB audio's frames
+  since the last packet or block; USB DRIVE's gap statistics. Waits, loads, the watchdog and the app-call limits
+  stay on the cycle counter: they never span a sleep, or measure only running time on purpose.
+- **Tests:** `test_the_megamodule_sleeps_and_time_keeps_up` (the megamodule asleep over 30 % of 3 s, `timer_ms`
+  within 2 ms of the board's time); with `wall_cycles` on the cycle counter it keeps 45 ms of 3,000. Two tests that
+  passed by a hair needed margin, nothing in the firmware: the debug port's hold test (the client's clock leaves
+  out time spent in USB transfers, so its last HELLO came up to 1.25 s before the wait ended) and the sampler
+  example's quick knob turn (1 ms phases, faster than the main loop samples the encoders, now 3 ms).
+- CI's emulator moves to b884200, the first with the model.

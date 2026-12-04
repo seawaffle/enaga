@@ -125,7 +125,7 @@ static void drive_call(int write, u32 start)   /* a callback's end: the gap befo
     if (drive_call_end && start - drive_call_end < DRIVE_GAP_MS * TICKS_PER_MS)
         usb_drive_gap_us[write] += (start - drive_call_end) / 372u;
     usb_drive_calls[write]++;
-    drive_call_end = tsc_read() | 1;
+    drive_call_end = wall_cycles() | 1;
 }
 
 /* The SD card beside the USB transfer (2026-11-26): the card's time was in series with the packets, a quarter of a
@@ -288,7 +288,7 @@ static int drive_not_ready(void)
 int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buffer, uint32_t bufsize)
 {
     int r = 0;
-    u32 start = tsc_read(), count = bufsize / 512u, left;
+    u32 start = wall_cycles(), count = bufsize / 512u, left;   /* for drive_call's gap, which spans passes */
     if (drive_not_ready()) return TUD_MSC_RET_ERROR;
     if (!drive_range(lba, offset, bufsize) || ((u32)buffer & 3)) { drive_failed('R', 0); return TUD_MSC_RET_ERROR; }
     if (side_state == SIDE_WRITE) side_write();
@@ -317,7 +317,7 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buff
 int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *buffer, uint32_t bufsize)
 {
     int r;
-    u32 start = tsc_read(), count = bufsize / 512u;
+    u32 start = wall_cycles(), count = bufsize / 512u;
     if (drive_not_ready()) return TUD_MSC_RET_ERROR;
     if (!drive_range(lba, offset, bufsize) || ((u32)buffer & 3)) { drive_failed('W', 0); return TUD_MSC_RET_ERROR; }
     if (side_state == SIDE_WRITE) side_write();

@@ -71,7 +71,7 @@ static u32 sent;                                           /* the Outs added to 
 static volatile u32 out_head, out_tail, in_head;
 static volatile u8 out_alt, out_primed;
 static float out_pos, out_fill, out_ratio = 1.0f;          /* audio interrupt only */
-static volatile u32 out_arrived, in_written;               /* TSC at the last OUT packet, the last block written */
+static volatile u32 out_arrived, in_written;               /* wall_cycles at the last OUT packet, the last block written */
 
 /* The streams to the computer, each its own interface and endpoint, reading the one IN ring from its own tail:
  * stereo (Main), at both speeds, for any program; and at high speed all 18 channels (Main and Out 1-8), for programs
@@ -100,7 +100,7 @@ static struct in_stream ins[IN_STREAMS] = {
  * used since its last packet or block, at 48 a millisecond, takes the saw-tooth out. */
 static u32 frames_since(u32 tsc)
 {
-    u32 n = (tsc_read() - tsc) / CYCLES_PER_FRAME;
+    u32 n = (wall_cycles() - tsc) / CYCLES_PER_FRAME;
     return n > 64u ? 64u : n;
 }
 
@@ -230,8 +230,8 @@ void usb_audio_write(const float *out, u32 frames)
             else for (i = 0; i < BLOCK; i++) f[1 + k + i * IN_PAIRS] = 0;
         }
     in_head += BLOCK;
-    in_written = tsc_read();
-    usb_audio_write_cycles = in_written - start;
+    in_written = wall_cycles();
+    usb_audio_write_cycles = tsc_read() - start;
     if (usb_audio_write_cycles > usb_audio_write_peak) usb_audio_write_peak = usb_audio_write_cycles;
 }
 
@@ -254,7 +254,7 @@ static void service_out(void)
         }
         for (i = 0; i < bytes % FRAME_BYTES; i++) (void)*(volatile u8 *)fifo;
         out_head += n;
-        out_arrived = tsc_read();
+        out_arrived = wall_cycles();
         csr->rx_csrl = 0;                      /* the slot is free */
         usb_audio_out_packets++;
     }

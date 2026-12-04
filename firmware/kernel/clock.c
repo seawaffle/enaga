@@ -73,7 +73,7 @@ static u32 pulse_intervals[PULSE_MEAN], pulse_interval_count;
 static volatile u32 pulse_edges, pulse_last_cycle;
 static volatile u32 pulse_seen;                          /* pulses taken by the audio interrupt */
 
-static volatile u32 sync_out_since;                     /* TSC at the last pulse's start */
+static volatile u32 sync_out_since;                     /* wall_cycles at the last pulse's start */
 static volatile u8 sync_out_high;
 
 /* Transport events for the app, delivered by clock_poll in the main loop. */
@@ -147,7 +147,7 @@ static void stop_now(void)
 
 void clock_gpio_isr(void)                               /* GPIO bank 7: a SYNC IN edge */
 {
-    u32 now = tsc_read();
+    u32 now = wall_cycles();
     REG32(GPIO_PAIR3 + 0x24) = SYNC_IN_BIT;
     if (clock_source_setting != ENAGA_CLOCK_SYNC) return;
     if (pulse_edges && now - pulse_last_cycle < PULSE_MIN_MS * TICKS_PER_MS) return;
@@ -176,7 +176,7 @@ static void midi_byte(int port, u8 b)                   /* interrupts off; every
     }
     if (b < 0xF8) { spp_need[port] = b == 0xF2 ? 2 : 0; return; }
     if (b != 0xF8 && b != 0xFA && b != 0xFB && b != 0xFC) return;
-    now = tsc_read();
+    now = wall_cycles();
     if (clock_port != port) {                           /* the other port's clock, while this one's is live, */
         if (clock_port && now - clock_port_cycle < 1000u * TICKS_PER_MS) return;   /* would double the rate */
         clock_port = port;
@@ -234,7 +234,7 @@ static void tick_out(u32 t)
 {
     if (t % TICKS_PER_CLOCK == 0) { u8 f8 = 0xF8; midi_out(&f8, 1); }
     if (t % TICKS_PER_PULSE == 0 && sync_out_setting) {
-        u32 now = tsc_read();
+        u32 now = wall_cycles();
         if (!sync_out_since || now - sync_out_since >= PULSE_GAP_MS * TICKS_PER_MS) {
             sync_out_since = now ? now : 1;
             sync_pin(1);
@@ -257,10 +257,10 @@ void clock_block(void)
     float per_frame, avail, d;
     u32 external = clock_source_setting != ENAGA_CLOCK_INTERNAL;
     block_count = 0;
-    if (sync_out_high && tsc_read() - sync_out_since >= PULSE_MS * TICKS_PER_MS) sync_pin(0);
+    if (sync_out_high && wall_cycles() - sync_out_since >= PULSE_MS * TICKS_PER_MS) sync_pin(0);
 
     if (clock_source_setting == ENAGA_CLOCK_SYNC) {
-        u32 edges = pulse_edges, now = tsc_read();
+        u32 edges = pulse_edges, now = wall_cycles();
         float interval = mean(pulse_intervals, pulse_interval_count, PULSE_MEAN);
         while (pulse_seen < edges) {
             if (!running) {
@@ -287,7 +287,7 @@ void clock_block(void)
     } else if (clock_source_setting == ENAGA_CLOCK_MIDI) {
         float interval;
         u32 gie = irq_global_disable();               /* UART0's interrupt may nest here */
-        if (midi_last_cycle && tsc_read() - midi_last_cycle >= 1000u * TICKS_PER_MS)
+        if (midi_last_cycle && wall_cycles() - midi_last_cycle >= 1000u * TICKS_PER_MS)
             midi_last_cycle = 0;                        /* a pause: the next clock starts afresh, not an interval
                                                            that has wrapped the 11.5 s counter */
         if (gie) irq_global_enable();
