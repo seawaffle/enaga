@@ -343,6 +343,14 @@ static void start_received(void)
     if (menu_active) menu_close();
 }
 
+void apps_stop_for_files(void)                /* the debug port's FILE_BEGIN (card_files.c): the app's files are written */
+{
+    if (!app_current) return;
+    apps_unload();
+    app_folder[0] = 0;
+    set_status("RECEIVING FILES");
+}
+
 const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size)
 {
     int status;

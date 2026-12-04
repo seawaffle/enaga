@@ -55,6 +55,14 @@ What it takes:
   the app's menu icon, enlarged.
 - **`build`** (optional): extra compiler flags for some of the app's files, per compiler (`gcc`, `cl6x`): see the
   API reference's [Building and installing an app](https://github.com/seawaffle/enaga/blob/main/docs/api.md#building-and-installing-an-app).
+- **`files`** (optional): data files the app needs on the card, such as a sample pack or starter projects. Each is
+  `{"path": "KITS/808 Kick.wav", "asset": "808-kick.wav"}`: on **Install** the page writes it to
+  `/ENAGA/DATA/<FOLDER>/KITS/808 Kick.wav`, from the release asset named `808-kick.wav`. Add `"source":
+  "data/kick.wav"`, a file in the repository, and the release workflow attaches it for you; otherwise attach the
+  asset to the release yourself. Up to 64 files, 16 MiB each and 32 MiB together. Paths are plain ASCII, without
+  `\ : * ? " < > |`. **A file already on the card is kept**, so a user's edited copy of a starter project is never
+  overwritten: to ship a changed file, give it a new path. **Try it** writes no files, so an app that can't start
+  without them should say so on its screen.
 - **`licence`** (optional): if you don't give one, the page shows the licence GitHub detects in the repository.
 
 One repository can publish several apps: list each in `apps`.
@@ -72,7 +80,8 @@ template, it's already in your repository; otherwise copy it in. On every tag st
 
 1. downloads the SDK and the toolchain of the Enaga release that `enaga` names;
 2. builds every app in `enaga-app.json` with `tools/release_app.py`;
-3. attaches each to the tag's GitHub release as `<FOLDER>.ENA`, creating the release if there isn't one.
+3. attaches each to the tag's GitHub release as `<FOLDER>.ENA`, with the data files that have a `source`, creating
+   the release if there isn't one.
 
 So publishing a version is:
 
@@ -96,9 +105,11 @@ the latest release's tag, and checks for each app:
 - that the release has `<FOLDER>.ENA`, and that it is an intact Enaga package (its header, size and CRC) named as
   `name` says;
 - that it runs on at least one of the releases of Enaga the page offers apps for (the newest three);
-- the thumbnail's format and size.
+- the thumbnail's format and size;
+- that every data file in `files` is attached to the release, within the sizes above.
 
-An app that passes is listed. The page keeps a copy of the package to send to the unit from the browser, and its
+An app that passes is listed. The page keeps a copy of the package, and of its data files, to send to the unit from
+the browser, and its
 **Download** link goes to your release. An app that doesn't pass isn't listed, and the reason is in the page's
 list file, [`apps/builds/index.json`](pathname:///enaga/apps/builds/index.json), under `skipped`. Look for your
 repository's name there if your app doesn't appear.

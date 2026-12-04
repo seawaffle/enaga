@@ -16,6 +16,7 @@ firmware/usb/usb_debug.c.
     python3 -B tools/usb_debug.py run APP.ENA             # an app sent from here and started from RAM
     python3 -B tools/usb_debug.py install APP.ENA SYNTH --run   # written to /ENAGA/APPS/SYNTH/APP.ENA (and started)
     python3 -B tools/usb_debug.py profile --app build/APP.ELF --seconds 5   # where the CPU spends its time, by function
+    python3 -B tools/usb_debug.py push kick.wav /ENAGA/DATA/DRUMS/KITS/KICK.WAV   # a data file for an app
     python3 -B tools/usb_debug.py ports                   # the MIDI ports seen, to pick one with --port
 
 Each input answers once a frame has been drawn after it, so a `screen` straight after shows its effect. Scripts
@@ -38,6 +39,7 @@ HELLO, LOG, LOST, STATUS, SCREEN, PEEK, ERROR = 0, 1, 2, 3, 4, 5, 0x7F
 KEY, TURN, PAD, PRESSURE, RELEASE = 6, 7, 8, 9, 10
 APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
 PROFILE = 14
+FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
 APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
@@ -175,6 +177,27 @@ class Client:
         for at in range(0, state["samples"], PEEK_MAX):
             out += self.peek(state["address"] + 4 * at, min(PEEK_MAX, state["samples"] - at))
         return out
+
+    def file_info(self, path):
+        """Whether a file is on the card under /ENAGA/DATA/<folder>/, and its size: (True, size) or (False, 0)."""
+        self.ask(FILE_INFO, path.encode("ascii"))       # 7-bit, as SysEx data must be
+        data = self.answer(FILE_INFO, lambda got: got)[0]
+        return bool(data[0]), unnumber(data[1:6])
+
+    def send_file(self, data, path, progress=None):
+        """A data file to /ENAGA/DATA/<folder>/...: written as <path>.NEW and renamed once its size and CRC are
+        right. The running app stops first. progress(sent, total) is called as the bytes go."""
+        data = bytes(data)
+        self.ask(FILE_BEGIN, number(len(data), 5) + number(zlib.crc32(data) & 0xFFFFFFFF, 5) + path.encode("ascii"))
+        self.answer(FILE_BEGIN, lambda got: got, timeout=10.0)    # the running app's stop() may take seconds
+        offset = 0
+        while offset < len(data):
+            self.ask(FILE_DATA, number(offset, 5) + pack8(data[offset:offset + APP_CHUNK]))
+            offset = unnumber(self.answer(FILE_DATA, lambda got: got)[0][:5])
+            if progress:
+                progress(offset, len(data))
+        self.ask(FILE_END)
+        self.answer(FILE_END, lambda got: got, timeout=10.0)
 
     def send_app(self, package, folder=None, run=True, progress=None, timeout=15.0):
         """An app package (APP.ENA's bytes) to the unit: installed as /ENAGA/APPS/<folder>/APP.ENA when a folder is
@@ -530,6 +553,9 @@ def main(argv=None):
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
+    push = sub.add_parser("push", help="a data file to /ENAGA/DATA/<FOLDER>/... (the running app stops)")
+    push.add_argument("local", type=Path)
+    push.add_argument("path", help="where on the card: /ENAGA/DATA/<FOLDER>/...")
     prof = sub.add_parser("profile", help="sample where the CPU is and count by function")
     prof.add_argument("--seconds", type=float, default=5.0)
     prof.add_argument("--interval", type=int, default=1013, help="microseconds between samples (50-16383)")
@@ -580,6 +606,12 @@ def run(client, args):
         print(f"{len(samples)} samples, every {args.interval} us")
         for count, share, name in profile_table(samples, elves, args.top):
             print(f"{share * 100:6.1f} %  {count:6d}  {name}")
+    elif args.command == "push":
+        def shown(sent, total):
+            print(f"\r{sent * 100 // max(1, total):3d} %", end="", file=sys.stderr, flush=True)
+        client.send_file(args.local.read_bytes(), args.path, progress=shown)
+        print(file=sys.stderr)
+        print(f"wrote {args.path}")
     elif args.command in ("run", "install"):
         data = args.package.read_bytes()
         def shown(sent, total):

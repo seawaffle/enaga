@@ -42,6 +42,12 @@
  *                                                <interval us: 3>: op 1 starts the PC sampler (profile.c) afresh,
  *                                                every interval (50-16383 us, 1013 if not given), 0 stops it, 2
  *                                                only asks; the samples (interrupted addresses) are read with PEEK
+ *   0F FILE_INFO <path>                       0F <1 there, 0 not> <size: 5>: a file under /ENAGA/DATA/<folder>/
+ *   10 FILE_BEGIN <size: 5> <crc: 5> <path>   10: a file of `size` bytes and that CRC-32 follows, for <path> (under
+ *                                                /ENAGA/DATA/<folder>/ only); the running app stops first
+ *   11 FILE_DATA <offset: 5> enc(bytes)       11 <next offset: 5>: its bytes, in order, up to 256 at a time
+ *   12 FILE_END                               12 once its size and CRC are right and it has its real name
+ *                                                (card_files.c); refusals: BAD PATH, NO CARD, WRITE FAILED, ...
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -60,7 +66,7 @@
  * long. */
 
 #define DEBUG_PROTOCOL  8                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
-                                                * 7: the APP commands; 8: PROFILE */
+                                                * 7: the APP commands; 8: PROFILE and the FILE commands */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
@@ -71,7 +77,7 @@
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       PROFILE, LOST = 2, ERROR = 0x7F };
+       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -94,6 +100,8 @@ static u32 answer_step;                        /* how far: the status line or sc
 static u8 screen[CANVAS_W * CANVAS_H];         /* the frame being sent, copied when asked for */
 static u32 peek_address, peek_words;
 static u32 app_next;                           /* APP_DATA's answer: the offset it expects next */
+static int file_there;                         /* FILE_INFO's answer */
+static u32 file_size;
 
 /* enc() undone: groups of a top-bits byte and up to 7 low-7-bit bytes; returns the bytes made (at most max) */
 static u32 unpack8(const u8 *in, u32 n, u8 *out, u32 max)
@@ -286,6 +294,13 @@ static int next_answer(void)
     case STATUS: return status_line(answer_step++);
     case SCREEN: return screen_row(answer_step++);
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
+    case FILE_INFO: case FILE_BEGIN: case FILE_DATA: case FILE_END:
+        if (answer_step++) return 0;
+        begin(answering);
+        if (answering == FILE_INFO) { add((u8)file_there); add_number(file_size, 5); }
+        if (answering == FILE_DATA) add_number(card_file_next(), 5);
+        finish();
+        return 1;
     case PROFILE:
         if (answer_step++) return 0;
         begin(PROFILE);
@@ -394,6 +409,41 @@ static void start(const u8 *request, u32 request_bytes)
             for (i = 0; i + 2 < request_bytes && i < APPS_FOLDER - 1; i++) folder[i] = (char)request[2 + i];
             folder[i] = 0;
             refused = apps_receive_end(request[1] & 1, (request[1] >> 1) & 1, folder);
+        }
+        if (refused) {
+            error(command, refused);
+            answering = -1;
+            return;
+        }
+        answering = command;
+        answer_step = 0;
+        break;
+    }
+    case FILE_INFO: case FILE_BEGIN: case FILE_DATA: case FILE_END: {
+        static u8 data[APP_CHUNK];
+        char path[256];
+        const char *refused = "BAD REQUEST";
+        u32 number = 0, crc = 0, i, n;
+        if (command == FILE_INFO) {            /* 0F <path> */
+            int r;
+            for (i = 0; i + 1 < request_bytes && i < sizeof path - 1; i++) path[i] = (char)request[1 + i];
+            path[i] = 0;
+            file_size = 0;
+            r = card_file_info(path, &file_size);
+            refused = r == -1 ? "BAD PATH" : r == -2 ? "NO CARD" : 0;
+            file_there = r == 1;
+        } else if (command == FILE_BEGIN && request_bytes >= 11) {   /* 10 <size: 5> <crc: 5> <path> */
+            for (i = 0; i < 5; i++) number |= (u32)request[1 + i] << (7 * i);
+            for (i = 0; i < 5; i++) crc |= (u32)request[6 + i] << (7 * i);
+            for (i = 0; i + 11 < request_bytes && i < sizeof path - 1; i++) path[i] = (char)request[11 + i];
+            path[i] = 0;
+            refused = card_file_begin(path, number, crc);
+        } else if (command == FILE_DATA && request_bytes >= 6) {     /* 11 <offset: 5> enc(bytes) */
+            for (i = 0; i < 5; i++) number |= (u32)request[1 + i] << (7 * i);
+            n = unpack8(request + 6, request_bytes - 6, data, sizeof data);
+            refused = card_file_data(number, data, n);
+        } else if (command == FILE_END) {                            /* 12 */
+            refused = card_file_end();
         }
         if (refused) {
             error(command, refused);

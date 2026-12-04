@@ -345,6 +345,56 @@ class SendApps(Emulated):
 
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class DataFiles(Emulated):
+    """Data files from the computer (FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END; firmware/kernel/card_files.c): only
+    under /ENAGA/DATA/<folder>/, whole or not at all."""
+
+    def test_a_file_goes_to_the_data_folder(self):
+        data = bytes(range(256)) * 9 + b"tail"          # several chunks and a short one
+        self.assertEqual(self.client.file_info("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), (False, 0))
+        self.client.send_file(data, "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")
+        self.assertEqual(self.client.file_info("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), (True, len(data)))
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), data)
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav.NEW"))
+        self.client.send_file(b"new", "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")    # sent again: replaced
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), b"new")
+        self.client.send_file(b"", "/ENAGA/DATA/DRUMS/EMPTY.TXT")
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/EMPTY.TXT"), b"")
+
+    def test_only_under_the_data_folder(self):
+        for path in ("/ENAGA/APPS/X/APP.ENA", "/ENAGA/DATA/drums/A", "/ENAGA/DATA/DRUMS/../APPS/A", "/ENAGA/DATA/DRUMS",
+                     "/ENAGA/DATA/DRUMS/", "/ENAGA/DATA/DRUMS//A", "/ENAGA/DATA/DRUMS/./A", "/SAMPLES/A.WAV",
+                     "/ENAGA/DATA/" + "X" * 32 + "/A"):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(RuntimeError, "BAD PATH"):
+                    self.client.send_file(b"x", path)
+                with self.assertRaisesRegex(RuntimeError, "BAD PATH"):
+                    self.client.file_info(path)
+
+    def test_a_wrong_crc_leaves_nothing(self):
+        data = b"abcdef" * 100
+        self.client.ask(usb_debug.FILE_BEGIN, usb_debug.number(len(data), 5) + usb_debug.number(1234, 5)
+                        + b"/ENAGA/DATA/DRUMS/BAD.BIN")
+        self.client.answer(usb_debug.FILE_BEGIN, lambda got: got)
+        for at in range(0, len(data), 256):
+            self.client.ask(usb_debug.FILE_DATA, usb_debug.number(at, 5) + usb_debug.pack8(data[at:at + 256]))
+            self.client.answer(usb_debug.FILE_DATA, lambda got: got)
+        self.client.ask(usb_debug.FILE_END)
+        with self.assertRaisesRegex(RuntimeError, "FILE CRC ERROR"):
+            self.client.answer(usb_debug.FILE_END, lambda got: got)
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN.NEW"))
+
+    def test_the_running_app_stops_first(self):
+        self.assertEqual(dict(line.split(" ", 1) for line in self.client.status() if " " in line)["APP_STATUS"],
+                         "APP RUNNING")
+        self.client.send_file(b"x", "/ENAGA/DATA/MIDI/X.TXT")
+        self.assertEqual(self.emu.word("app_current"), 0)
+        status = dict(line.split(" ", 1) for line in self.client.status() if " " in line)
+        self.assertEqual(status["APP_STATUS"], "RECEIVING FILES")
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class Profile(Emulated):
     """The PC sampler (firmware/kernel/profile.c) through PROFILE: an app whose audio() spins for about a third of
     each block (tests/apps/blocktime_heavy) is found there, nested inside the audio interrupt."""

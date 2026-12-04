@@ -10,6 +10,8 @@ suite. docs/hardware.md steps 42 and 43 are the unit checks.
 - **Longer battery life while idle (to be measured):** when Enaga has nothing to do, the processor's core now stops
   until the next interrupt instead of spinning.
 - **The STATUS page's LOAD line** shows the average load beside the peak and the overruns.
+- **Apps with data files:** an app on the Apps page can come with samples or starter projects, which Install writes
+  to its folder. Files already there are kept.
 
 ## For app developers
 
@@ -35,6 +37,8 @@ suite. docs/hardware.md steps 42 and 43 are the unit checks.
   placed on a frame (`place_tick`).
 - **The emulator:** inputs timed in audio blocks (`--key 32@b2300`, `Emulation.key_at_block`), so builds of
   different speeds get them in the same block, and the report says the block each input reached the app for.
+- **Data files with your app:** list them in `enaga-app.json` (`"files"`), attached to the release; the Apps page
+  writes those missing at install (debug protocol 8, `usb_debug.py push`). Publishing guide, `files`.
 - **Profiling on the unit:** `usb_debug.py profile --app build/app.elf` samples where the CPU spends its time
   (debug protocol 8).
 - **Compiler notes** in docs/api.md: a cl6x `-O3` miscompile of float comparisons through `memcpy`, and what to do
@@ -43,4 +47,5 @@ suite. docs/hardware.md steps 42 and 43 are the unit checks.
 
 ## Known issues
 
-- Carried over from 0.5.0 unless fixed by then.
+- Carried over from 0.5.0 unless fixed by then, except "apps that need data files can't be installed from the
+  browser", which this release fixes.

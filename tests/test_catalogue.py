@@ -75,9 +75,10 @@ class FakeGitHub:
         rel = self.repos[full_name]["release"]
         return rel["files"].get(path) if ref == rel["tag"] else None
 
-    def download(self, url):
+    def download(self, url, limit=enaga_app.PACKAGE_MAX):
         full_name, name = url[len("dl://"):].rsplit("/", 1)
-        return self.repos[full_name]["release"]["assets"].get(name)
+        data = self.repos[full_name]["release"]["assets"].get(name)
+        return None if data is not None and len(data) > limit else data
 
 
 def manifest(*apps, enaga="0.5.0"):
@@ -124,6 +125,14 @@ class Manifest(unittest.TestCase):
         bad(lambda m: m["apps"][0].update(colour="red"))
         bad(lambda m: m["apps"][0].pop("description"))
         bad(lambda m: m["apps"].append(dict(APP)))                     # the same folder twice
+        bad(lambda m: m["apps"][0].update(files=[{"path": "../x", "asset": "x"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "a:b", "asset": "x"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "KITS/", "asset": "x"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "A", "asset": "x"}, {"path": "a", "asset": "y"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "A", "asset": "x/y"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "A"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": "x" * 190, "asset": "x"}]))
+        bad(lambda m: m["apps"][0].update(files=[{"path": f"F{i}", "asset": "x"} for i in range(65)]))
 
     def test_a_31_character_folder_passes(self):
         enaga_app.check_manifest(manifest({"folder": "A" * 31}))
@@ -202,6 +211,24 @@ class Listing(unittest.TestCase):
         self.assertIn("no thumbnail", skipped["x/nothumb T1"])
         self.assertIn("enaga", skipped["x/badjson"])
         self.assertEqual(len(index["skipped"]), 7)
+
+    def test_data_files_are_copied_with_the_app(self):
+        gh = FakeGitHub()
+        files = [{"path": "KITS/808 Kick.wav", "asset": "kick.wav"}, {"path": "README.TXT", "asset": "readme.txt"}]
+        gh.add("a/drums", manifest({"files": files}), {"GRAINCLOUD.ENA": package(), "kick.wav": b"RIFF" * 100,
+                                                       "readme.txt": b"hello"})
+        gh.add("b/missing", manifest({"folder": "MISS", "name": "Miss", "files": [{"path": "A", "asset": "a.bin"}]}),
+               {"MISS.ENA": package("Miss")})
+        gh.add("c/big", manifest({"folder": "BIG", "name": "Big", "files": [{"path": "A", "asset": "a.bin"},
+                                                                          {"path": "B", "asset": "b.bin"},
+                                                                          {"path": "C", "asset": "c.bin"}]}),
+               {"BIG.ENA": package("Big"), **{n: bytes(12 * 2**20) for n in ("a.bin", "b.bin", "c.bin")}})
+        index, out, skipped = run(gh)
+        app, = index["apps"]
+        self.assertEqual([(f["path"], f["size"]) for f in app["files"]], [("KITS/808 Kick.wav", 400), ("README.TXT", 5)])
+        self.assertEqual(out[app["files"][0]["file"]], b"RIFF" * 100)
+        self.assertIn("no a.bin", skipped["b/missing MISS"])
+        self.assertIn("over 32 MiB", skipped["c/big BIG"])
 
     def test_the_older_repository_keeps_a_folder(self):
         gh = FakeGitHub()

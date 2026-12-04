@@ -28,6 +28,7 @@
 .meta a { color: var(--muted); }
 .summary { margin: 0; font-weight: 500; }
 .description { margin: 0; color: var(--fg2); }
+.datafiles { margin: 0; color: var(--fg2); font-size: 0.9em; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 8px; }
 .actions .state { font-size: 0.95rem; color: var(--fg2); }
 .actions .download { margin-left: auto; font-size: 0.9rem; color: var(--muted); }

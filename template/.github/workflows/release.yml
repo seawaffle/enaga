@@ -1,6 +1,7 @@
 # Publishes this repository's apps for Enaga's Apps page (https://seawaffle.github.io/enaga/apps/). On a version
 # tag (git tag v1.0.0, then git push --tags) it builds every app in enaga-app.json with the SDK of the Enaga release
-# that file names, and attaches each to the tag's GitHub release as <FOLDER>.ENA. With the repository's topic set
+# that file names, and attaches each to the tag's GitHub release as <FOLDER>.ENA, with the data files its "files" take
+# from the repository ("source"). With the repository's topic set
 # to enaga-app (on GitHub: About, the gear), the page lists the new release within about six hours.
 # The guide: https://seawaffle.github.io/enaga/docs/developers/publishing/
 name: Release
@@ -37,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.ENA --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.ENA --title "$GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
           fi

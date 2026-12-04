@@ -55,6 +55,7 @@ Things to know:
 | `run APP.ENA` | sends an app and starts it from the unit's memory (gone after a switch-off) |
 | `install APP.ENA FOLDER [--run]` | sends an app and writes it to `/ENAGA/APPS/FOLDER/APP.ENA` (and starts it) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
+| `push LOCAL PATH` | writes a data file to the card under `/ENAGA/DATA/<FOLDER>/` (only there): written as `PATH.NEW` and renamed once whole. The running app stops first |
 | `profile --app APP.ELF` | where the CPU spends its time, by function, from samples on the unit (below). `--seconds` (5), `--interval US` (1013), `--elf enaga.elf` for Enaga's own functions |
 | `ports` | the MIDI ports the system shows |
 
@@ -275,6 +276,10 @@ bytes, a 14-bit value in 2.
 | `0B` | APP_BEGIN <size: 5> enc(header: 64) | `0B`: the running app stops, the header is checked |
 | `0C` | APP_DATA <offset: 5> enc(up to 256 bytes) | `0C` <next offset: 5>: the package's bytes, in order |
 | `0D` | APP_END <flags> [folder] | `0D` once the CRC is right; flags: 1 install as /ENAGA/APPS/<folder>/APP.ENA, 2 start |
+| `0F` | FILE_INFO <path> | `0F` <1 there, 0 not> <size: 5>, for a path under /ENAGA/DATA/<folder>/ (protocol 8) |
+| `10` | FILE_BEGIN <size: 5> <crc: 5> <path> | `10`: a file of that size and CRC-32 follows for the path, which must be under /ENAGA/DATA/<folder>/, with no `.` or `..` parts; the running app stops first |
+| `11` | FILE_DATA <offset: 5> enc(up to 256 bytes) | `11` <next offset: 5>: its bytes, in order |
+| `12` | FILE_END | `12` once its size and CRC are right; it is written as `<path>.NEW` and only then renamed, so a transfer cut short leaves no half file |
 | `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7

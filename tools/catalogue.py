@@ -8,7 +8,8 @@ An app is listed when its repository has the GitHub topic `enaga-app`, an enaga-
 has the format) at its latest release's tag, and that release carries each app as <FOLDER>.ENA. Enaga's own
 repository is always looked at, for the apps it publishes with each release (enaga-app.json here). For each app the
 job checks the package (tools/enaga_app.py check_package), takes the thumbnail the manifest names or else draws the
-package's icon, and copies both here: the page's Install and Try it buttons read the package in the browser, which
+package's icon, and copies both here, with the data files the manifest lists ("files", release assets, up to 16 MiB
+each and 32 MiB an app): the page's Install and Try it buttons read the package in the browser, which
 GitHub's download servers don't allow from another site. The copy's SHA-256 is in the index, and the Download link
 goes to the author's release.
 
@@ -93,8 +94,8 @@ class GitHub:
     def file(self, full_name, ref, path):
         return self._get(f"{RAW}/{full_name}/{urllib.parse.quote(ref)}/{urllib.parse.quote(path)}")
 
-    def download(self, url):
-        return self._get(url)
+    def download(self, url, limit=enaga_app.PACKAGE_MAX):
+        return self._get(url, limit=limit)
 
 
 def enaga_releases(gh, say=print):
@@ -199,6 +200,19 @@ def collect(gh, blocked=None, say=print):
                     enaga_app.check_png(thumb)
                 elif info["icon"]:
                     thumb = enaga_app.icon_png(info["icon"])
+                data = []                                 # its data files: [(path, bytes)]
+                for entry in app.get("files", []):
+                    found = assets.get(entry["asset"])
+                    if not found:
+                        raise enaga_app.Invalid(f"the release has no {entry['asset']} (files: {entry['path']})")
+                    if found.get("size", 0) > enaga_app.FILE_MAX:
+                        raise enaga_app.Invalid(f"{entry['asset']} is over {enaga_app.FILE_MAX // 2**20} MiB")
+                    got = gh.download(found["browser_download_url"], limit=enaga_app.FILE_MAX)
+                    if got is None:
+                        raise enaga_app.Invalid(f"{entry['asset']} didn't download")
+                    data.append((entry["path"], got))
+                if sum(len(b) for _, b in data) > enaga_app.DATA_MAX:
+                    raise enaga_app.Invalid(f"its files come to over {enaga_app.DATA_MAX // 2**20} MiB")
             except (enaga_app.Invalid, urllib.error.URLError, ValueError) as e:
                 skip(where, str(e))
                 continue
@@ -210,6 +224,12 @@ def collect(gh, blocked=None, say=print):
             if thumb:
                 screen = f"thumbs/{folder}-{hashlib.sha256(thumb).hexdigest()[:12]}.png"
                 files[screen] = thumb
+            data_files = []
+            for path, got in data:
+                sha = hashlib.sha256(got).hexdigest()
+                copy = f"data/{folder}/{sha[:16]}"
+                files[copy] = got
+                data_files.append({"path": path, "file": copy, "size": len(got), "sha256": sha})
             licence = app.get("licence") or ((repo.get("license") or {}).get("spdx_id") or "")
             build = {"file": file, "size": len(package), "sha256": digest}
             apps.append({
@@ -224,6 +244,7 @@ def collect(gh, blocked=None, say=print):
                 "enaga": text(manifest["enaga"]), "abi": info["abi"], "own": own,
                 "screen": screen,
                 "builds": {text(v): build for v in offered},
+                "files": data_files,
             })
             say(f"  {where}: for Enaga {', '.join(text(v) for v in offered)}")
     kinds = enaga_app.KINDS

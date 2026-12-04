@@ -3913,3 +3913,30 @@ level rise is the event's (the model, like the manual's 30.2.9, raises it on a r
   the CPU sleeps, and with the UART's interrupts gone it sleeps nearly all the time, so it never fired.
 - **Limits:** a main loop held up for more than the ring's 650 ms loses the oldest bytes unseen (the parser
   resynchronises at the next status byte; the interrupt's ring held 80 ms). Untried on a unit: hardware.md step 44.
+
+### Data files with an app (2026-12-04)
+
+The review's E11 and the user's own request: the Apps page installed `APP.ENA` alone, so an app with a sample pack
+or starter projects packed them into its binary. Decisions (the user, 2026-12-04): the files are **release assets**
+the manifest lists, and on an update **only missing files are written**, so a user's edited copy is never replaced.
+
+- **`enaga-app.json`**: `"files": [{"path", "asset", "source"?}]`, the path inside `/ENAGA/DATA/<folder>/` (plain
+  ASCII, FAT-safe parts, no `.`/`..`, the whole card path under 200 characters), the asset a release asset's name.
+  With `source`, a file in the repository, `release_app.py` copies it to `dist/` and the template's workflow
+  attaches all of `dist/`. Limits chosen here (not asked): 64 files, 16 MiB each, 32 MiB an app, to keep the Pages
+  site well inside its 1 GB.
+- **The catalogue job** downloads each asset, checks the sizes, copies it to `builds/data/<FOLDER>/<sha256[:16]>`
+  and lists `{path, file, size, sha256}` under the app's `files`, as it does packages (GitHub's download servers
+  don't serve the browser from another site).
+- **The debug port, protocol 8**: `FILE_INFO`, `FILE_BEGIN` (size, CRC-32, path), `FILE_DATA` (256 bytes at a time,
+  as `APP_DATA`), `FILE_END` (`firmware/kernel/card_files.c`). Only under `/ENAGA/DATA/<folder>/` with a package-name
+  folder; written to `<path>.NEW` and renamed over `<path>` once the size and CRC match, so a transfer cut short
+  leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
+  own. `usb_debug.py push`, `Client.file_info`/`send_file`; `debug_port.js` `fileInfo`/`sendFile`.
+- **The Apps page**, on Install: for each listed file, `FILE_INFO`; if it isn't there, fetch the copy, check its
+  SHA-256, send it; then the app as before. Try it writes no files. The list shows "With N data files (size)".
+- **Speed:** a round trip per 256 bytes, about 100 KB/s like app sending; an 8 MB pack takes over a minute. Batching
+  several chunks per answer would be the next step if packs grow.
+- **Tests:** `test_usb_debug.DataFiles` (a file in several chunks, replaced, empty; every path outside the data folder
+  refused; a wrong CRC leaves nothing; the app stopped), `test_screen_page` (the page client sends one), and
+  `test_catalogue` (the manifest's checks; files copied; a missing asset and an oversized app skipped).

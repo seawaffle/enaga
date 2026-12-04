@@ -59,6 +59,15 @@ class ScreenPage(Emulated):
         self.assertEqual(self.drive({"SEND_APP": str(package)})["sent"], "APP RUNNING")
         self.assertEqual(self.emu.report()["log"][-2:], ["tone ready", "TONE"])
 
+    def test_the_page_client_sends_a_data_file(self):
+        data = bytes(range(256)) * 5 + b"end"
+        local = paths.BUILD / "screen-page-file.bin"
+        local.write_bytes(data)
+        result = self.drive({"SEND_FILE": str(local)})
+        self.assertEqual((result["before"], result["after"]), ({"there": False, "size": 0},
+                                                               {"there": True, "size": len(data)}))
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), data)
+
     def test_the_page_client_against_the_firmware(self):
         result = self.drive()
         self.assertEqual(result["first"]["length"], 128 * 128)

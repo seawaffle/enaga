@@ -216,6 +216,13 @@ void apps_unload(void);                       /* fades the sound, calls stop() (
 const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size);
 const char *apps_receive_data(u32 offset, const u8 *data, u32 bytes);
 const char *apps_receive_end(int install, int run, const char *folder);
+/* Data files from the computer, under /ENAGA/DATA/<folder>/ (card_files.c; the debug port's FILE commands) */
+void apps_stop_for_files(void);                              /* the running app stopped first */
+int card_file_info(const char *path, u32 *size);             /* 1 there (size set), 0 not, < 0 refused */
+const char *card_file_begin(const char *path, u32 size, u32 crc);
+const char *card_file_data(u32 offset, const u8 *data, u32 bytes);
+u32 card_file_next(void);
+const char *card_file_end(void);
 #define APPS_STOP_MS 3000u
 extern volatile int app_stopping;             /* the app's stop() is running, since app_stop_start (TSC) */
 extern volatile u32 app_stop_start;

@@ -66,6 +66,14 @@
     q(".unreviewed").hidden = !!app.own;
     q(".summary").textContent = app.summary;
     q(".description").textContent = app.description;
+    const data = app.files || [];
+    if (data.length) {
+      const bytes = data.reduce((n, f) => n + f.size, 0);
+      q(".datafiles").hidden = false;
+      q(".datafiles").textContent = "With " + data.length + (data.length === 1 ? " data file" : " data files") + " (" +
+        (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.ceil(bytes / 1024) + " KB") +
+        "), written to /ENAGA/DATA/" + app.folder + " on Install. Files already there are kept.";
+    }
     q(".install").onclick = () => send(app, li, true);
     q(".try").onclick = () => send(app, li, false);
     $("list").appendChild(li);
@@ -149,8 +157,25 @@
       const bytes = new Uint8Array(await r.arrayBuffer());
       if (bytes.length !== build.size || (await sha256(bytes)) !== build.sha256)
         throw new Error("the download doesn't match the catalogue; reload the page and try again");
-      state.textContent = "Sending…";
       bar.hidden = false;
+      const data = install ? (app.files || []) : [];
+      if (data.length && unit.protocol < 8) throw new Error("this Enaga can't receive data files: copy them to /ENAGA/DATA/" + app.folder + " yourself");
+      for (let i = 0; i < data.length; i++) {  /* those not on the card yet; the user's own copies stay */
+        const f = data[i], path = "/ENAGA/DATA/" + app.folder + "/" + f.path;
+        state.textContent = "Checking files (" + (i + 1) + " of " + data.length + ")…";
+        if ((await unit.client.fileInfo(path)).there) continue;
+        state.textContent = "Fetching " + f.path + "…";
+        const got = await fetch("builds/" + f.file);
+        if (!got.ok) throw new Error("the download of " + f.path + " failed (" + got.status + ")");
+        const fileBytes = new Uint8Array(await got.arrayBuffer());
+        if (fileBytes.length !== f.size || (await sha256(fileBytes)) !== f.sha256)
+          throw new Error(f.path + " doesn't match the catalogue; reload the page and try again");
+        state.textContent = "Sending " + f.path + " (" + (i + 1) + " of " + data.length + ")…";
+        fill.style.width = "0";
+        await unit.client.sendFile(fileBytes, path,
+          { progress: (sent, total) => { fill.style.width = (100 * sent / total) + "%"; } });
+      }
+      state.textContent = "Sending…";
       fill.style.width = "0";
       await unit.client.sendApp(bytes, { folder: install ? app.folder : "", run: true,
         progress: (sent, total) => { fill.style.width = (100 * sent / total) + "%"; } });
