@@ -238,6 +238,9 @@ full level.
 |---|---|
 | `uint32_t enaga::audio_load()` | the last block's cost, per mille of its real-time budget (1000 = all of it) |
 | `uint32_t enaga::audio_load_peak()` | the highest since the app started |
+| `uint32_t enaga::audio_load_average()` | smoothed over about 0.34 s (256 blocks), so a step in load shows as a level, not one block's figure; a block counts at most 4000 |
+| `uint32_t enaga::audio_load_max(bool reset = false)` | the highest since the app started or since the last `audio_load_max(true)`, which starts a new window: a guard can read it each `update` and reset it |
+| `uint32_t enaga::audio_overruns()` | blocks since the app started that ran past their budget or weren't refilled in time: each one is heard as a click |
 
 Enaga itself takes about 3 % of the budget.
 
@@ -1595,6 +1598,7 @@ and the functions the C++ layer wraps:
 | Host function | C++ |
 |---|---|
 | `log`, `ms`, `fatal`, `audio_load`, `audio_load_peak` | `enaga::log`, `ms`, `fatal`, `audio_load`, `audio_load_peak` |
+| `audio_load_average`, `audio_load_max`, `audio_overruns` | `enaga::audio_load_average`, `audio_load_max`, `audio_overruns` |
 | `text(canvas, x, y, text, grey)` | `Canvas::text` |
 | `led(led, red, green, blue)` | `pad_led`, `step_led`, `button_led`, `vol_led`, `mic_led`, `value_led` |
 | `file_open`, `file_close`, `file_size`, `file_seek`, `file_read`, `file_write` | `files::File` |

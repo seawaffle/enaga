@@ -336,8 +336,9 @@ static void status_page(u32 ms)
     gfx_dec(54, 48, (int)(audio_blocks % 100000u), 15);
     gfx_text(96, 48, "H", 10);                /* headphones in (GP3[8], docs/hardware.md "Audio") */
     gfx_dec(102, 48, audio_headphones(), 15);
-    gfx_text(0, 57, "LOAD", 10);
-    gfx_dec(36, 57, (int)(audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
+    gfx_text(0, 57, "LOAD", 10);              /* average, peak (per mille) and overruns */
+    gfx_dec(30, 57, (int)((audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
+    gfx_dec(54, 57, (int)(audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
     gfx_dec(78, 57, (int)audio_overruns, 15);
     gfx_text(96, 57, "B", 10);                /* battery level, or - on USB or adapter power (power.c) */
     if (battery_level() < 0) gfx_text(102, 57, "-", 15); else gfx_dec(102, 57, battery_level(), 15);

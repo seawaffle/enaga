@@ -553,7 +553,7 @@ and `synth`, and look at the screenshots.
    differs from M1's. After
    the `>` it must read `444 FF`.
 3. **Audio engine with no app:** on the status page, AUDIO shows status 0 and a block count that keeps rising;
-   LOAD shows the peak (per mille) and 0 overruns. Report both numbers after about a minute.
+   LOAD shows the average and the peak (per mille) and 0 overruns. Report the numbers after about a minute.
 4. **Power off:** POWER held one second shows BYE and the unit switches off. Note whether a short press does
    anything (it should not).
 5. **App start:** copy `app/ENAGA` to the card, switch on. Expected: the CHECK app's AUDIO page.

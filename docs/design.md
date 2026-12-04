@@ -3767,3 +3767,15 @@ model (smpltrek-re 35dd995, an observer that charges no cycles) now shows such c
   (all eight in one set). And the synth example stays under the budget.
 - **Not measured:** what a miss costs on the unit (the model counts, it doesn't price), so the budget is a guide,
   not a load figure. A unit reading of the rings app's load, together against apart, would price it.
+
+### Load figures for apps (2026-12-04)
+
+The review's E5: one block's load misleads (it rises in plateaus that follow the steps), so apps built their own
+averaging guards. Three host table entries at the end (ABI version unchanged: the table only grows):
+`audio_load_average` (smoothed over 256 blocks, 0.34 s, a block counting at most four budgets so a stall can't swamp
+it), `audio_load_max(reset)` (the highest since the app started or last reset it: a guard reads and resets it each
+update) and `audio_overruns` (since the app started). The bookkeeping is a small function called from the audio
+interrupt: inlined there, GCC 13.3 stopped with its C6x `emit_nop_after` internal error. The menu's status page shows
+LOAD as average, peak and overruns; the debug port's status has a new last line, `AUDIO_LOAD_AVERAGE` (appended to
+`AUDIO_LOAD_PEAK` it broke the unit scripts that read that line as a number). Tested by `tests/test_load.py` with an
+app whose callback work is set, tripled, then far over budget for 20 blocks.

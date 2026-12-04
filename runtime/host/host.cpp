@@ -85,6 +85,9 @@ enaga_host_t make() {
     h.text = [](uint8_t *, int, int, const char *, uint8_t) {};
     h.audio_load = [] { return 0u; };
     h.audio_load_peak = [] { return 0u; };
+    h.audio_load_average = [] { return 0u; };
+    h.audio_load_max = [](int32_t) { return 0u; };
+    h.audio_overruns = [] { return 0u; };
     h.led = [](uint32_t, uint32_t, uint32_t, uint32_t) {};
     h.file_open = [](const char *, uint32_t) { return no_card; };
     h.file_close = [](int32_t) { return no_card; };

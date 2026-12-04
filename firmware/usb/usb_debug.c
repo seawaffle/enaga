@@ -227,7 +227,8 @@ static int status_line(u32 step)
              add_dec(usb_audio_load_peak); break;
     case 23: add_text("BACKSTOP "); add_text(backstop_running ? "ON" : "OFF"); add_text(" KICKS ");
              add_dec(backstop_kicks); break;
-    case 24: break;                            /* the end: the command alone */
+    case 24: add_text("AUDIO_LOAD_AVERAGE "); add_dec((audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u)); break;
+    case 25: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
