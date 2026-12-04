@@ -100,9 +100,28 @@ void *malloc(size_t bytes) { return heap_alloc(bytes); }
 void free(void *pointer) { heap_free(pointer); }
 
 // GCC emits calls to these for struct copies and initialisers even when freestanding.
+// memcpy moves words when the two addresses are equally aligned, four at a time: about 1 cycle a byte against 6.
+// A misaligned word access doesn't fault on this chip, it rounds the address down, so the head and tail go by
+// bytes; between differently aligned addresses the copy stays byte-wise. no-tree-loop-distribute-patterns keeps
+// GCC from turning the loops into a call to memcpy itself. The firmware's copy (firmware/hal/libc_min.c) is the
+// same.
+typedef uint32_t __attribute__((may_alias)) copy_word;
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
 void *memcpy(void *destination, const void *source, size_t bytes) {
     auto *d = static_cast<unsigned char *>(destination);
     auto *s = static_cast<const unsigned char *>(source);
+    if (bytes >= 8 && !((reinterpret_cast<uintptr_t>(d) ^ reinterpret_cast<uintptr_t>(s)) & 3)) {
+        while (reinterpret_cast<uintptr_t>(d) & 3) { *d++ = *s++; --bytes; }
+        auto *dw = reinterpret_cast<copy_word *>(d);
+        auto *sw = reinterpret_cast<const copy_word *>(s);
+        for (; bytes >= 16; bytes -= 16, dw += 4, sw += 4) {
+            uint32_t a = sw[0], b = sw[1], c = sw[2], e = sw[3];
+            dw[0] = a; dw[1] = b; dw[2] = c; dw[3] = e;
+        }
+        for (; bytes >= 4; bytes -= 4) *dw++ = *sw++;
+        d = reinterpret_cast<unsigned char *>(dw);
+        s = reinterpret_cast<const unsigned char *>(sw);
+    }
     while (bytes--) *d++ = *s++;
     return destination;
 }

@@ -1353,6 +1353,26 @@ compile them). They are C and export plain C functions, since C++ objects don't 
 can include `<enaga/dsp.h>` and work on a class's `state_`. cl6x pipelines only loops without branches inside:
 write `cond ? a : b` rather than `if`, and use the library's math, which never divides.
 
+Don't compare floats by their bits through `memcpy` in a `*.ti.c` loop: cl6x 8.5.0 at `-O3` has been seen to reuse
+one pass's temporary for the next, so a loop counting `bits(a[i]) != bits(b[i])` counted half of 1,024 equal pairs
+as different.
+
+### When GCC crashes
+
+GCC 13.3 for tic6x can stop with an internal compiler error on a large function with many loops, at the `-O2
+-funroll-loops` apps are built with: "in priority, at haifa-sched.cc:1597", or, after small edits,
+"in reorg_emit_nops" or "in emit_nop_after". It is a bug in GCC's C6x scheduling, not in the code. Build that one
+function at `-O1`, which leaves the rest of the file as it was:
+
+```cpp
+__attribute__((optimize("O1")))       // tic6x GCC 13.3 crashes on this function at -O2 -funroll-loops
+void build_factory_patterns(Project &project) { ... }
+```
+
+`optimize("no-unroll-loops")` is enough for some functions but not all, and `optimize("no-schedule-insns2")` has
+no effect as an attribute. Keep it to code outside the audio path, such as set-up or loading, where the slower
+code costs nothing.
+
 ## Testing on a PC
 
 An app's sound code can be tested on a PC, quickly and with a debugger, before it goes near a unit.
