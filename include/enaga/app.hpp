@@ -78,6 +78,26 @@ inline int outputs() {
 }
 }  // namespace usb
 
+// The background worker: one job at a time on its own stack, for work too long for one update() (loading a
+// project, a bounce, analysis), so init() can start it and return at once. The job runs in the main context where
+// Enaga would otherwise sleep, never during update(), draw() or an event, so no locks are needed against them. It
+// must call yield() in its loops, at least every few milliseconds; a job that doesn't for 1 s stops the app. Paused
+// while the Enaga menu is open. On a PC (tools/host_test.py) start() runs the job to its end before returning.
+//
+//     bool init() override { enaga::worker::start(this, [](void *app) { static_cast<MyApp *>(app)->load(); }); return true; }
+//     void load() { for (int i = 0; i < kParts; i++) { load_part(i); if (!enaga::worker::yield()) return; } }
+//     void draw(uint8_t *canvas) override { if (enaga::worker::running()) draw_loading(canvas); else ... }
+namespace worker {
+// Main context, not from the job itself. Starts job(user) from the next pass; false while a job is still running.
+inline bool start(void *user, void (*job)(void *user)) { return host().worker_start(job, user) == 0; }
+// From the job: returns at once within its 1 ms slice, else lets Enaga's main loop (input, update, draw, the card)
+// run first. true to carry on; false once the app is stopping: return within 0.5 s, after closing what must be
+// closed, and stop() runs next. Elsewhere it returns true at once.
+inline bool yield() { return host().worker_yield() != 0; }
+// From start() until the job returns. Any context.
+inline bool running() { return host().worker_running() != 0; }
+}  // namespace worker
+
 // The draw target: ENAGA_SCREEN_W x ENAGA_SCREEN_H bytes, row-major, grey 0-15.
 class Canvas {
 public:

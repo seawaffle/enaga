@@ -146,6 +146,44 @@ restart_at:
 	b .S2X a4
 	nop 5
 
+; void worker_switch(u32 *save_sp, u32 sp): the background worker's switch (kernel/worker.c), at a call boundary,
+; so only what a callee must preserve moves: A10-A15, B10-B14 and B3 go into a 64-byte frame on the current stack,
+; SP into *save_sp, and the frame at `sp` (one this saved, or worker.c's first) comes back, returning to its B3.
+; The frame is above SP throughout, so an interrupt on either stack leaves it alone.
+	.global worker_switch
+worker_switch:
+	addk .S2 -64, b15
+	stw .D2T1 a10, *+b15[1]
+	stw .D2T1 a11, *+b15[2]
+	stw .D2T1 a12, *+b15[3]
+	stw .D2T1 a13, *+b15[4]
+	stw .D2T1 a14, *+b15[5]
+	stw .D2T1 a15, *+b15[6]
+	stw .D2T2 b10, *+b15[7]
+	stw .D2T2 b11, *+b15[8]
+	stw .D2T2 b12, *+b15[9]
+	stw .D2T2 b13, *+b15[10]
+	stw .D2T2 b14, *+b15[11]
+	stw .D2T2 b3, *+b15[12]
+	stw .D1T2 b15, *a4
+	mv .L2 b4, b15
+	ldw .D2T1 *+b15[1], a10
+	ldw .D2T1 *+b15[2], a11
+	ldw .D2T1 *+b15[3], a12
+	ldw .D2T1 *+b15[4], a13
+	ldw .D2T1 *+b15[5], a14
+	ldw .D2T1 *+b15[6], a15
+	ldw .D2T2 *+b15[7], b10
+	ldw .D2T2 *+b15[8], b11
+	ldw .D2T2 *+b15[9], b12
+	ldw .D2T2 *+b15[10], b13
+	ldw .D2T2 *+b15[11], b14
+	ldw .D2T2 *+b15[12], b3
+	nop 4
+	b .S2 b3
+	addk .S2 64, b15
+	nop 4
+
 ; void irq_nest_begin(u32 saved[3], u32 mask): inside a handler, let the interrupts in mask nest (SPRUFE8B
 ; 5.6.2): IRP, ITSR and IER go to saved[0..2] (a nested interrupt overwrites IRP and ITSR), IER becomes
 ; mask | NMIE, then GIE is set.

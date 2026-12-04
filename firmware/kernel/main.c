@@ -493,12 +493,19 @@ void kernel_loop(void)
             if (marked) remote_mark(0);
         }
         kernel_stage = 7;
-        /* Sleep until the next interrupt: the audio block (every 1.33 ms), UART1 (each byte from the panel MCU,
-         * about 12,600 a second on the unit), the timer (10 ms). So a pass still runs at least 750 times a second,
+        /* Sleep until the next interrupt: the audio block (every 1.33 ms), UART1 (each message from the panel MCU,
+         * about 4,200 a second on the unit), the timer (10 ms). So a pass still runs at least 750 times a second,
          * more often than the original firmware polls the encoders (each 1 ms tick). Work an interrupt leaves
          * after this pass's polls waits at most for the next one; nothing is lost (the UART ring holds 80 ms).
-         * Not while file requests are queued: they continue on the next pass at once. */
-        if (!filing) __asm__ volatile("idle" ::: "memory");
+         * Not while file requests are queued: they continue on the next pass at once. The app's background job
+         * (worker.c) runs here instead of the sleep, for a slice, unless the menu has paused the app. */
+        if (filing) continue;
+        if (app_current && !menu_active && worker_running()) {
+            kernel_stage = 9;
+            worker_slice();
+        } else {
+            __asm__ volatile("idle" ::: "memory");
+        }
     }
 }
 

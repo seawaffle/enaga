@@ -3677,3 +3677,32 @@ An outside review listed four things that are cheap to change now and fixed from
 - **The version rule stays as in 0.5.0:** the exact ABI version, and a host table at least as long as the app was
   built for. After 1.0 the table only grows at its end, so newer firmware runs older apps, and an app built newer
   than the firmware is refused.
+
+### The background worker (2026-12-04)
+
+The review's E7, with the owner's choices: `enaga::worker::start(user, job)`, `yield()` and `running()`; a job
+winds up for up to 0.5 s when its app stops; it pauses while the menu is open.
+
+- **One job at a time, on its own 256 KiB stack** below the kernel's (`link.ld`: `_worker_stack_top` and
+  `_worker_stack_bottom`; the room under both stacks is still asserted). The app's heap is unchanged.
+- **Where it runs:** the kernel loop's `idle`, when the app is running, the menu closed and no file work queued,
+  becomes a slice of the job (`worker_slice`, kernel stage 9). `worker_yield` returns at once within the 1 ms slice
+  and otherwise switches back. So it never runs inside `update`, `draw` or an event, and the app needs no locks.
+  Interrupts land on the job's stack as on the kernel's (the 16 KiB gap included), which is why it is as large.
+- **The switch** (`worker_switch` in `start.s`) is at a call boundary: A10-A15, B10-B14 and B3 go into a 64-byte
+  frame above SP, SP into a save word, and the other side's frame comes back. A new job's first frame returns into
+  `entry`, which calls the job and, once it returns, switches back for good.
+- **As the app's code:** a slice sets `app_calling`, so a fault in the job drops the app (`exception.c`) and card
+  work in it gets the 5 s cap. A job that doesn't yield stops the passes that feed the watchdog: `APP NOT
+  RESPONDING` after 1 s, through the usual `apps_fatal`, which restarts the kernel loop on its own stack and so
+  abandons the job's. `apps_drop` and `release_app_state` forget the job.
+- **Stopping:** `apps_unload` calls `worker_wind_up` before `stop()`, with the app still current (the job may use
+  the file service): `yield` returns 0 and slices continue, the watchdog fed between them, until the job returns or
+  0.5 s pass. A job that ignores it is dropped, and `stop()` runs as before.
+- **Stack overflow:** 16 guard words at the bottom of the job's stack, checked after every slice: `APP WORKER STACK`.
+  An overflow runs into the free room under the stacks first, so it is caught before it reaches Enaga's data.
+- **Cost:** the CPU no longer sleeps while a job runs. With no job, nothing changes (the `idle` is as before).
+- **Tests** (`tests/test_worker.py`, an app made per case): two seconds of work with over 1,000 updates meanwhile,
+  no audio overrun and a second start refused; a job that never yields dropped by the watchdog; the wind-up before
+  `stop()` and a job that ignores it; the job paused with the menu open; a fault in the job; 320 KiB of stack.
+  On a PC, `runtime/host/host.cpp` runs the job to its end inside `start`.

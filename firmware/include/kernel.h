@@ -156,6 +156,16 @@ int  apps_title(const char *folder, char title[ENAGA_NAME_BYTES], u8 icon[ENAGA_
 int  apps_boot(int menu_requested, char *message, unsigned size);   /* the boot policy; 1 = open the menu */
 void apps_service(u32 ms);                    /* each pass: the boot record once the app has settled */
 extern char app_folder[APPS_FOLDER];          /* the running (or last started) app's folder */
+/* The app's background worker (worker.c) */
+int32_t worker_start(void (*fn)(void *), void *user);   /* the host table's entries */
+int32_t worker_yield(void);
+int32_t worker_running(void);
+void worker_slice(void);                      /* main loop: run the job for a slice, where the pass would sleep */
+void worker_wind_up(void);                    /* apps_unload: give the job WORKER_WIND_UP_MS to return, then drop it */
+void worker_discard(void);                    /* forget the job (the app stopped or was dropped) */
+extern volatile int worker_executing;
+extern u32 worker_slices;
+
 extern int menu_active;                       /* the Enaga menu (menu.c) has the screen and inputs */
 extern int menu_status;                       /* ... and shows the status page */
 void menu_open(const char *message);          /* message: a line under the title, or 0 */

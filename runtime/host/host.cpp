@@ -123,6 +123,13 @@ enaga_host_t make() {
     h.battery = [] { return int32_t(-1); };
     h.usb_send = [](uint32_t, const float *, uint32_t) {};
     h.usb_outputs = [] { return int32_t(0); };
+    h.worker_start = [](void (*job)(void *), void *user) {   // on a PC the job runs to its end here
+        if (!job) return int32_t(-1);
+        job(user);
+        return int32_t(0);
+    };
+    h.worker_yield = [] { return int32_t(1); };
+    h.worker_running = [] { return int32_t(0); };
     return h;
 }
 
