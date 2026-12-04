@@ -5,7 +5,7 @@
 //     bool init() override { settings.load(); tempo = settings.get("TEMPO", 120); return true; }
 //     void stop() override { settings.set("TEMPO", tempo); settings.save(); }   // writes only if something changed
 //
-// Keys are up to 23 bytes without '=' or a line break, text values up to 31. Up to 32 keys; set() on a 33rd
+// Keys are up to 23 bytes without '=' or a line break, text values up to 31. Up to 64 keys; set() on a 65th
 // returns false. Main context only. Enaga's own settings (volume, brightness...) are separate and not here.
 // A file load() could not read (too big, a card error) is never replaced: save() returns load()'s error until a
 // load() succeeds. Lines that are not KEY=VALUE are dropped on a save.
@@ -17,7 +17,7 @@ namespace enaga {
 
 class Settings {
 public:
-    static constexpr int max_keys = 32, key_bytes = 24, value_bytes = 32;
+    static constexpr int max_keys = 64, key_bytes = 24, value_bytes = 32;
 
     explicit Settings(const char *file = "SETTINGS.TXT") : file_(file) {}
 

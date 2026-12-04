@@ -2,7 +2,7 @@
 
 What an app can use, header by header. This is the reference; `docs/getting-started.md` goes from nothing to an
 app on the card, and `examples/tone` (minimal) and `examples/synth` (a whole instrument) are working code. The interface is
-**provisional until 1.0** (`ENAGA_ABI_VERSION` 0): names and the binary layout may still change.
+**provisional until 1.0** (`ENAGA_ABI_VERSION` 1): names and the binary layout may still change.
 In the repository, `tests/test_api_docs.py` fails when a public name in `include/enaga/` is missing here.
 
 | Header | What it gives |
@@ -273,13 +273,12 @@ app's function key, though F1 + POWER always opens the Enaga menu.
 | Confirm and cancel | `ENAGA_KEY_OK` `ENAGA_KEY_CLR` |
 | Octave | `ENAGA_KEY_OCTAVE_LEFT` `ENAGA_KEY_OCTAVE_RIGHT` |
 | Selection buttons | `ENAGA_KEY_SELECT_LEFT` `ENAGA_KEY_SELECT_RIGHT` |
-| Knob pushes | `ENAGA_KEY_PUSH_B` (0) `ENAGA_KEY_PUSH_A` (1) `ENAGA_KEY_PUSH_C` (2) `ENAGA_KEY_PUSH_D` (3) `ENAGA_KEY_PUSH_VALUE` (4) |
+| Knob pushes | `ENAGA_KEY_PUSH_A` (0) `ENAGA_KEY_PUSH_B` (1) `ENAGA_KEY_PUSH_C` (2) `ENAGA_KEY_PUSH_D` (3) `ENAGA_KEY_PUSH_VALUE` (4) |
 
 `ENAGA_KEY_COUNT` (48) bounds key numbers, for arrays indexed by key. Keys are debounced by Enaga.
 
-**The knob pushes are not in A-D order:** `ENAGA_KEY_PUSH_B` is 0 and `ENAGA_KEY_PUSH_A` is 1, the order the panel
-reports them, while `on_encoder`'s `encoder` 0-3 is A-D. Use the names; code that takes key 0 for knob A swaps the
-first two knobs.
+The knob pushes are numbered like `on_encoder`'s knobs: knob n pushed is key n, 0-3 for A-D and 4 for VALUE. (Up
+to 0.5.0, A and B were the other way round, as the panel reports them.)
 
 ### Encoders: `on_encoder(int encoder, int delta)`
 
@@ -386,7 +385,7 @@ and exFAT cards; names compare without regard to case. `.`, `..` and empty parts
 | `ENAGA_FILE_EXISTS` | it exists already |
 | `ENAGA_FILE_FULL` | the card is full: a write stored fewer bytes |
 | `ENAGA_FILE_DENIED` | a write outside the app's areas, or a read-only file |
-| `ENAGA_FILE_TOO_MANY` | `ENAGA_FILES_OPEN` (8) files open already, or the request queue is full |
+| `ENAGA_FILE_TOO_MANY` | `ENAGA_FILES_OPEN` (16) files open already, or the request queue is full |
 | `ENAGA_FILE_CARD_ERROR` | the card or its file system failed |
 | `ENAGA_FILE_CANCELLED` | the file was closed before the request ran |
 | `ENAGA_FILE_BAD_PATH` | not absolute, `.` or `..` in it, an empty part, too long |
@@ -447,7 +446,7 @@ A request still pending when `stop()` returns is cancelled without its callback.
 
 ### `enaga::files::File`
 
-An open file, closed when the object goes. Not copyable. At most `ENAGA_FILES_OPEN` (8) open at a time.
+An open file, closed when the object goes. Not copyable. At most `ENAGA_FILES_OPEN` (16) open at a time.
 
 | Member | Does |
 |---|---|
@@ -466,8 +465,8 @@ playback ring topped up, and a recording ring drained to the card, in the main l
 writes the ring, which never waits. The card's speed (about 7,600 KiB/s reading, 2,000 writing on a unit) allows
 dozens of playback streams of 16-bit stereo and several recordings.
 
-**`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (8) per app, besides
-the 8 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
+**`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (16) per app, besides
+the 16 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
 context per stream.
 
 | Member | Does |
@@ -512,7 +511,7 @@ status().position)` and `close(head, 44)`. **`wav::Writer`** does all of that, a
 
 | Member | Does |
 |---|---|
-| `create(path, format, ring, ring_bytes)` | a new file (an existing one is replaced) recording in `format` (`data_offset` and `data_bytes` ignored): `ENAGA_FILE_OK`, an `ENAGA_FILE_*` error, or `not_wav` for a format `parse` would not read back, or frames wider than `max_frame_bytes` (32: eight channels of 32 bits). Main context |
+| `create(path, format, ring, ring_bytes)` | a new file (an existing one is replaced) recording in `format` (`data_offset` and `data_bytes` ignored): `ENAGA_FILE_OK`, an `ENAGA_FILE_*` error, or `not_wav` for a format `parse` would not read back, or frames wider than `max_frame_bytes` (128: 32 channels of 32 bits). Main context |
 | `write(in, frames)` | `frames` frames of `format().channels` interleaved floats, ±1 full scale (`audio`'s `in` or `out` as they are, for stereo), converted to the file's format by `enaga_float_to_pcm`: the frames taken |
 | `write_bytes(data, bytes)` | whole frames already in the file's format: the frames taken |
 | `close()` | writes out what is left, then the header with the final size; waits for the card. `ENAGA_FILE_OK` also when nothing is open. Main context |
@@ -525,7 +524,7 @@ file rendered faster than real time (a resampled sample, a bounced pattern). The
 is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When it is full, the frames that do not
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
-one of the app's 8 streams. Eight stems of 16-bit stereo (1,500 KiB/s) fit in the 2,000 KiB/s a unit's card
+one of the app's 16 streams. Eight stems of 16-bit stereo (1,500 KiB/s) fit in the 2,000 KiB/s a unit's card
 wrote; eight of 24-bit (2,250 KiB/s) do not, six do.
 
 ```cpp
@@ -583,10 +582,10 @@ void stop() override { settings.set("TEMPO", tempo); settings.save(); }
 | `save()` | writes the file (safely, as `files::save`) if anything changed since `load()` or the last `save()`. After a `load()` that failed (a file too big, a card error) it writes nothing and returns that error, so a file it could not read is not replaced |
 | `get(key, fallback)` | a whole-number value, or `fallback` if missing, not a number or outside `int32_t` |
 | `text(key, fallback = "")` | the text value |
-| `set(key, value)` | a number or text; `false` if the key or value is invalid or 32 keys are in use |
+| `set(key, value)` | a number or text; `false` if the key or value is invalid or 64 keys are in use |
 | `changed()` | whether there is something to save |
 
-Limits: `max_keys` (32) keys; keys up to `key_bytes` - 1 (23) bytes without `=` or a line break; text values up
+Limits: `max_keys` (64) keys; keys up to `key_bytes` - 1 (23) bytes without `=` or a line break; text values up
 to `value_bytes` - 1 (31); the file up to 1,824 bytes. Lines other than `KEY=VALUE` are dropped on a save. Enaga's
 own settings are separate and not here.
 

@@ -180,25 +180,35 @@ ENAGA_APP(T)
             self.assertIn("PATH 256 -9", log)                             # 255 bytes at most
             self.assertIn("PATH 255 0", log)
 
-    def test_eight_files_and_eight_streams_at_once(self):
+    def test_sixteen_files_and_sixteen_streams_at_once(self):
+        # ENAGA_FILES_OPEN files and ENAGA_STREAMS streams open together, and one more of each is refused.
         p = package("locks", """
 class T : public enaga::App {
-    uint8_t ring_[8][4096] = {};
+    uint8_t ring_[ENAGA_STREAMS + 1][4096] = {};
     bool init() override {
         enaga::ui::Line l;
-        for (int i = 0; i < 8; i++) { char path[] = "/SAMPLES/FILE0"; path[13] = char('0' + i);
-            l.clear().add("FILE ").number(enaga::host().file_open(path, ENAGA_FILE_WRITE)); enaga::log(l); }
-        for (int i = 0; i < 8; i++) { char path[] = "/SAMPLES/STRM0"; path[13] = char('0' + i);
-            l.clear().add("STREAM ").number(enaga::host().stream_create(path, 0, ring_[i], 4096)); enaga::log(l); }
+        int files = 0, streams = 0, extra_file = 0, extra_stream = 0;
+        for (unsigned i = 0; i <= ENAGA_FILES_OPEN; i++) {
+            char path[] = "/SAMPLES/FILE00"; path[13] = char('0' + i / 10); path[14] = char('0' + i % 10);
+            int32_t r = enaga::host().file_open(path, ENAGA_FILE_WRITE);
+            if (i < ENAGA_FILES_OPEN) files += r == int32_t(i); else extra_file = r;
+        }
+        for (unsigned i = 0; i <= ENAGA_STREAMS; i++) {
+            char path[] = "/SAMPLES/STRM00"; path[13] = char('0' + i / 10); path[14] = char('0' + i % 10);
+            int32_t r = enaga::host().stream_create(path, 0, ring_[i], 4096);
+            if (i < ENAGA_STREAMS) streams += r == int32_t(i); else extra_stream = r;
+        }
+        l.add("FILES ").number(files).add(" ").number(extra_file); enaga::log(l);
+        l.clear().add("STREAMS ").number(streams).add(" ").number(extra_stream); enaga::log(l);
         return true;
     }
 };
 ENAGA_APP(T)
 """)
         with self.emulate({"/ENAGA/APPS/LOCKS/APP.ENA": p}) as emu:
-            log = emu.report()["log"]                                     # the last 16 lines
-            self.assertEqual([line for line in log if line.startswith(("FILE ", "STREAM "))][-9:],
-                             ["FILE 7"] + [f"STREAM {i}" for i in range(8)])
+            log = emu.report()["log"]
+            self.assertIn("FILES 16 -6", log)                             # -6: ENAGA_FILE_TOO_MANY
+            self.assertIn("STREAMS 16 -6", log)
 
     def test_a_failed_save_keeps_the_copy_an_earlier_one_left(self):
         p = package("tmpfail", """

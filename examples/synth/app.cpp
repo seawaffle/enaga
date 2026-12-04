@@ -158,7 +158,7 @@ public:
                 return;
             }
         if (key <= ENAGA_KEY_PUSH_D && page_ != kPatchPage) {   // knob pushes: back to the patch's value
-            int knob = key == ENAGA_KEY_PUSH_A ? 0 : key == ENAGA_KEY_PUSH_B ? 1 : key == ENAGA_KEY_PUSH_C ? 2 : 3;
+            int knob = key - ENAGA_KEY_PUSH_A;
             const Group &group = current_group();
             if (knob < group.count) set(group.params[knob], patch_values_[group.params[knob]]);
             return;
