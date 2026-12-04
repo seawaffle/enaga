@@ -43,6 +43,19 @@ python3 -B tools/emulate.py ~/my-synth --turn 0:3@350000000 --power-off 45000000
 
 `--get CARD_PATH` saves a file from the card afterwards, such as one your app wrote in `stop()`.
 
+**Timing in audio blocks.** A press timed in cycles reaches the app at the firmware's next key sample (every 6 ms, as
+on the unit), and which block that is depends on how long your `audio()` takes, so two builds of an app can render
+the same music a few blocks apart. Give the time in blocks instead, `@b` and the block counted from the audio's
+start, and the app gets the input just before that block in any build:
+
+```bash
+python3 -B tools/emulate.py ~/my-synth --key 32@b2300 --turn 0:3@b2400   # STEP 1 at block 2300, knob A at 2400
+```
+
+The report's `inputs` give each input's `delivered_block`: the block it reached the app for. That is the one asked
+for unless the main loop was drawing a frame just then, when it is the next, as on the unit. In Python:
+`Emulation.key_at_block(block, key, down)` and `turn_at_block(block, encoder, detents)`.
+
 In Python, `Emulation` in the same file does each step at a time, for tests of your own.
 
 ## Counting cache misses

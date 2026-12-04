@@ -3842,3 +3842,27 @@ test puts one in, so existing tests that expected `ENAGA_FILE_NO_CARD` are uncha
 through the app's ring: the ring's timing is Enaga's to test on the emulator. Tested by `tests/test_host_test.py`
 (`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
 starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
+
+### Input timed in audio blocks on the emulator (2026-12-04)
+
+The review's E9: an app's two builds rendered the same music shifted in time, chased as a miscompile, because
+scripted inputs were timed in cycles. Measured with `tests/apps/blocktime` and a copy whose `audio()` takes 150,000
+cycles more: a press at a fixed cycle reached the light build two blocks after the heavy one.
+
+- **Why:** the keys are sampled every 6 ms (`KEYS_SAMPLE_MS`, as the original firmware), at the first main-loop pass
+  6 ms after the last sample; passes follow interrupts, so the sampling phase drifts with how long the audio
+  interrupt runs. Stopping at the audio interrupt (the review's suggestion) isn't enough on its own: the press still
+  waits for the next sample, up to 4.5 blocks.
+- **`Emulation.key_at_block` / `turn_at_block`** (and `--key KEY@bN`, `--turn E:D@bN`): run to the entry of the
+  interrupt that computes block N - 1 (`run_to_block`, one entry at a time, since a coarse run can end inside a
+  heavy interrupt), set the input, and have the pass after that interrupt take it: for a key, `keys.c`'s
+  `sampled_ms` moved 6 ms back (and for a release `open_once` set from `debounced`, as a second open sample would);
+  for a knob, the detents added to `encoder_count`. Test harness only: it writes those firmware variables, and the
+  test fails if they are renamed. The first try, injecting just after the interrupt ended, was a block late two
+  times in three: the main loop's pass starts as the interrupt returns and polls the keys first.
+- **`delivered_block`** in each input's record, from watching `last_keys` / `encoder_last` in 2,000-cycle steps: the
+  block the app got it for. A pass under way when the interrupt comes (a frame drawn every 50 ms) delivers it a
+  block later, as on the unit; the record says so.
+- **Tests** (`tests/test_block_input.py`): presses at three blocks reach both builds in the asked block and the two
+  render the same 20,000 samples from the first sound on; a turn; the command line, and its refusal to mix cycles
+  and blocks.
