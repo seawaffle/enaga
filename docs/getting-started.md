@@ -102,6 +102,9 @@ The rules that matter most:
   code. Use `enaga::ui::Line` to put numbers into text, and `<enaga/string.h>` for `strcmp`, `memcpy` and their
   kin.
 - **Allocate in `init()`.** `new` works, but never in `audio()`.
+- **Big buffers used together** (delay lines): allocate each with its own `new`, not as slices of one block 64
+  KiB apart, or the cache thrashes on the unit though the emulator's load doesn't show it. `docs/api.md`, "The
+  caches", has the rule and how to count the misses on the emulator.
 - **Packed data** (file formats, SysEx) at odd addresses: read and write it with `<enaga/bytes.hpp>`. A misaligned
   32-bit access on this processor does not fault; it silently uses the wrong address.
 - **A null pointer** read returns garbage, not a crash.

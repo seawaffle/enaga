@@ -23,6 +23,8 @@ constexpr size_t kHeader = 8;
 static_assert(sizeof(Block) == kHeader);
 Block *g_free;
 
+void *heap_take(size_t need, size_t gap);
+
 void heap_init(void *base, size_t size) {
     uintptr_t start = (reinterpret_cast<uintptr_t>(base) + 7) & ~uintptr_t(7);
     size_t usable = (size - (start - reinterpret_cast<uintptr_t>(base))) & ~size_t(7);
@@ -33,13 +35,38 @@ void heap_init(void *base, size_t size) {
     g_free->next = nullptr;
 }
 
+// Large blocks are staggered across the caches' sets (docs/api.md, "The caches"): each one leaves a free block of
+// kStagger bytes in front of it, which smaller allocations can use. Without it, buffers of 64 KiB (one way of L2)
+// or a multiple, allocated one after another, would start in the same L2 set, and buffers worked on together (the
+// write heads of delay rings) would evict each other on every sample. 1,920 bytes is 15 L2 lines and 30 L1D lines,
+// so 34 such buffers in a row start in different L2 sets. When there's no room for the gap, first fit as it is.
+constexpr size_t kStaggerFrom = 16 * 1024;
+constexpr size_t kStagger = 1920;
+static_assert(kStagger % 8 == 0 && kStagger >= 2 * kHeader);
+
 void *heap_alloc(size_t bytes) {
     if (bytes > (size_t(1) << 30)) return nullptr;
     size_t need = (bytes + kHeader + 7) & ~size_t(7);
     if (need < 2 * kHeader) need = 2 * kHeader;
+    for (size_t gap = bytes >= kStaggerFrom ? kStagger : 0;; gap = 0) {
+        if (void *pointer = heap_take(need, gap)) return pointer;
+        if (!gap) return nullptr;
+    }
+}
+
+void *heap_take(size_t need, size_t gap) {
     for (Block **link = &g_free; *link; link = &(*link)->next) {
         Block *block = *link;
-        if (block->size < need) continue;
+        if (block->size < need + gap) continue;
+        if (gap) {                              // the gap stays a free block, in front
+            Block *front = block;
+            block = reinterpret_cast<Block *>(reinterpret_cast<char *>(front) + gap);
+            block->size = front->size - gap;
+            block->next = front->next;
+            front->size = gap;
+            front->next = block;
+            link = &front->next;
+        }
         if (block->size - need >= 2 * kHeader) {
             Block *rest = reinterpret_cast<Block *>(reinterpret_cast<char *>(block) + need);
             rest->size = block->size - need;

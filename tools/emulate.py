@@ -9,7 +9,9 @@ long names included, as /SAMPLES/Kick long name.wav=kick.wav; the card is built 
 boots the firmware as the bootloader would leave it, plays the scripted keys, knob turns and power-off, and
 reports Enaga's state, log, audio statistics and the captured output. The last frame (frame.png) and the audio
 of the whole run (audio.wav: stereo, 48 kHz, 32-bit samples, the codec's words as captured) are saved under
-build/emulate/, and with --get, files from the card afterwards. See README.md, "Testing without a unit", for the emulator.
+build/emulate/, and with --get, files from the card afterwards. With --cache CYCLE it
+counts data cache misses from that cycle on, as the unit's L1D and L2 would have them, and prints them by function
+(build/emulate/cache.txt; docs/api.md, "The caches"). See README.md, "Testing without a unit", for the emulator.
 
 In Python, `Emulation` does the same step by step: run(cycles), key(key, down), turn(encoder, detents),
 power_off() (the app's stop() runs, as when the unit is switched off) and card_file(path). With keep_audio=True
@@ -40,6 +42,7 @@ LOG_LINES = 32                             # firmware/include/kernel.h: the log 
 # Each encoder's two quadrature pins (bank, pin): A-D, then VALUE. At rest both are high.
 ENCODER_PINS = [((3, 14), (3, 15)), ((3, 12), (3, 10)), ((5, 2), (5, 0)), ((5, 5), (5, 4)), ((5, 7), (5, 8))]
 POWER_PIN = (3, 0)                         # the POWER key, low while pressed
+BLOCK_FRAMES = 64                          # include/enaga/abi.h: ENAGA_BLOCK_FRAMES
 
 
 _packages = {}                                # output folder: (app, name, cl6x or not) built there last, package
@@ -78,6 +81,7 @@ class Emulation:
         self.firmware = firmware_build.build()
         self.names = self.firmware["symbols"]
         files = dict(card_files or {})
+        self.app_elf = None
         if app_dir is not None:
             app_dir = Path(app_dir)
             name = (name or app_dir.name).upper()[:8]
@@ -86,6 +90,7 @@ class Emulation:
             if _packages.get(out, (None,))[0] != key:   # once per process, as the firmware (firmware/build.py),
                 _packages[out] = (key, build_app.build(app_dir, out, name)["package"])   # unless the folder's
             package = _packages[out][1]            # files (app.elf, which tests read) are now another build's
+            self.app_elf = out / "app.elf"
             local = WORK / "emulate" / f"{name}.ENA"
             local.parent.mkdir(parents=True, exist_ok=True)
             local.write_bytes(package)
@@ -184,6 +189,40 @@ class Emulation:
             error = str(fault)
         return dict(error=error, host_seconds=time.perf_counter() - start, cycles=self.cpu.state()["cycles"])
 
+    def cache_start(self):
+        """Starts the emulator's data cache model (empty caches, empty counts): from here on it counts the hits and
+        misses of every load and store, as the C6748's L1D and L2 would have them. It charges no cycles, so loads
+        stay as they were; the run is slower."""
+        self.cpu.cache_model()
+        self.cache_blocks = self.word("audio_blocks")
+
+    def cache_counts(self):
+        """The counts since cache_start, per audio frame: {"frames": n, "total": {...}, "functions": {name: {...}}},
+        each a dict of the model's counts (loads, stores, l1d_load_misses, l1d_store_misses, l2_load_misses,
+        l2_store_misses, l2_writebacks, uncached). A function is the one whose code made the access, inlined callees
+        included; Enaga's own functions are among them (audio_isr and the like)."""
+        import cache_report
+        stats = self.cpu.cache_model_stats()
+        frames = max(1, (self.word("audio_blocks") - self.cache_blocks) * BLOCK_FRAMES)
+        functions = cache_report.by_function(stats["rows"], self.cache_symbols())
+        per = lambda counts: {key: value / frames for key, value in counts.items()}
+        return dict(frames=frames, total=per(stats["total"]), functions={n: per(c) for n, c in functions.items()})
+
+    def cache_text(self, top=20):
+        """cache_counts as a table, the functions with the most L2 misses first."""
+        import cache_report
+        stats = self.cpu.cache_model_stats()
+        frames = max(1, (self.word("audio_blocks") - self.cache_blocks) * BLOCK_FRAMES)
+        return cache_report.text(stats, self.cache_symbols(), per=frames, unit="audio frame", top=top)
+
+    def cache_symbols(self):
+        import cache_report
+        nm = paths.tool("nm")
+        table = cache_report.symbols(self.firmware["elf"], nm)
+        if self.app_elf:
+            table += cache_report.symbols(self.app_elf, nm)
+        return table
+
     def log(self):
         count = self.word("log_count")
         lines = self.cpu.read(self.names["log_lines"], LOG_LINES * 40)
@@ -266,6 +305,9 @@ def main(argv=None):
                     help='put a local file on the card, as "/SAMPLES/Kick long name.wav=kick.wav" (can be repeated)')
     ap.add_argument("--get", action="append", default=[], metavar="CARD_PATH",
                     help="after the run, save this file from the card under build/emulate/card/")
+    ap.add_argument("--cache", type=lambda v: int(v, 0), metavar="CYCLE",
+                    help="from CYCLE, count data cache misses as the unit's L1D and L2 would have them, and print them "
+                         "per audio frame by function (build/emulate/cache.txt). Slower from there on",)
     args = ap.parse_args(argv)
     events = []
     for item in args.key:
@@ -277,6 +319,8 @@ def main(argv=None):
         events.append((int(at, 0), "turn", (int(encoder), int(detents))))
     if args.power_off is not None:
         events.append((args.power_off, "power_off", ()))
+    if args.cache is not None:
+        events.append((args.cache, "cache", ()))
     import card
     try:
         files = card.file_args(args.file)
@@ -297,7 +341,9 @@ def main(argv=None):
                 now = at
                 if result["error"]:
                     break
-            if kind == "key":
+            if kind == "cache":
+                emu.cache_start()
+            elif kind == "key":
                 emu.key(*data)
             elif kind == "turn":
                 emu.turn(*data)
@@ -325,6 +371,10 @@ def main(argv=None):
             else:
                 local.write_bytes(data)
                 print(f"{path}: {len(data)} bytes, saved as {local}")
+        if args.cache is not None:
+            table = emu.cache_text()
+            (out / "cache.txt").write_text(table + "\n")
+            print(table)
         (out / "result.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n")
         print(json.dumps({k: report[k] for k in ("app_status", "app_name", "crash_reason", "audio_status", "audio_blocks",
                                                  "audio_overruns", "audio_cycles_peak", "interrupts", "log", "audio_file") if k in report}, indent=1))
