@@ -2,6 +2,20 @@
  * pixel, a grey 0-F, '.' for none; drawn with gfx_art. */
 #pragma once
 
+#define LOGO_TINY_W 11
+#define LOGO_TINY_H 9
+static const char logo_tiny[9][12] = {
+    ".....FFFF..",
+    "...FFFFFFFF",
+    "...FFF0FF0F",
+    "..6FFFFF0FF",
+    "..44BFFFFFE",
+    "..44BFFFFED",
+    ".A4BEEEDD..",
+    "A4A..777777",
+    "4A........."
+};
+
 #define LOGO_SMALL_W 15
 #define LOGO_SMALL_H 14
 static const char logo_small[14][16] = {

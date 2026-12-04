@@ -311,13 +311,13 @@ void menu_draw(void)
     if (menu_settings) { settings_draw(); return; }
     if (menu_drive) { drive_draw(); return; }
     gfx_clear(0);
-    gfx_art(0, 0, &logo_small[0][0], LOGO_SMALL_W, LOGO_SMALL_H);   /* the logo, then the title beside it */
-    gfx_text(LOGO_SMALL_W + 4, 0, "ENAGA", 15);
-    gfx_text(LOGO_SMALL_W + 40, 0, ENAGA_VERSION, 6);
-    fill(LOGO_SMALL_W + 4, 9, CANVAS_W - LOGO_SMALL_W - 4, 1, 3);
+    gfx_art(0, 0, &logo_tiny[0][0], LOGO_TINY_W, LOGO_TINY_H);   /* the logo in the title bar, the title beside it */
+    gfx_text(LOGO_TINY_W + 3, 0, "ENAGA", 15);
+    gfx_text(LOGO_TINY_W + 39, 0, ENAGA_VERSION, 6);
+    fill(LOGO_TINY_W + 3, 9, CANVAS_W - LOGO_TINY_W - 3, 1, 3);
     draw_battery(CANVAS_W - 16, 0);
-    if (menu_message[0]) gfx_text(LOGO_SMALL_W + 4, 12, menu_message, 12);
-    else if (menu_count == 0) gfx_text(LOGO_SMALL_W + 4, 12, "NO APPS", 12);
+    if (menu_message[0]) gfx_text(0, 12, menu_message, 12);
+    else if (menu_count == 0) gfx_text(0, 12, "NO APPS", 12);
     for (i = menu_top, y = MENU_TOP; i <= LINE_STATUS && i < menu_top + MENU_ROWS; i++, y += MENU_LINE) {
         int running = i < menu_count && app_current && same(menu_names[i], app_folder);
         char shown[16];                       /* 15 characters: from x = 22 to the running mark */
