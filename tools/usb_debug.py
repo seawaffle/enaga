@@ -39,7 +39,7 @@ APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
 # enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it
-KEYS = {"PUSH_B": 0, "PUSH_A": 1, "PUSH_C": 2, "PUSH_D": 3, "PUSH_VALUE": 4, "SELECT_LEFT": 8, "SELECT_RIGHT": 9,
+KEYS = {"PUSH_A": 0, "PUSH_B": 1, "PUSH_C": 2, "PUSH_D": 3, "PUSH_VALUE": 4, "SELECT_LEFT": 8, "SELECT_RIGHT": 9,
         "OCTAVE_LEFT": 16, "UP": 17, "RIGHT": 18, "F1": 19, "F3": 20, "F7": 21, "F5": 22, "OK": 23, "LEFT": 24,
         "DOWN": 25, "F2": 26, "F4": 27, "F8": 28, "F6": 29, "CLR": 30, "OCTAVE_RIGHT": 31, "POWER": 48,
         **{f"STEP{n}": 31 + n for n in range(1, 17)}}

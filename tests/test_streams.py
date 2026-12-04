@@ -99,6 +99,7 @@ class Streams(unittest.TestCase):
             results = dict(line.rsplit(" ", 1) for line in emu.card_file("/ENAGA/DATA/WRITER/RESULTS.TXT").decode().splitlines())
             results = {k: int(v) for k, v in results.items()}
             self.assertEqual((results["create_full"], results["create_bytes"], results["create_12_bit"]), (0, 0, -64))
+            self.assertEqual((results["create_32_channels"], results["create_33_channels"]), (0, -64))
             self.assertEqual(results["closed_again"], 0)
             for name in ("full", "bytes"):
                 with self.subTest(file=name):

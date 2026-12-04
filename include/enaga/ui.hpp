@@ -743,8 +743,7 @@ public:
             group_ = (group_ + (key == ENAGA_KEY_SELECT_RIGHT ? 1 : groups() - 1)) % groups();
             return Action::moved;
         }
-        int knob = key == ENAGA_KEY_PUSH_A ? 0 : key == ENAGA_KEY_PUSH_B ? 1 : key == ENAGA_KEY_PUSH_C ? 2
-                 : key == ENAGA_KEY_PUSH_D ? 3 : -1;
+        int knob = key >= ENAGA_KEY_PUSH_A && key <= ENAGA_KEY_PUSH_D ? key - ENAGA_KEY_PUSH_A : -1;
         int param = knob < 0 ? -1 : group_ * 4 + knob;
         if (param < 0 || param >= count_) return Action::none;
         return set_value(param, params_[param].initial) ? Action::changed : Action::none;

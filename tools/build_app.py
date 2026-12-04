@@ -43,7 +43,7 @@ INCLUDE = paths.ROOT / "include"
 PREBUILT = RUNTIME / "prebuilt"            # in the SDK only: libenaga_dsp.a by cl6x and the sources' fingerprint
 WORK = paths.BUILD / "apps"
 
-ABI_VERSION = 0
+ABI_VERSION = 1
 MAGIC = 0x41474E45
 BASE = 0xC0400000
 LIMIT = 0xC8000000

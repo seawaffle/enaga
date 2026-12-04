@@ -2,7 +2,9 @@
 
 /* The 6 x 8 key matrix on GPIO (docs/hardware.md "Keys"): rows GP2[0..5] are
  * outputs driven one high at a time; columns 0-5 are GP3[1..6], 6 is GP3[9], 7 is GP3[11]; in row 0,
- * bit 4 is the extra key on GP5[10], active low. Key n = row n / 8, column n % 8; bit 27 is F4. */
+ * bit 4 is the extra key on GP5[10], active low. Key n = row n / 8, column n % 8; bit 27 is F4. The one exception:
+ * bits 0 and 1 (knobs B and A pushed) are swapped in the word keys_scan returns, so that ENAGA_KEY_PUSH_A-D and
+ * PUSH_VALUE are 0-4 like on_encoder's knobs (docs/design.md "API decisions before 1.0"). */
 #define ROW_MASK 0x3Fu
 
 void keys_init(void)
@@ -37,7 +39,7 @@ u64 keys_scan(void)
         delay_us(20);                                /* let the column lines settle (the original firmware reads one row per 1 ms tick) */
         word |= (u64)read_columns(row) << (8 * row);
     }
-    return word;
+    return (word & ~(u64)3) | (word & 1) << 1 | (word >> 1 & 1);   /* B, A pushed to A, B (header) */
 }
 
 /* Debouncing, following the original firmware (the switches have none in hardware, and their bounce time is

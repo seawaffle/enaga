@@ -29,6 +29,16 @@ public:
         odd.bits = 12;
         wav::Writer bad;
         result("create_12_bit", bad.create("/RECORD/BAD.WAV", odd, ring_[0], kRing));
+        wav::Format wide;                                   // max_frame_bytes: 32 channels of 32 bits, not 33
+        wide.encoding = wav::floating;
+        wide.bits = 32;
+        wide.channels = 32;
+        auto *wide_ring = new uint8_t[kRing];
+        wav::Writer widest;
+        result("create_32_channels", widest.create("/RECORD/WIDE.WAV", wide, wide_ring, kRing));
+        widest.close();
+        wide.channels = 33;
+        result("create_33_channels", bad.create("/RECORD/WIDER.WAV", wide, wide_ring, kRing));
         return true;
     }
 

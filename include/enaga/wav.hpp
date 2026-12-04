@@ -112,7 +112,7 @@ enum LoadError : int32_t {
 class Writer {
 public:
     static constexpr uint32_t header_bytes = 44;
-    static constexpr uint32_t max_frame_bytes = 32;    // 8 channels of 32 bits
+    static constexpr uint32_t max_frame_bytes = 128;   // 32 channels of 32 bits
 
     Writer() = default;
     Writer(const Writer &) = delete;
@@ -215,7 +215,7 @@ private:
     volatile uint32_t frames_ = 0, lost_ = 0;
     uint32_t tail_bytes_ = 0;
     uint8_t tail_[max_frame_bytes] = {};
-    uint8_t chunk_[768] = {};                              // 64 frames of 24-bit stereo, 24 of 8 x 32-bit
+    uint8_t chunk_[768] = {};                              // 64 frames of 24-bit stereo, 6 of 32 x 32-bit
 };
 
 

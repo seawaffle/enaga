@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-#define ENAGA_ABI_VERSION     0u
+#define ENAGA_ABI_VERSION     1u
 /* Memory (provisional): Enaga keeps the bottom 4 MiB of DDR. The app's image starts at ENAGA_APP_BASE and
  * its heap starts directly after the image (rounded up to 4 KiB), running to the end of DDR. */
 #define ENAGA_APP_BASE        0xC0400000u
@@ -35,10 +35,11 @@ extern "C" {
 #define ENAGA_BLOCK_FRAMES    64u           /* audio callback block: 1.33 ms */
 #define ENAGA_USB_OUTPUTS     8u            /* stereo Outs to the computer besides Main, at high speed */
 
-/* Keys by bit number in the panel's 48-bit switch word (docs/hardware.md "Keys"). Bits 5-7 and 10-15 have
- * no switch. POWER is a separate input and never reaches an app. */
+/* Keys by bit number in the panel's 48-bit switch word (docs/hardware.md "Keys"), except that the knob pushes are
+ * numbered like on_encoder's knobs, A-D = 0-3 and VALUE = 4 (the switch word has B at bit 0 and A at bit 1). Bits
+ * 5-7 and 10-15 have no switch. POWER is a separate input and never reaches an app. */
 enum enaga_key {
-    ENAGA_KEY_PUSH_B = 0, ENAGA_KEY_PUSH_A = 1, ENAGA_KEY_PUSH_C = 2, ENAGA_KEY_PUSH_D = 3,   /* knob pushes */
+    ENAGA_KEY_PUSH_A = 0, ENAGA_KEY_PUSH_B = 1, ENAGA_KEY_PUSH_C = 2, ENAGA_KEY_PUSH_D = 3,   /* knob pushes */
     ENAGA_KEY_PUSH_VALUE = 4,
     ENAGA_KEY_SELECT_LEFT = 8, ENAGA_KEY_SELECT_RIGHT = 9,      /* the selection buttons */
     ENAGA_KEY_OCTAVE_LEFT = 16, ENAGA_KEY_OCTAVE_RIGHT = 31,
@@ -204,7 +205,7 @@ enum enaga_file_error {
     ENAGA_FILE_BUSY = -12,                  /* open elsewhere for writing, or the handle has requests pending */
     ENAGA_FILE_WRONG_CONTEXT = -13
 };
-#define ENAGA_FILES_OPEN      8u            /* open files per app */
+#define ENAGA_FILES_OPEN      16u           /* open files per app */
 #define ENAGA_FILE_PATH_MAX   255u          /* bytes, without the terminating NUL */
 enum enaga_file_mode {
     ENAGA_FILE_READ = 1,
@@ -227,7 +228,7 @@ typedef void (*enaga_file_entry_t)(void *user, const enaga_file_info_t *entry);
  * waits: a playback ring that runs dry gives what it has, a recording ring that is full takes what fits, and
  * either counts an underrun. Open, create, status and close are for the main context; read and write for any,
  * one context per stream. */
-#define ENAGA_STREAMS         8u            /* open streams per app, besides ENAGA_FILES_OPEN files */
+#define ENAGA_STREAMS         16u           /* open streams per app, besides ENAGA_FILES_OPEN files */
 #define ENAGA_STREAM_RING_MIN 4096u         /* ring sizes: a power of two, at least this */
 enum enaga_stream_state {
     ENAGA_STREAM_FILLING = 0,               /* playback: the ring has not yet been full */

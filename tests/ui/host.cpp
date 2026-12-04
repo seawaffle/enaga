@@ -429,14 +429,23 @@ static void test_settings() {
     check(settings.get("BIG", 0) == INT32_MAX && settings.get("SMALL", 0) == INT32_MIN, "settings: int32_t's ends");
     check(settings.get("OVER", 7) == 7 && settings.get("UNDER", 7) == 7 && settings.get("HUGE", 7) == 7,
           "settings: numbers out of range give the fallback");
-    g_file = std::string(3000, '#');                      // more than load() can read
+    const size_t too_big = enaga::Settings::max_keys * (enaga::Settings::key_bytes + enaga::Settings::value_bytes) * 2;
+    g_file = std::string(too_big, '#');                   // more than load() can read
     g_saves = 0;
     check(settings.load() == ENAGA_FILE_TOO_BIG, "settings: a file too big");
     check(settings.set("TEMPO", 120) && settings.save() == ENAGA_FILE_TOO_BIG && g_saves == 0
-          && g_file.size() == 3000, "settings: and a save does not replace it");
+          && g_file.size() == too_big, "settings: and a save does not replace it");
     g_file_there = false;
     check(settings.load() == ENAGA_FILE_OK && settings.set("TEMPO", 120) && settings.save() == ENAGA_FILE_OK
           && g_file == "TEMPO=120\n", "settings: saving again once a load succeeds");
+    char key[8] = "K";
+    bool all = true;
+    for (int i = 1; i < enaga::Settings::max_keys; i++) {    // TEMPO and 63 more
+        std::snprintf(key + 1, sizeof key - 1, "%d", i);
+        all = all && settings.set(key, i);
+    }
+    check(all && enaga::Settings::max_keys == 64 && !settings.set("ONE_TOO_MANY", 1) && settings.get("K63", 0) == 63,
+          "settings: 64 keys, and a 65th refused");
 }
 
 static void test_file_browser() {

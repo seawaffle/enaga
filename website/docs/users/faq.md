@@ -39,6 +39,12 @@ don't offer for this.
 Enaga stopped the app and kept going. Press <kbd>OK</kbd> for the menu. If it happens again, tell the app's author
 what the screen says; the [Apps page](pathname:///enaga/apps/) links each app's source, where you can report it.
 
+## An app says `APP ABI MISMATCH`. What now?
+
+The app was built for an older Enaga, from before a change in how apps and Enaga talk to each other (0.5.0 apps
+on later releases, for example). Install its newer version from the [Apps page](pathname:///enaga/apps/), which
+offers only builds that run on your Enaga. If there isn't one yet, its author has to build it again.
+
 ## Who makes Enaga?
 
 An independent project, free software under the MIT licence, with its source on

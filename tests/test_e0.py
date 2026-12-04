@@ -91,7 +91,7 @@ class E0(unittest.TestCase):
     def test_package_header(self):
         package = self.cxxcheck
         magic, header_size, abi, base, size, bss, entry, crc, version, flags, name = build_app.HEADER.unpack_from(package)
-        self.assertEqual((magic, header_size, abi, base, flags), (0x41474E45, 64, 0, build_app.BASE, 0))
+        self.assertEqual((magic, header_size, abi, base, flags), (0x41474E45, 64, build_app.ABI_VERSION, build_app.BASE, 0))
         self.assertEqual(len(package), header_size + size)
         self.assertEqual(crc, zlib.crc32(package[64:]) & 0xFFFFFFFF)
         self.assertEqual(name.rstrip(b"\0"), b"cxxcheck")
@@ -119,7 +119,7 @@ class E0(unittest.TestCase):
         self.rejected(self.patched(36, 1), "truncated")      # an icon declared, none after the payload
         with_icon = bytearray(self.patched(36, 1)) + bytes(range(128))
         self.rejected(bytes(with_icon[:-1]), "truncated")
-        self.rejected(self.patched(8, 1), "abi")
+        self.rejected(self.patched(8, build_app.ABI_VERSION + 1), "abi")
         self.rejected(self.patched(12, 0xC2000000), "window")
         self.rejected(self.patched(24, len(self.cxxcheck)), "window")
         self.rejected(self.patched(20, 0x7FFFFFFF), "window")

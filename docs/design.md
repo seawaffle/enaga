@@ -3655,3 +3655,25 @@ A review of the code (static reading only) listed tasks; these are the small one
   `test_usb_audio_high.py`, `test_usb_audio_all.py` and `test_usb_outputs.py`, the same 42 tests; the subclasses
   import their base as a module so its tests aren't collected twice. The longest is 107 s, and the whole suite 141 s
   on 16 cores. `UsbOutputs` also gets the emulator-and-toolchain skip that sat above another class.
+
+### API decisions before 1.0 (2026-12-04)
+
+An outside review listed four things that are cheap to change now and fixed from 1.0. Decided with the owner:
+
+- **The knob pushes are numbered like `on_encoder`'s knobs**: `ENAGA_KEY_PUSH_A`-`D` = 0-3, `PUSH_VALUE` = 4. The
+  panel's switch word has B at bit 0 and A at bit 1; `keys_scan` swaps the two, so every key word in the firmware
+  (events, remote keys from the debug port, the menu) uses the new numbers, while the emulator's `key_input` and
+  `docs/hardware.md`'s table stay in switch bits. `usb_debug.py`'s and the Connect page's key names follow.
+  `ui::ParamPage` and the synth now take knob = key - `PUSH_A`.
+- **Limits raised:** 16 open files and 16 streams per app (from 8; FatFs's `FF_FS_LOCK` 24 to 40, the same 8
+  spare), 64 keys in an app's `Settings` (from 32), and `wav::Writer` frames up to 128 bytes, 32 channels of 32 bits
+  (from 32 bytes). Tests: one more than each limit is refused (`test_lifecycle`, `tests/ui/host.cpp`), and a
+  32-channel float file is created while 33 channels is `not_wav` (`tests/apps/writer`).
+- **`ENAGA_ABI_VERSION` 1.** The renumbering changes what an already-built app receives, so by `abi.h`'s rule the
+  number goes up: apps built for 0.5.0 show `APP ABI MISMATCH` until rebuilt (the users' FAQ says what to do), and
+  the Apps page offers only builds with the running release's number.
+- **Heavy start-up goes to a background worker** (the review's E7), not a longer `init()` allowance or progress
+  reporting: one cooperative worker per app, which also serves long jobs later. Next on the list.
+- **The version rule stays as in 0.5.0:** the exact ABI version, and a host table at least as long as the app was
+  built for. After 1.0 the table only grows at its end, so newer firmware runs older apps, and an app built newer
+  than the firmware is refused.
