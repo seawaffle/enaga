@@ -334,6 +334,18 @@ typedef struct enaga_host {
      * records from the unit at high speed, else 0 (at full speed it records Main alone). */
     void (*usb_send)(uint32_t out, const float *stereo, uint32_t frames);
     int32_t (*usb_outputs)(void);
+    /* The background worker: one job at a time, on its own stack, for work too long for one update() (a project
+     * load, a bounce). worker_start (main context, not from the job): runs job(user) from the next pass; 0, or -1
+     * while a job is running. The job runs where the main loop would sleep and must call worker_yield in its
+     * loops, at least every few milliseconds: it returns at once within the job's slice (1 ms) and otherwise lets
+     * Enaga's main loop (input, update, draw, the card) run first. worker_yield returns 1, or 0 once the app is
+     * stopping: the job then has 0.5 s to return before stop() runs. Outside the job it returns 1 at once. Never
+     * during update, draw or an event, so no locks are needed against them; audio interrupts it as usual. Paused
+     * while the Enaga menu is open. A job that doesn't yield for 1 s stops the app (APP NOT RESPONDING).
+     * worker_running: 1 from worker_start until the job returns. */
+    int32_t (*worker_start)(void (*job)(void *user), void *user);
+    int32_t (*worker_yield)(void);
+    int32_t (*worker_running)(void);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */

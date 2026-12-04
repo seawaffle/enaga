@@ -25,24 +25,25 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 1. [Building and installing an app](#building-and-installing-an-app)
 2. [The app](#the-app)
 3. [The two contexts](#the-two-contexts)
-4. [Audio](#audio)
-5. [Input](#input)
-6. [Display](#display)
-7. [LEDs](#leds)
-8. [System](#system)
-9. [Files](#files)
-10. [Streams](#streams)
-11. [WAV headers](#wav-headers)
-12. [App settings](#app-settings)
-13. [MIDI](#midi)
-14. [Clock and transport](#clock-and-transport)
-15. [Step sequencing](#step-sequencing)
-16. [Music helpers](#music-helpers)
-17. [UI toolkit](#ui-toolkit)
-18. [DSP library](#dsp-library)
-19. [Testing on a PC](#testing-on-a-pc)
-20. [The C interface](#the-c-interface)
-21. [Language and runtime](#language-and-runtime)
+4. [Background work](#background-work)
+5. [Audio](#audio)
+6. [Input](#input)
+7. [Display](#display)
+8. [LEDs](#leds)
+9. [System](#system)
+10. [Files](#files)
+11. [Streams](#streams)
+12. [WAV headers](#wav-headers)
+13. [App settings](#app-settings)
+14. [MIDI](#midi)
+15. [Clock and transport](#clock-and-transport)
+16. [Step sequencing](#step-sequencing)
+17. [Music helpers](#music-helpers)
+18. [UI toolkit](#ui-toolkit)
+19. [DSP library](#dsp-library)
+20. [Testing on a PC](#testing-on-a-pc)
+21. [The C interface](#the-c-interface)
+22. [Language and runtime](#language-and-runtime)
 
 ## Building and installing an app
 
@@ -142,7 +143,8 @@ told is down, so it never holds a stuck note. F1 + POWER again, or CLR, resumes 
 **Limits.** Enaga's watchdog stops the app when a main-context callback (`init` included) has not returned after
 1 s, or `audio` after 100 ms; `stop()` gets 3 s in all, even while saving to the card. Card work in an immediate
 file call extends the 1 s while it lasts, up to 5 s from the start of the callback, so one big file or a slow card
-is not taken for a hang but an app looping on the card is. A CPU exception while the
+is not taken for a hang but an app looping on the card is. Work longer than that goes in a background job
+("Background work"), which `init()` can start before returning. A CPU exception while the
 app or Enaga on its behalf is running (in a callback, a host function it called, or a jump through a bad
 function pointer, a file callback's included) stops it too. A stopped app is dropped as
 by `fatal`: Enaga shows the reason on its status page and keeps running; OK opens the menu. An app that fails to
@@ -154,6 +156,7 @@ start is not restarted automatically at the next power-on.
 |---|---|---|---|
 | main | every callback except `audio` | take time (within the watchdog), use files, draw, allocate | block on something that never comes |
 | audio | `audio`, in the audio interrupt, every 1.33 ms | compute, read and write streams | allocate, use files (they return `ENAGA_FILE_WRONG_CONTEXT`), draw, set LEDs (ignored), wait |
+| main, in the background job | the job `enaga::worker::start` began, between passes of the main loop (below) | as main | go long without `worker::yield()` |
 
 The audio interrupt can arrive at any point in main-context code. Share state between the two with single words
 written by one side only (`volatile`, or `std::atomic` with lock-free types), or an `enaga::Queue`. Allocate
@@ -181,6 +184,48 @@ void audio(const float *in, float *out, uint32_t frames) override {
 
 It is safe because the C674x has one core: each index is written by one side only, and a compiler fence keeps an
 item's copy ahead of the index that publishes it. Not for two producers or two consumers.
+
+## Background work
+
+Work too long for one `update()` (loading a project, a bounce, analysing a sample) goes in a **background job**:
+one at a time, on its own stack, in `enaga::worker` (`<enaga/app.hpp>`). `init()` can start one and return at
+once, so the screen is live while a large app sets itself up.
+
+```cpp
+bool init() override {
+    enaga::worker::start(this, [](void *app) { static_cast<MyApp *>(app)->load_project(); });
+    return true;
+}
+void load_project() {
+    for (int i = 0; i < kPatterns; i++) {
+        read_pattern(i);
+        if (!enaga::worker::yield()) return;          // false: the app is stopping
+    }
+}
+void draw(uint8_t *canvas) override {
+    if (enaga::worker::running()) draw_loading(canvas);
+    else draw_main(canvas);
+}
+```
+
+| Function | Does |
+|---|---|
+| `start(user, job)` | main context, not from the job: runs `job(user)` from the next pass; `false` while a job is still running |
+| `yield()` | from the job: returns at once within its 1 ms slice, else lets Enaga's main loop run first; `true` to carry on, `false` once the app is stopping. Elsewhere `true` at once |
+| `running()` | from `start` until the job returns; any context |
+
+- **When it runs:** where Enaga's main loop would otherwise wait for the next interrupt, a slice of about 1 ms at
+  a time. So it never runs during `update()`, `draw()` or an event, and they need no locks against it: what they
+  share with the job is as the job left it at its last `yield()`. `audio()` interrupts it as it does the main
+  loop, so share with audio as usual (above).
+- **Yield often:** at least every few milliseconds in the job's loops, or input, the screen and card work wait.
+  A job that doesn't yield for 1 s stops the app (`APP NOT RESPONDING`). Files work from the job as from
+  `update()`.
+- **While the Enaga menu is open** the job pauses, as `update()` and `draw()` do.
+- **When the app stops** (another app chosen, switching off), `yield()` returns `false` and the job has 0.5 s to
+  return, closing a file it was writing, say; then `stop()` runs. A job still running after that is dropped.
+- **Its stack** is 256 KiB, like the main context's. Overflowing it stops the app (`APP WORKER STACK`).
+- **On a PC** (`tools/host_test.py`), `start()` runs the job to its end before returning.
 
 ## Audio
 
@@ -1525,6 +1570,7 @@ and the functions the C++ layer wraps:
 | `midi_send(ports, data, bytes)` (0 queued, -1 no room), `midi_channel` | `enaga::midi::send` and the helpers, `channel` |
 | `clock_control(command, value)`, `clock_state`, `clock_ticks(ticks, max)` | `enaga::clock::` control, `state`, `ticks` |
 | `usb_send(out, stereo, frames)`, `usb_outputs` | `enaga::usb::send`, `outputs` |
+| `worker_start(job, user)` (0, or -1 while a job runs), `worker_yield`, `worker_running` | `enaga::worker::start`, `yield`, `running` |
 
 **The package** on the card is an `enaga_package_header_t` (64 bytes: `magic` `ENAGA_PACKAGE_MAGIC`,
 `header_size`, `abi_version`, `load_address`, `load_size`, `bss_size`, `entry_offset`, `crc32`, `app_version`,

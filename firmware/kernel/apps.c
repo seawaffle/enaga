@@ -62,7 +62,7 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     files_stream_close,
     host_open_menu, host_set_busy, host_speaker, host_headphones, host_device, host_input, host_midi_send,
     host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
-    host_usb_outputs,
+    host_usb_outputs, worker_start, worker_yield, worker_running,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */
@@ -85,6 +85,7 @@ static void release_app_state(void)          /* main context: what the kernel ho
     clock_app_stopped();
     files_app_stopped();
     leds_off();
+    worker_discard();
 }
 
 void apps_card_status(void)                   /* the app's own status stays while it runs */
@@ -494,6 +495,11 @@ void apps_unload(void)
     const enaga_app_t *a = app_current;
     if (a) audio_fade_out();
     audio_set_callback(0, 0);
+    if (a && worker_running()) {              /* its background job first: yield returns 0, 0.5 s to return */
+        app_busy = 1;
+        worker_wind_up();
+        app_busy = 0;
+    }
     app_current = 0;
     if (a && a->stop) {
         app_current = a;                      /* stop() may still use the file service */
@@ -532,6 +538,7 @@ void apps_drop(const char *reason)           /* the app failed: forget it withou
     app_calling = 0;
     app_stopping = 0;
     app_keep_on = 0;
+    worker_discard();
     files_reset_pending = 1;                  /* the main loop drops its files and remounts (files.c) */
     drop_cleanup = 1;
     if (gie) irq_global_enable();
