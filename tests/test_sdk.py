@@ -6,6 +6,7 @@ app playing a MIDI note on the emulator. The SDK's prebuilt DSP library: test_sd
 
     python3 -B -m unittest tests.test_sdk
 """
+import json
 import os
 import shutil
 import struct
@@ -87,6 +88,31 @@ class Sdk(SdkBuilds, unittest.TestCase):
             finally:
                 sys.path.pop(0)
             self.assertEqual((info["name"], info["abi"]), ("My Synth", build_app.ABI_VERSION))
+
+    def test_the_enaga_command_in_the_sdk(self):
+        """The SDK's `enaga`: executable, only the app and unit commands, and new + build make a package."""
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            with zipfile.ZipFile(make_sdk.make("vtest", d / "sdk.zip", prebuilt=False)) as z:
+                self.assertEqual(z.getinfo("enaga-sdk-vtest/enaga").external_attr >> 16, 0o755)
+                z.extractall(d)
+            sdk = d / "enaga-sdk-vtest"
+            env = dict(os.environ, ENAGA_TOOLCHAIN=str(paths.TOOLCHAIN), ENAGA_TI_CGT="none")
+            env.pop("ENAGA_BUILD", None)
+
+            def enaga(*args):
+                return subprocess.run([sys.executable, str(sdk / "enaga"), *args], env=env, capture_output=True,
+                                      text=True, cwd=d)
+            listed = enaga().stdout
+            self.assertIn("Making apps:", listed)
+            self.assertNotIn("Working on Enaga", listed)
+            self.assertIn("for Enaga's repository", enaga("firmware").stderr)
+            self.assertEqual(enaga("new", "projects/drum-box").returncode, 0)
+            manifest = json.loads((d / "projects" / "drum-box" / "enaga-app.json").read_text())
+            self.assertEqual((manifest["apps"][0]["folder"], manifest["apps"][0]["name"]), ("DRUM-BOX", "drum-box"))
+            result = enaga("build", "projects/drum-box")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((d / "projects" / "drum-box" / "build" / "APP.ENA").is_file())
 
     @unittest.skipUnless(shutil.which("g++") and shutil.which("gcc"), "needs the PC's g++ and gcc")
     def test_host_tests_run_from_the_sdk_alone(self):

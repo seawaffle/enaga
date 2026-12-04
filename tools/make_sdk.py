@@ -27,7 +27,7 @@ import paths  # noqa: E402
 ROOT = paths.ROOT
 TREES = ["include", "runtime", "template", "examples/tone", "examples/widgets", "examples/synth", "examples/sampler",
          "examples/recorder"]
-FILES = ["LICENSE", "tools/build_app.py", "tools/host_test.py", "tools/objcache.py", "tools/paths.py", "tools/usb_debug.py",
+FILES = ["LICENSE", "enaga", "tools/enaga_cli.py", "tools/build_app.py", "tools/host_test.py", "tools/objcache.py", "tools/paths.py", "tools/usb_debug.py",
          "tools/release_app.py", "tools/enaga_app.py",
          "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md"]
 README = """Enaga SDK {tag}
@@ -84,7 +84,7 @@ def make(tag, target, prebuilt=None):
         for rel, data in [*((rel, (ROOT / rel).read_bytes()) for rel in files()), *extra.items()]:
             info = zipfile.ZipInfo(f"{top}/{rel.as_posix()}", (2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if rel.suffix == ".py" else 0o644) << 16
+            info.external_attr = (0o755 if rel.suffix == ".py" or rel.name == "enaga" else 0o644) << 16
             z.writestr(info, data)
     return target
 

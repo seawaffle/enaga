@@ -3952,3 +3952,26 @@ it was. The small bird (15 x 14) reached into the line below; of three 8- and 9-
 that keeps the tail and the branch. Also: the profiler's test got its own app folder
 (`tests/apps/profile_spin`), since `test_block_input` builds `blocktime_heavy` at the same moment in the parallel
 suite and one of them read the ELF mid-link.
+
+### The enaga command (2026-12-04)
+
+The user found the tools hard to tell apart (23 scripts in `tools/`, some for app developers, some for work on Enaga).
+`./enaga` (a Python launcher; `python enaga` on Windows) and `tools/enaga_cli.py`: one command, decisions the user
+made: for both audiences, a script at the top rather than a pip install, and the scripts kept (CI, tests and habits use
+them) with the docs moving to `enaga`.
+
+- Each command runs one script with the rest of the arguments (`enaga build --help` is build_app.py's help), so
+  nothing is duplicated. `enaga` alone lists them in three groups, making apps, a unit on USB, working on Enaga, with
+  the script each runs. The SDK (`make_sdk.py` ships `enaga`, mode 755, and `enaga_cli.py`) lists the first two;
+  the repository is told apart by `firmware/` and `tests/run.py`.
+- Its own: `new` (the template copied, `enaga-app.json`'s folder and name from the new folder's), `doctor` (the
+  compilers, python-rtmidi, and in the repository the emulator and Node, each with what it is for), `send`/`install`
+  (an app folder is built first; the install folder defaults to the app's name).
+- `enaga test`: an app folder given, or the current folder an app, runs its PC tests (host_test.py); otherwise in
+  the repository the suite (tests/run.py, with its file-name filters). The first version ran the suite from inside
+  an app folder in the repository; caught trying it.
+- Docs: README, getting-started (the SDK on PATH, `enaga doctor`, `new`, `build`, `install`), api.md and usb-debug.md
+  use it. The site's developer guides wait for the release: they describe the 0.5.0 SDK, which has no `enaga`
+  (noted in docs/release-notes/next.md).
+- Tests: `tests/test_cli.py` (the list, each command's script, `test`'s choice, new + build) and `test_sdk.py`
+  (the SDK's own copy: executable, app commands only, new + build from the extracted SDK).

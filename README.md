@@ -149,9 +149,13 @@ into `build/dsplib/` and again when it changes. A release's SDK carries the libr
 library's sources are unchanged. Then:
 
 ```sh
-python3 -B tools/build_app.py examples/tone     # -> build/apps/tone/APP.ENA
-python3 -B firmware/build.py                    # -> build/firmware/<device>/<card name>, ENAGA_0_5_0.bin
+./enaga build examples/tone                     # -> build/apps/tone/APP.ENA (tools/build_app.py)
+./enaga firmware                                # -> build/firmware/<device>/<card name>, ENAGA_0_5_0.bin
 ```
+
+`./enaga` alone lists every command, grouped (making apps, a unit on USB, working on Enaga), with the script in
+`tools/` each one runs; the scripts work on their own too. `./enaga doctor` says what is set up here and what each
+part is for. On Windows: `python enaga ...`.
 
 ## Installing
 
@@ -189,11 +193,11 @@ directory (the one containing `cpu.py`); it builds its core into its own `work/`
 
 ```sh
 export ENAGA_EMULATOR=/path/to/smpltrek-re/emulator
-python3 -B tests/run.py                                               # every test file side by side: ~2.5 min on 16 cores
-python3 -B tests/run.py usb_debug e1                                  # only some files (parts of their names)
+./enaga test                                                          # every test file side by side: ~2.5 min on 16 cores
+./enaga test usb_debug e1                                             # only some files (parts of their names)
 python3 -B -m unittest discover -s tests -v                           # one after another, in one process
-python3 -B tools/emulate.py examples/tone --key 32@300000000           # press STEP 1; writes build/emulate/
-python3 -B tools/emulate.py examples/synth --turn 0:3@350000000 --power-off 450000000 \
+./enaga emulate examples/tone --key 32@300000000                      # press STEP 1; writes build/emulate/
+./enaga emulate examples/synth --turn 0:3@350000000 --power-off 450000000 \
     --get /ENAGA/DATA/SYNTH/LAST.SYN                                  # knob A 3 detents, switch off, the saved file
 ```
 
@@ -201,9 +205,9 @@ To play an app live, with the display, every control and the sound in a browser,
 panel:
 
 ```sh
-python3 -B tools/panel.py examples/synth              # then open http://127.0.0.1:8766, press Enable audio
-python3 -B tools/panel.py examples/tone -- --port 8770 # options after -- go to the panel (stock_ui.py --help)
-python3 -B tools/panel.py examples/synth --file "/SAMPLES/Kick long name.wav=kick.wav"   # more files on the card
+./enaga panel examples/synth                          # then open http://127.0.0.1:8766, press Enable audio
+./enaga panel examples/tone -- --port 8770            # options after -- go to the panel (stock_ui.py --help)
+./enaga panel examples/synth --file "/SAMPLES/Kick long name.wav=kick.wav"   # more files on the card
 ```
 
 It builds the firmware and the apps, puts them on a fresh 64 MiB card image (`build/panel/card.img`; `--card-mib`
@@ -235,6 +239,7 @@ them), and a JSON report. Its other options (`--help`): `--card-mib` for a large
 | `firmware/` | Enaga itself: `hal/` drivers, `kernel/` (interrupts, audio engine, app host, menu, settings, device detection, exceptions, watchdog, main loop), `start.s`, `link.ld`, `build.py` |
 | `examples/` | `synth` (the virtual analogue synthesizer); `widgets` (the UI toolkit); `sampler` (WAV files on the pads, with tests on a PC); `recorder` (the input to WAV files); `tone` (STEP 1-8 play 750 Hz x step); `cxxcheck` (exercises the C++ runtime) |
 | `tests/` | `run.py`: runs the test files side by side, each with its own build folder under build/test-runs/ (its logs too); `test_e0.py`: packages through the loader and runtime on the emulator's CPU; `test_e1.py`: the whole firmware on the emulated board; `test_check.py` and `unit/check`: the CHECK app for sessions on a unit; `test_synth.py`: the synth example; `test_files.py` and `apps/files`: the file service; `test_streams.py`, `apps/streams` and `apps/writer`: streams, WAV and `wav::Writer` with its ring full; `test_menu.py` and `apps/menu`: the Enaga menu, boot policy, app switching and settings; `test_dsp.py` and `dsp/`: the DSP library on the host (in both compilers' forms); `test_ui.py` and `ui/`: the UI toolkit on the host, `test_widgets.py`: on the firmware; `test_midi.py`, `test_clock.py`, `test_usb.py`, `test_usb_drive.py`, `test_usb_audio.py` (and `_high`, `_all` at high speed), `test_usb_outputs.py`, `test_input.py`: MIDI, the clock and SYNC, USB MIDI, USB DRIVE, USB audio, outputs to the computer, input selection; `test_memcpy.py`: `memcpy` on the emulated C674x; `test_worker.py`: the app's background job; `test_battery.py`: the battery; `test_sysimage.py`: the update files for each device; `test_card_files.py`: extra files, long names included, on the emulator tools' cards; `test_fsinfo.py`: FAT32's FSInfo sector against a card formatted by mkfs.fat; `test_sdk.py`: the SDK and the packaged toolchain, built from outside the repository; `test_bytes.py`: the byte helpers; `test_math.py` and `apps/math`: libm and the fast math on the emulated C674x; `test_sampler.py` and `apps/sampler`: loading WAV files into samples and playing them; `test_sampler_example.py`: the sampler example; `test_recorder_example.py`: the recorder example; `test_host_test.py`: tests on a PC (`tools/host_test.py`); `test_usb_debug.py`: the USB debug port; `test_lifecycle.py`: an app's start, failure and crash at their edges, paths and resource limits, the settings page left without OK; `test_api_docs.py`: every public name is in docs/api.md |
+| `enaga` | The command for all of it (`tools/enaga_cli.py`): `./enaga` lists what it runs |
 | `tools/` | `build_app.py`, `host_test.py` (an app's tests on a PC), `bench.py` (the DSP library's cycles, cl6x and GCC, on the emulator), `usb_debug.py` (a unit's log, state, screen and memory over its USB debug port, and its keys, knobs and pads; docs/usb-debug.md), `emulate.py`, `panel.py` (apps live in the emulator's web panel), `card.py` (FAT and exFAT card images through Enaga's own FatFs), `unit_card.py` and `unit_dry_run.py` (files for a session on a unit, and the session walked on the emulator), `sysimage.py` (the update-file format), `register_capture.py` (Enaga's peripheral register accesses phase by phase, to diff against the original firmware's), `paths.py`, toolchain build scripts; `make_sdk.py` and `package_toolchain.py` (release archives) |
 | `docs/` | `getting-started.md` (an app from the SDK), `api.md` (the app interface reference), `design.md` (decisions, architecture, plan, log), `hardware.md` (the hardware notes) |
 
