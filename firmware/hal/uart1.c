@@ -2,11 +2,16 @@
 
 /* Panel MCU link on UART1 (docs/hardware.md "Panel MCU"), set up as the original firmware does: PSC1 module 12,
  * PINMUX4 nibbles 6 and 7 = UART1 RXD/TXD, MDR = 0 (16x), DLL = 25, DLH = 0 (186 MHz / 16 / 25 = 465,000),
- * LCR = 3 (8N1), FCR = 7 then 1 (FIFOs reset, trigger 1), then the two enables PWREMU_MGMT = 0x2001 and
- * 0x6001. The MCU sends all 16 analogue channels continuously, about 4,200 messages (12,600 bytes) a second
- * whether or not a pad is touched (smpltrek-re session M1, measured), so the 16-byte FIFO fills in about 1.3 ms.
- * Start-up polls; from uart1_irq_start on, the receive interrupt (IER = 1, trigger level 1) moves every byte
- * into a ring that uart1_poll parses in the main loop. The original firmware also takes receive interrupts. */
+ * LCR = 3 (8N1), FCR = 7 then 1 (FIFOs reset, trigger 1; Enaga writes 0x81, trigger 8), then the two enables
+ * PWREMU_MGMT = 0x2001 and 0x6001. The MCU sends all 16 analogue channels continuously, about 4,200 messages
+ * (12,600 bytes) a second whether or not a pad is touched (smpltrek-re session M1, measured), so the 16-byte FIFO fills in about 1.3 ms.
+ * Start-up polls; from uart1_irq_start on, the receive interrupt (IER = 1) moves the bytes into a ring that
+ * uart1_poll parses in the main loop. The original firmware also takes receive interrupts, at trigger level 1:
+ * an interrupt a byte, each one also waking the main loop for a full pass. At trigger 8, bytes left under the
+ * level raise the character time-out interrupt four character times (86 us) after the last one (SPRUH79C
+ * 30.2.5.3.1), and the MCU's 3-byte messages come about 240 us apart, so it is one interrupt a message instead of
+ * one a byte: on the emulator, 4,194 a second against 12,582, and main-loop passes 4,888 against 12,766. A
+ * burst still has 8 bytes of FIFO before an overrun. */
 #define UART_RBR  0x00
 #define UART_THR  0x00
 #define UART_IER  0x04
@@ -45,7 +50,7 @@ void uart1_init(void)
     REG32(UART1 + UART_DLH) = 0;
     REG32(UART1 + UART_LCR) = 3;
     REG32(UART1 + UART_FCR) = 7;
-    REG32(UART1 + UART_FCR) = 1;
+    REG32(UART1 + UART_FCR) = 0x81;            /* FIFO on, receive trigger 8 bytes (bits 7-6 = 2); the original: 1 */
     REG32(UART1 + UART_IER) = 0;
     REG32(UART1 + UART_PWREMU) = 0x2001;
     REG32(UART1 + UART_PWREMU) = 0x6001;

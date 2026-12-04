@@ -254,6 +254,24 @@ class E1(unittest.TestCase):
             self.assertGreater(emu.word("kernel_passes"), 300)
             self.assertEqual(emu.word("kernel_crashed"), 0)
 
+    def test_the_panel_stream_takes_one_interrupt_a_message(self):
+        # UART1's receive trigger is 8 bytes, and the character time-out takes the rest of each 3-byte message: one
+        # interrupt (and one main-loop pass) a message instead of one a byte, with every byte and message kept.
+        with Emulation(ENAGA / "examples" / "tone") as emu:
+            emu.cpu.panel_stream(True)
+            self.assertIsNone(emu.run(BOOT)["error"])
+
+            def snap():
+                return (struct.unpack("<16I", emu.cpu.read(emu.names["irq_count"], 64))[6],
+                        emu.word("uart1_rx_bytes"), emu.word("pad_messages"), emu.word("uart1_overruns"),
+                        emu.word("uart1_ring_lost"), emu.cpu.panel_stream_state()["messages"])
+            before = snap()
+            self.assertIsNone(emu.run(1000 * MS)["error"])
+            interrupts, received, pads, overruns, lost, sent = (b - a for a, b in zip(before, snap()))
+            self.assertGreater(sent, 4000)
+            self.assertEqual((received, pads, overruns, lost), (3 * sent, sent, 0, 0))
+            self.assertLessEqual(interrupts, sent + 2)              # trigger 1 gave one a byte, 3 * sent
+
     def test_interrupts_leave_a_just_released_frame_alone(self):
         # GCC releases pick()'s frame before its last reads of the array in it (tests/apps/stack). Before the
         # interrupt entry skipped 16 KiB below SP, this run gave 6 wrong results in 2 million calls.

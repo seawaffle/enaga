@@ -609,8 +609,8 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
     compressor, the limiter and the reverb, and libm's tanhf, which cl6x builds slower than GCC.
   - Enaga's own share of a block (log "Enaga's own share of the audio block"): 7,027 to 2,644 cycles on the
     emulator; on the unit about 5,800 with the app stopped (USB DRIVE open), from about 13,000, and about 9,600
-    while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies a byte at a time (in the
-    firmware and the app runtime), a 7x gain on aligned copies left for when an app needs it.
+    while Windows streams USB audio (log, "Enaga's own share of the audio block"). `memcpy` copies words when it can (log, "Quick
+    wins from an outside review").
 - Hangs with interrupts disabled (in a kernel handler, or an app that clears GIE) escape the software watchdog. The
   backstop (log "The backstop") catches them with a timer event taken as an exception,
   instead of the hardware watchdog (branch `hw-watchdog`, not merged: once armed it can't be stopped, which rules out
@@ -3625,3 +3625,33 @@ a float there resolves to about 0.000015), so `d` came out a little small. With 
 path was skipped, and the rounded `d` was under `avail`, so tick 192 went out before clock 49. Whether a clock
 lands on that boundary depends on where it falls against the audio blocks, so interrupt timing (and with it the
 memory layout) decided it. The loop now also stops at `cap` when following an outside clock.
+
+### Quick wins from an outside review (2026-12-04)
+
+A review of the code (static reading only) listed tasks; these are the small ones.
+
+- **`memcpy` moves words.** The firmware's (`hal/libc_min.c`) and the app runtime's (`runtime/runtime.cpp`) copied a
+  byte at a time. Both now copy aligned words, four a loop pass, when the two addresses are equally aligned, with
+  the head and tail by bytes (a misaligned word access rounds the address down on this chip). GCC doesn't use the
+  non-aligned load for packed words, so a copy between differently aligned addresses stays byte-wise.
+  `no-tree-loop-distribute-patterns` keeps GCC from turning the loops back into a call to `memcpy`.
+  `tests/test_memcpy.py` calls both on the emulator for every source and destination offset 0-7 against lengths
+  0-40 and longer, checking the bytes around the copy too. 512 aligned bytes: 3,156 cycles before, under 1,000
+  now (the test's limit).
+- **UART1 receive trigger 8 bytes** instead of 1. The review expected an eighth of the interrupts. It's a third: the
+  MCU's 3-byte messages come about 240 us apart, longer than the receiver's character time-out (four character
+  times, 86 us), so each message ends in a time-out interrupt. On the emulator, which models the time-out, with
+  the panel stream on: 4,194 interrupts a second against 12,582, main-loop passes 4,888 against 12,766, every byte
+  and message kept, no overrun. `test_the_panel_stream_takes_one_interrupt_a_message` (test_e1.py). Fewer would
+  need reception by EDMA. Not yet run on a unit: a session should read `uart1_overruns` with pads in use.
+- **Compiler notes for developers** in `docs/api.md`: cl6x 8.5.0's `-O3` miscompile of float bit comparisons
+  through `memcpy`, and GCC 13.3's internal compiler error at `-O2 -funroll-loops` with the `optimize("O1")`
+  attribute as the workaround. The GCC crash reproduces with this toolchain on every run, on an app's source with
+  its workaround taken out; no reducer was at hand, so it isn't reported upstream yet.
+- **Release notes for app authors** were already covered: each release's notes have a "For app developers" section
+  since 0.5.0.
+- **`test_usb_audio.py` in four files.** Its full-speed, high-speed, all-18-channels and outputs classes ran as one
+  file, 322 s of the suite's 404 on a fresh worktree, so `tests/run.py` waited on it. Now `test_usb_audio.py`,
+  `test_usb_audio_high.py`, `test_usb_audio_all.py` and `test_usb_outputs.py`, the same 42 tests; the subclasses
+  import their base as a module so its tests aren't collected twice. The longest is 107 s, and the whole suite 141 s
+  on 16 cores. `UsbOutputs` also gets the emulator-and-toolchain skip that sat above another class.
