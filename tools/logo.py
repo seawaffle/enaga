@@ -14,6 +14,8 @@ website/static/img/logo-large.svg, logo-large-dark.svg  LARGE, for the home page
 website/static/img/icon.png                             SMALL, outlined, 32 x 32 (each pixel 2 x 2): the favicon,
                                                         renamed from favicon.png so browsers drop the old one
 docs/img/icon.png, icon-dark.png                        SMALL at 2 x, beside the README's title
+firmware/include/logo.h                                 LARGE for the splash and TINY for the Enaga menu's title
+                                                        bar (SMALL too), as they are, white on the black screen
 """
 import os
 import struct
@@ -72,6 +74,19 @@ SMALL = """
 .A4A..777777777.
 A4A.............
 4A..............
+"""
+
+# For the Enaga menu's 9-pixel title bar: the face, wing and tail on a branch, in 12 x 9.
+TINY = """
+.....FFFF...
+...FFFFFFFF.
+...FFF0FF0F.
+..6FFFFF0FF.
+..44BFFFFFE.
+..44BFFFFED.
+.A4BEEEDD...
+A4A..777777.
+4A..........
 """
 
 
@@ -145,6 +160,18 @@ def square(rows):
     return [blank] * top + ["." * left + r + "." * (n - w - left) for r in rows] + [blank] * (n - h - top)
 
 
+def c_header(small, large, tiny):
+    """The art for the firmware: rows of hex digits and '.', cropped to the drawing (no outline margin)."""
+    def rows(name, art):
+        art = [r[1:-1] for r in art[1:-1]]
+        body = ",\n".join(f'    "{r}"' for r in art)
+        return (f"#define {name.upper()}_W {len(art[0])}\n#define {name.upper()}_H {len(art)}\n"
+                f"static const char {name}[{len(art)}][{len(art[0]) + 1}] = {{\n{body}\n}};\n")
+    return ("/* Enaga's logo, a shima enaga (tools/logo.py writes this file: edit the art there). One hex digit a\n"
+            " * pixel, a grey 0-F, '.' for none; drawn with gfx_art. */\n#pragma once\n\n"
+            + rows("logo_tiny", tiny) + "\n" + rows("logo_small", small) + "\n" + rows("logo_large", large))
+
+
 def write(path, data):
     path = os.path.join(ROOT, path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -162,6 +189,7 @@ def main():
     write("website/static/img/icon.png", png(square(outlined(small)), 2))
     write("docs/img/icon.png", png(outlined(small), 2))
     write("docs/img/icon-dark.png", png(small, 2))
+    write("firmware/include/logo.h", c_header(small, large, grid(TINY)))
 
 
 if __name__ == "__main__":

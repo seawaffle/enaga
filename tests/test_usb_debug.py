@@ -397,8 +397,8 @@ class DataFiles(Emulated):
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class Profile(Emulated):
     """The PC sampler (firmware/kernel/profile.c) through PROFILE: an app whose audio() spins for about a third of
-    each block (tests/apps/blocktime_heavy) is found there, nested inside the audio interrupt."""
-    APP = "blocktime_heavy"
+    each block (tests/apps/profile_spin) is found there, nested inside the audio interrupt."""
+    APP = "profile_spin"
 
     def test_the_samples_find_the_app_where_it_spends_its_time(self):
         state = self.client.profile()
@@ -406,7 +406,7 @@ class Profile(Emulated):
         samples = self.client.profile_samples(1.0, 500)
         self.assertGreater(len(samples), 1900)    # 1 s at 500 us, and the requests' USB time, which the clock leaves out
         self.assertFalse(self.client.profile()["running"])
-        elf = HERE.parent / "build" / "apps" / "blocktime_heavy" / "app.elf"
+        elf = self.emu.app_elf
         table = {name: share for _, share, name in usb_debug.profile_table(samples, [elf, self.emu.firmware["elf"]])}
         audio = sum(share for name, share in table.items() if "BlockTime::audio" in name)
         self.assertGreater(audio, 0.2, table)                        # about 30 % of the time is the spin

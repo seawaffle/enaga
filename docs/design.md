@@ -3940,3 +3940,15 @@ the manifest lists, and on an update **only missing files are written**, so a us
 - **Tests:** `test_usb_debug.DataFiles` (a file in several chunks, replaced, empty; every path outside the data folder
   refused; a wrong CRC leaves nothing; the app stopped), `test_screen_page` (the page client sends one), and
   `test_catalogue` (the manifest's checks; files copied; a missing asset and an oversized app skipped).
+
+### The logo on the splash and the Enaga menu (2026-12-04)
+
+The user asked for Enaga's logo on the start-up splash and in the Enaga menu's top bar. `tools/logo.py` now also
+writes `firmware/include/logo.h`, the same art as the site's (white, uncropped of nothing but its margin), and
+`gfx_art` draws it. The splash: the large bird (31 x 26) centred at y 14, ENAGA and the version under it, the
+start-up stages from y 70 as before. The menu: a third size drawn for it, TINY (11 x 9), in the 9-pixel title bar at
+the top left, ENAGA and the version beside it and the rule from there to the right edge; everything else stays where
+it was. The small bird (15 x 14) reached into the line below; of three 8- and 9-pixel drafts the user picked the one
+that keeps the tail and the branch. Also: the profiler's test got its own app folder
+(`tests/apps/profile_spin`), since `test_block_input` builds `blocktime_heavy` at the same moment in the parallel
+suite and one of them read the ELF mid-link.
