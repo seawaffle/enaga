@@ -416,7 +416,7 @@ __attribute__((optimize("unroll-loops"))) void audio_isr(void)
             audio_callback_start = tsc_read();
             audio_in_callback = 1;
             irq_nest_begin(saved, 1u << IRQ_WATCHDOG | 1u << IRQ_UART1 | 1u << IRQ_UART0 | 1u << IRQ_GPIO7 |
-                                  1u << IRQ_USB0);
+                                  1u << IRQ_USB0 | 1u << IRQ_PROFILE);
             fn(callback_context, in_block, out_block, FRAMES);
             irq_nest_end(saved);
             audio_in_callback = 0;

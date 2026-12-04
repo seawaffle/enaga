@@ -814,4 +814,10 @@ and `synth`, and look at the screenshots.
     the timer's input, that it runs during the sleeps and the tick's length at once. The battery current with Enaga idle (status page, no app),
     against the same on a build without `sleep_setup` if one is at hand: the saving.
 
+43. **The PC sampler** (`tools/usb_debug.py profile`, docs/usb-debug.md "Profile"): with the synth example playing a
+    held chord, `profile --app <its app.elf> --elf build/firmware/enaga.elf --seconds 5`. Expected about 4,900
+    samples, the synth's render and voice functions near the top, `kernel_loop` with most of the rest, and no change
+    in the sound while it runs (the sampling interrupt costs a few hundred cycles a millisecond). Then the same with
+    `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean.
+
 Afterwards the official update restores the unit ("Installing and recovery").

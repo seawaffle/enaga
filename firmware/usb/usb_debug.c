@@ -38,6 +38,10 @@
  *                                                installed, else from RAM; it starts on the next main-loop pass, so
  *                                                watch STATUS APP / APP_STATUS for the outcome)
  *   Each of these answers 7F <command> "<reason>" when refused (the loader's words: APP CRC ERROR, ...).
+ *   0E PROFILE <op> [<interval us: 2>]        0E <running> <samples: 5> <buffer address: 5> <capacity: 3>
+ *                                                <interval us: 3>: op 1 starts the PC sampler (profile.c) afresh,
+ *                                                every interval (50-16383 us, 1013 if not given), 0 stops it, 2
+ *                                                only asks; the samples (interrupted addresses) are read with PEEK
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -55,8 +59,8 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  7                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
-                                                * 7: the APP commands */
+#define DEBUG_PROTOCOL  8                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
+                                                * 7: the APP commands; 8: PROFILE */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
@@ -67,7 +71,7 @@
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       LOST = 2, ERROR = 0x7F };
+       PROFILE, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -282,6 +286,16 @@ static int next_answer(void)
     case STATUS: return status_line(answer_step++);
     case SCREEN: return screen_row(answer_step++);
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
+    case PROFILE:
+        if (answer_step++) return 0;
+        begin(PROFILE);
+        add((u8)profile_running);
+        add_number(profile_count, 5);
+        add_number((u32)profile_samples, 5);
+        add_number(PROFILE_SAMPLES, 3);
+        add_number(profile_interval_us, 3);
+        finish();
+        return 1;
     case APP_BEGIN: case APP_END: case APP_DATA:
         if (answer_step++) return 0;
         begin(answering);
@@ -390,6 +404,14 @@ static void start(const u8 *request, u32 request_bytes)
         answer_step = 0;
         break;
     }
+    case PROFILE:                              /* 0E op [interval: 2 x 7 bits]: op 1 start, 0 stop, 2 ask */
+        if (request_bytes >= 2 && request[1] == 1)
+            profile_start(request_bytes >= 4 ? (u32)request[2] | (u32)request[3] << 7 : 1013u);
+        else if (request_bytes >= 2 && request[1] == 0)
+            profile_stop();
+        answering = PROFILE;
+        answer_step = 0;
+        break;
     case PEEK: {
         u32 address = 0, i;
         for (i = 0; i < 5 && 1 + i < request_bytes; i++) address |= (u32)request[1 + i] << (7 * i);

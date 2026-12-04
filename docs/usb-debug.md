@@ -55,6 +55,7 @@ Things to know:
 | `run APP.ENA` | sends an app and starts it from the unit's memory (gone after a switch-off) |
 | `install APP.ENA FOLDER [--run]` | sends an app and writes it to `/ENAGA/APPS/FOLDER/APP.ENA` (and starts it) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
+| `profile --app APP.ELF` | where the CPU spends its time, by function, from samples on the unit (below). `--seconds` (5), `--interval US` (1013), `--elf enaga.elf` for Enaga's own functions |
 | `ports` | the MIDI ports the system shows |
 
 Key names are those of `enaga_key` without the prefix: `STEP1`-`STEP16`, `F1`-`F8`, `OK`, `CLR`, `UP`, `DOWN`, `LEFT`,
@@ -231,6 +232,27 @@ settings during a big copy if they aren't needed.
 addresses are refused. Give an address (`peek 0xC0001000 4`), or a firmware variable's name with the firmware's
 symbols (`peek log_count --elf enaga.elf`). This is mostly for work on Enaga itself.
 
+## Profile
+
+`profile` samples where the CPU is, on the unit itself, with its caches and memory as they are (the emulator's
+profiles leave out what a cache miss costs). A timer interrupts every `--interval` microseconds (1,013 by default:
+no multiple of the 1,333 us audio block, so the samples don't lock to one place in it) and Enaga records the address
+it interrupted, up to 8,192 samples. The tool then reads them and counts them by function, with the symbols of the
+ELFs given: your app's `app.elf` (in its build folder), and Enaga's `enaga.elf` if you have it. Without one, an
+address counts as `(app)` or `(Enaga)`.
+
+```
+python3 -B tools/usb_debug.py profile --app ~/my-synth/build/app.elf --seconds 5
+5000 samples, every 1013 us
+  41.2 %    2060  kernel_loop
+  30.5 %    1525  synth::Engine::render(float*, unsigned long)
+   ...
+```
+
+The sampling interrupt reaches into your `audio()`, so its code shows where it runs. Enaga's own interrupt handlers
+run with interrupts off, so their time shows at the address they return to, most often `kernel_loop`, where the
+main loop sleeps between passes. 8,192 samples at the default interval take 8.3 s; a longer run stops there.
+
 ## The protocol
 
 To talk to the port from another language: every message is a SysEx with the non-commercial ID, `F0 7D 45 <command>
@@ -253,6 +275,7 @@ bytes, a 14-bit value in 2.
 | `0B` | APP_BEGIN <size: 5> enc(header: 64) | `0B`: the running app stops, the header is checked |
 | `0C` | APP_DATA <offset: 5> enc(up to 256 bytes) | `0C` <next offset: 5>: the package's bytes, in order |
 | `0D` | APP_END <flags> [folder] | `0D` once the CRC is right; flags: 1 install as /ENAGA/APPS/<folder>/APP.ENA, 2 start |
+| `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
 bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`

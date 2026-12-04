@@ -31,6 +31,19 @@ extern char _stack_top[];
 #define IRQ_UART0 7                           /* CPU interrupt 7 <- event 38, UART0_INT (MIDI DIN) */
 #define IRQ_GPIO7 9                           /* CPU interrupt 9 <- event 72, GPIO_B7INT (SYNC IN) */
 #define IRQ_AUDIO 8                           /* CPU interrupt 8 <- event 8, EDMA3_0_CC0_INT1 (shadow region 1) */
+#define IRQ_PROFILE 5                         /* CPU interrupt 5 <- event 86, T64P3_TINTALL (the PC sampler, profile.c) */
+
+/* The PC sampler (profile.c), started and read from the debug port */
+#define PROFILE_SAMPLES 8192u
+#define PROFILE_MIN_US  50u
+#define PROFILE_MAX_US  16383u
+extern u32 profile_samples[PROFILE_SAMPLES];
+extern volatile u32 profile_count;
+extern volatile int profile_running;
+extern u32 profile_interval_us;
+void profile_start(u32 interval_us);
+void profile_stop(void);
+void profile_isr(void);
 void irq_init(void);
 void irq_enable(u32 mask);                    /* IER |= mask, remembered for irq_unwind */
 void irq_event_clear(u32 event);              /* EVTCLR: the event's flag */

@@ -3866,3 +3866,17 @@ cycles more: a press at a fixed cycle reached the light build two blocks after t
 - **Tests** (`tests/test_block_input.py`): presses at three blocks reach both builds in the asked block and the two
   render the same 20,000 samples from the first sound on; a turn; the command line, and its refusal to mix cycles
   and blocks.
+
+### A PC sampler on the unit (2026-12-04)
+
+The review's E12: profiles came only from the emulator, which charges nothing for a cache miss. `firmware/kernel/profile.c`:
+TIMER64P3 (unused, and modelled like TIMER64P2) interrupts on CPU interrupt 5 (event 86, T64P3_TINTALL, mapped at
+`irq_init`) and records IRP into 8,192 words until full. CPU interrupt 5 is let into the app's audio callback with the
+other nesting ones, so the app's audio code is sampled where it runs; Enaga's own handlers run with interrupts off,
+so their time shows at the address they return to. The default interval, 1,013 us, is no multiple of the audio block,
+so the samples drift through it. The debug port's `0E PROFILE` (protocol 8) starts, stops and reports it (running,
+count, the buffer's address, capacity, interval); the samples come back through PEEK, which already allows DDR, so no
+bulk command was needed. `usb_debug.py profile` maps them to functions from the ELFs given (its own ELF reader, so
+the SDK needs no nm), C++ names through c++filt when one is at hand. Tests (`tests/test_usb_debug.py`, `Profile`):
+an app spinning a third of each block shows 20-45 % of its samples in its `audio()`, the rest mostly `kernel_loop`;
+the interval holds to 2 % against emulated time; a full buffer stops the sampler. On a unit it is still to be tried.

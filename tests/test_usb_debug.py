@@ -61,7 +61,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 7")
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
@@ -161,7 +161,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 7")           # and the port still answers
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -342,6 +342,41 @@ class SendApps(Emulated):
             self.client.ask(usb_debug.APP_DATA, usb_debug.number(65, 5) + usb_debug.pack8(b"\0"))
             self.client.answer(usb_debug.APP_DATA, lambda got: got)
         self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")   # and after all that, one that works
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class Profile(Emulated):
+    """The PC sampler (firmware/kernel/profile.c) through PROFILE: an app whose audio() spins for about a third of
+    each block (tests/apps/blocktime_heavy) is found there, nested inside the audio interrupt."""
+    APP = "blocktime_heavy"
+
+    def test_the_samples_find_the_app_where_it_spends_its_time(self):
+        state = self.client.profile()
+        self.assertEqual((state["running"], state["capacity"]), (False, 8192))
+        samples = self.client.profile_samples(1.0, 500)
+        self.assertGreater(len(samples), 1900)    # 1 s at 500 us, and the requests' USB time, which the clock leaves out
+        self.assertFalse(self.client.profile()["running"])
+        elf = HERE.parent / "build" / "apps" / "blocktime_heavy" / "app.elf"
+        table = {name: share for _, share, name in usb_debug.profile_table(samples, [elf, self.emu.firmware["elf"]])}
+        audio = sum(share for name, share in table.items() if "BlockTime::audio" in name)
+        self.assertGreater(audio, 0.2, table)                        # about 30 % of the time is the spin
+        self.assertLess(audio, 0.45, table)
+        self.assertIn("kernel_loop", table)                          # the rest mostly asleep in the main loop
+
+    def test_the_interval(self):
+        start = self.client.profile(1, 500)["samples"]
+        cycles = self.emu.cpu.state()["cycles"]
+        self.transport.run_ms(1000)
+        taken = self.client.profile(0)["samples"]
+        elapsed_ms = (self.emu.cpu.state()["cycles"] - cycles) / MS
+        self.assertEqual(start, 0)
+        self.assertAlmostEqual(taken, elapsed_ms * 2, delta=elapsed_ms * 0.02)
+
+    def test_the_buffer_fills_and_stops(self):
+        self.client.profile(1, 50)                                   # 8192 samples in 0.41 s
+        self.transport.run_ms(600)
+        state = self.client.profile()
+        self.assertEqual((state["running"], state["samples"]), (False, 8192))
 
 
 class FakeTransport:
