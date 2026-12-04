@@ -11,10 +11,26 @@ namespace enaga::dsp {
 // ADSR settings as one-pole coefficients for a given step rate.
 struct EnvelopeShape : enaga_envelope_shape {
 
-    // Times in seconds (attack to full level, decay and release to within 1% of their target), sustain 0-1.
+    // Times in seconds (attack to full level, decay and release to within 1% of their target, not time
+    // constants: see from_tau), sustain 0-1. With sustain 0 the envelope goes idle once the decay has settled.
     static EnvelopeShape make(float attack_s, float decay_s, float sustain, float release_s, float step_rate) {
         return {{coefficient(attack_s, step_rate, kAttackSpan), coefficient(decay_s, step_rate, kSpan),
-                 clamp(sustain, 0.0f, 1.0f), coefficient(release_s, step_rate, kSpan)}};
+                 clamp(sustain, 0.0f, 1.0f), coefficient(release_s, step_rate, kSpan), 0}};
+    }
+    // The same with a hold at full level between attack and decay, in seconds.
+    static EnvelopeShape make(float attack_s, float hold_s, float decay_s, float sustain, float release_s,
+                              float step_rate) {
+        EnvelopeShape s = make(attack_s, decay_s, sustain, release_s, step_rate);
+        float steps = hold_s * step_rate + 0.5f;
+        s.hold = steps < 1.0f ? 0u : uint32_t(steps);
+        return s;
+    }
+    // From time constants (the one-pole's tau, in seconds: about 63% of the way in one tau, 99% in 4.6), as
+    // analogue envelopes and other code often give them; the attack's tau is its curve towards kAttackTarget.
+    static EnvelopeShape from_tau(float attack_tau, float decay_tau, float sustain, float release_tau,
+                                  float step_rate) {
+        return {{coefficient(attack_tau, step_rate, 1.0f), coefficient(decay_tau, step_rate, 1.0f),
+                 clamp(sustain, 0.0f, 1.0f), coefficient(release_tau, step_rate, 1.0f), 0}};
     }
 
     // The attack heads for kAttackTarget and stops at 1: a curve like an analogue envelope's.
@@ -33,7 +49,7 @@ class Envelope {
 public:
     enum Stage : uint8_t {
         idle = ENAGA_ENV_IDLE, attack = ENAGA_ENV_ATTACK, decay = ENAGA_ENV_DECAY, sustain = ENAGA_ENV_SUSTAIN,
-        release = ENAGA_ENV_RELEASE
+        release = ENAGA_ENV_RELEASE, hold = ENAGA_ENV_HOLD
     };
 
     void gate_on(bool retrigger_from_zero = false) {

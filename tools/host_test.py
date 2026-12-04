@@ -8,7 +8,8 @@ PC's compiler together with the app's sources, the DSP library (runtime/dsp) and
     python3 -B tools/host_test.py ~/my-app --sanitize    # with AddressSanitizer and UBSan: memory and UB errors
     python3 -B tools/host_test.py ~/my-app engine        # only tests/engine.cpp
 
-Every *.cpp and *.c in the app's folder is compiled in (as build_app.py does; *.ti.c files by gcc), so tests can
+Every *.cpp and *.c in the app's folder and its subfolders (as build_app.py finds them: not build/, tests/ or
+hidden folders; *.ti.c files by gcc) is compiled in, each only when it or a header it reads changed, so tests can
 call any of the app's code; the app's own ENAGA_APP entry is there but nothing calls it. Each test runs in the
 build folder; testing::input(name) is a file in the app's tests/ folder and testing::output(name) one in the build
 folder. The exit status is 1 if any test failed (a test fails by returning non-zero from main, as
@@ -19,12 +20,15 @@ CC and CXX choose other compilers (clang, say).
 import argparse
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_app  # noqa: E402
+import objcache  # noqa: E402
 import paths  # noqa: E402
 
 INCLUDE = paths.ROOT / "include"
@@ -60,15 +64,13 @@ def build(app, out, sanitize=False, only=None):
     objects = out / "obj"
     objects.mkdir(parents=True, exist_ok=True)
     shared = []
-    sources = [*sorted((RUNTIME / "dsp").glob("*.c")), RUNTIME / "host" / "host.cpp",
-               *sorted(app.glob("*.c")), *sorted(app.glob("*.cpp"))]
+    sources = [*sorted((RUNTIME / "dsp").glob("*.c")), RUNTIME / "host" / "host.cpp", *build_app.app_sources(app)]
     for i, src in enumerate(sources):
         obj = objects / f"{i:03d}-{src.name}.o"
-        if src.suffix == ".c":
-            cmd = [*cc, "-std=c11", *common, "-c", str(src), "-o", str(obj)]
-        else:
-            cmd = [*cxx, "-std=c++20", *common, "-c", str(src), "-o", str(obj)]
-        subprocess.run(cmd, check=True)
+        compiler = cc if src.suffix == ".c" else cxx
+        cmd = [*compiler, "-std=c11" if src.suffix == ".c" else "-std=c++20", *common, f"-I{app}", "-c", "-o", str(obj),
+               str(src)]
+        objcache.compile(cmd, shutil.which(compiler[0]) or compiler[0], obj, out, "gcc")   # skipped when unchanged
         shared.append(obj)
     programs = []
     for test in tests:

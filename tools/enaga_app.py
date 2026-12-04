@@ -14,7 +14,14 @@ enaga-app.json, at the top of the app's repository (website/docs/developers/publ
         "description": "A paragraph.",      up to 1000 characters
         "path": "app",                      optional: the folder of its source in the repository (default ".")
         "thumbnail": "docs/screen.png",     optional: a PNG in the repository, up to 256 KiB and 1024 pixels a side
-        "licence": "MIT"                    optional: else the licence GitHub finds in the repository
+        "licence": "MIT",                   optional: else the licence GitHub finds in the repository
+        "build": {"cl6x": {"dsp/reverb.ti.c": ["--opt_for_speed=5"]}},
+                                            optional: extra compiler flags (tools/build_app.py), per compiler
+                                            (gcc, cl6x), for "*" (every file it builds) or files by their path
+        "files": [{"path": "KITS/808 Kick.wav", "asset": "808-kick.wav", "source": "data/kick.wav"}]
+                                            optional: data files for /ENAGA/DATA/<folder>/<path>, each attached to
+                                            the release as `asset` (by release_app.py from `source`, a file in the
+                                            repository, or by hand); the Apps page writes those missing at install
       }]
     }
 
@@ -30,7 +37,13 @@ KINDS = ("instrument", "tool", "game", "example")
 FOLDER = re.compile(r"[A-Z0-9_-]{1,31}")      # firmware/include/kernel.h APPS_FOLDER: 32 bytes with the NUL
 NAME = re.compile(r"[ -~]{1,23}")             # include/enaga/abi.h ENAGA_NAME_BYTES: 24 with the NUL
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-APP_FIELDS = {"folder", "name", "kind", "summary", "description", "path", "thumbnail", "licence"}
+APP_FIELDS = {"folder", "name", "kind", "summary", "description", "path", "thumbnail", "licence", "build", "files"}
+FILES_MAX = 64                                # data files an app may list
+FILE_MAX = 16 * 1024 * 1024                   # bytes in one, and in all of an app's together:
+DATA_MAX = 32 * 1024 * 1024
+DATA_PATH_MAX = 200                           # firmware/kernel/card_files.c: the whole path on the card
+FAT_BAD = set('\\:*?"<>|')
+COMPILERS = ("gcc", "cl6x")
 SUMMARY_MAX, DESCRIPTION_MAX = 120, 1000
 THUMBNAIL_MAX, THUMBNAIL_SIDE = 256 * 1024, 1024
 PACKAGE_MAX = 16 * 1024 * 1024
@@ -99,8 +112,46 @@ def check_manifest(manifest):
                  f"{where}.thumbnail: a .png file inside the repository")
         if "licence" in app:
             need(isinstance(app["licence"], str) and 0 < len(app["licence"]) <= 64, f"{where}.licence: 1 to 64 characters")
+        if "build" in app:
+            build = app["build"]
+            need(isinstance(build, dict) and set(build) <= set(COMPILERS), f"{where}.build: an object of gcc and cl6x")
+            for compiler, table in build.items():
+                need(isinstance(table, dict) and all(
+                    isinstance(file, str) and (file == "*" or _relative(file)) and isinstance(flags, list)
+                    and all(isinstance(flag, str) and flag.startswith("-") for flag in flags)
+                    for file, flags in table.items()),
+                    f'{where}.build.{compiler}: files ("*" or a path in the app\'s folder) to lists of flags')
+        if "files" in app:
+            listed = app["files"]
+            need(isinstance(listed, list) and len(listed) <= FILES_MAX, f"{where}.files: a list of up to {FILES_MAX}")
+            seen = set()
+            for j, entry in enumerate(listed):
+                at = f"{where}.files[{j}]"
+                need(isinstance(entry, dict) and {"path", "asset"} <= set(entry) <= {"path", "asset", "source"},
+                     f"{at}: an object of path, asset and optionally source")
+                need("source" not in entry or _relative(entry["source"]),
+                     f"{at}.source: a file inside the repository, which release_app.py attaches as the asset")
+                need(data_path_ok(app["folder"], entry["path"]),
+                     f"{at}.path: a path inside the app's data folder, its parts without \\ : * ? \" < > |, "
+                     f"and under {DATA_PATH_MAX} characters on the card")
+                need(entry["path"].upper() not in seen, f"{at}.path: {entry['path']} twice")
+                seen.add(entry["path"].upper())
+                need(isinstance(entry["asset"], str) and 0 < len(entry["asset"]) <= 255 and "/" not in entry["asset"],
+                     f"{at}.asset: the name of a file attached to the release")
         checked.append({**app, "path": path})
     return {"enaga": enaga, "apps": checked}
+
+
+def data_path_ok(folder, path):
+    """A data file's path inside /ENAGA/DATA/<folder>/, as firmware/kernel/card_files.c takes it."""
+    if not isinstance(path, str) or not path or path.startswith("/") or path.endswith("/"):
+        return False
+    if len(f"/ENAGA/DATA/{folder}/{path}") >= DATA_PATH_MAX:
+        return False
+    for part in path.split("/"):
+        if part in ("", ".", "..") or any(c in FAT_BAD or ord(c) < 0x20 or ord(c) > 0x7E for c in part):
+            return False
+    return True
 
 
 def parse_manifest(data):

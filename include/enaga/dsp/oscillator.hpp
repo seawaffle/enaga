@@ -9,14 +9,15 @@
 
 namespace enaga::dsp {
 
-enum class Wave : uint8_t { saw, pulse, triangle, sine };
+enum class Wave : uint8_t { saw, pulse, triangle, sine, square };   // square: plain, not band-limited
 
 class Oscillator {
 public:
     float phase() const { return enaga_oscillator_phase(&state_); }
     void reset(float phase = 0.0f) { enaga_oscillator_reset(&state_, phase); }
 
-    // Adds level x the waveform to out[0..n), advancing the phase. dt in (0, 0.5); pulse width 0.05-0.95.
+    // Adds level x the waveform to out[0..n), advancing the phase. dt in [0, 0.5): 0 holds the phase (reset(phase)
+    // pins it); pulse and square width 0.05-0.95.
     // A block function (enaga_oscillator_add).
     void render_add(float *out, int n, Wave wave, float dt, float inv_dt, float level, float width = 0.5f) {
         enaga_oscillator_add(&state_, out, n, int(wave), dt, inv_dt, level, width);
@@ -44,6 +45,7 @@ public:
 };
 
 static_assert(int(Wave::saw) == ENAGA_WAVE_SAW && int(Wave::pulse) == ENAGA_WAVE_PULSE &&
-              int(Wave::triangle) == ENAGA_WAVE_TRIANGLE && int(Wave::sine) == ENAGA_WAVE_SINE);
+              int(Wave::triangle) == ENAGA_WAVE_TRIANGLE && int(Wave::sine) == ENAGA_WAVE_SINE &&
+              int(Wave::square) == ENAGA_WAVE_SQUARE);
 
 }  // namespace enaga::dsp

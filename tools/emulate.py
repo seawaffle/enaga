@@ -13,6 +13,9 @@ build/emulate/, and with --get, files from the card afterwards. With --cache CYC
 counts data cache misses from that cycle on, as the unit's L1D and L2 would have them, and prints them by function
 (build/emulate/cache.txt; docs/api.md, "The caches"). See README.md, "Testing without a unit", for the emulator.
 
+Inputs are timed in cycles, or with @bBLOCK in audio blocks (key_at_block, turn_at_block): the app then gets each just
+before that block whatever its audio() costs, and the report's inputs say the block each was delivered for.
+
 In Python, `Emulation` does the same step by step: run(cycles), key(key, down), turn(encoder, detents),
 power_off() (the app's stop() runs, as when the unit is switched off) and card_file(path). With keep_audio=True
 it collects the audio as it runs (the emulator itself keeps only the last 0.68 s): `audio_wav()` gives it as a WAV.
@@ -43,6 +46,8 @@ LOG_LINES = 32                             # firmware/include/kernel.h: the log 
 ENCODER_PINS = [((3, 14), (3, 15)), ((3, 12), (3, 10)), ((5, 2), (5, 0)), ((5, 5), (5, 4)), ((5, 7), (5, 8))]
 POWER_PIN = (3, 0)                         # the POWER key, low while pressed
 BLOCK_FRAMES = 64                          # include/enaga/abi.h: ENAGA_BLOCK_FRAMES
+AUDIO_INTERRUPT = 8                        # firmware/include/kernel.h: IRQ_AUDIO, the audio block's interrupt
+BLOCK_CYCLES = 496_000                     # an audio block at 372 MHz (1.33 ms)
 
 
 _packages = {}                                # output folder: (app, name, cl6x or not) built there last, package
@@ -148,12 +153,99 @@ class Emulation:
 
     def key(self, key, down):
         self.cpu.key_input(key, down)
-        self.inputs.append(dict(cycles=self.cpu.state()["cycles"], key=key, down=bool(down)))
+        self.inputs.append(dict(cycles=self.cpu.state()["cycles"], block=self.word("audio_blocks"), key=key,
+                                down=bool(down)))
+
+    def run_to_block(self, block):
+        """Runs to the entry of the audio interrupt that computes block `block - 1` (blocks counted from the audio
+        engine's start, as audio_blocks): the main-loop pass that follows it comes before block `block` is computed,
+        whatever the app's audio() costs, so an input set now reaches the app for block `block` (key_at_block,
+        turn_at_block). Returns run()'s dict."""
+        from cpu import CoreFault
+        start, error = time.perf_counter(), None
+        target = block - 1
+        try:
+            for _ in range(100):              # most of the way in slices (keep_audio drains between them); the
+                ahead = target - self.word("audio_blocks") - 3   # blocks start only once the audio engine has
+                if ahead <= 0:
+                    break
+                result = self.run(ahead * BLOCK_CYCLES)
+                if result["error"]:
+                    return result
+            for _ in range(10):               # one interrupt entry at a time (the coarse run may end inside one)
+                if self.word("audio_blocks") > target:
+                    break
+                state = self.cpu.run_until(2 * BLOCK_CYCLES, interrupt=AUDIO_INTERRUPT)
+                if state["status"] not in ("stopped", "budget"):
+                    raise RuntimeError(f"stopped: {state['status']} at {state['pc']:#010x}")
+                if state["status"] == "stopped" and self.word("audio_blocks") == target:
+                    break
+            if self.keep_audio:
+                self.drain_audio()
+            if self.word("audio_blocks") != target:
+                raise RuntimeError(f"audio block {block} not reached exactly (at {self.word('audio_blocks')})")
+        except (CoreFault, RuntimeError) as fault:
+            error = str(fault)
+        return dict(error=error, host_seconds=time.perf_counter() - start, cycles=self.cpu.state()["cycles"])
+
+    def key_at_block(self, block, key, down):
+        """Presses (or releases) `key` for the app to get just before audio block `block` is computed: runs to the
+        interrupt that computes block - 1 (run_to_block), sets the key, and has the firmware sample the keys at the
+        main-loop pass after it.
+        The unit samples its keys every 6 ms (firmware/hal/keys.c, as the original firmware), so a press timed in
+        cycles reaches the app at the next sample, which falls in a different block in builds of different speeds;
+        here the emulator moves keys.c's last sample time back (and, for a release, marks the keys as seen open once,
+        which a release otherwise waits a second sample for). Test harness only: it writes those variables.
+
+        The app gets it for `block` when the main loop is free as that interrupt comes; if a pass was under way then
+        (a frame being drawn, every 50 ms), for the block after, as on the unit. The input's record (inputs) says which:
+        `delivered_block`. Returns run_to_block's dict."""
+        result = self.run_to_block(block)
+        if result["error"]:
+            return result
+        before = self.cpu.read(self.names["last_keys"], 8)
+        self.key(key, down)
+        ms = self.word("ms_count")
+        self.cpu.write(self.names["sampled_ms"], ((ms - 6) & 0xFFFFFFFF).to_bytes(4, "little"))
+        if not down:
+            self.cpu.write(self.names["open_once"], self.cpu.read(self.names["debounced"], 8))
+        self.inputs[-1]["delivered_block"] = self.await_delivery(
+            lambda: self.cpu.read(self.names["last_keys"], 8) != before)
+        return result
+
+    def turn_at_block(self, block, encoder, detents):
+        """Turns encoder 0-4 (A-D, VALUE) by `detents` for the app to get in one on_encoder just before audio block
+        `block`: run_to_block, then the detents added to the firmware's count for that encoder (encoders.c), which
+        the next main-loop pass delivers (or the one after the block, as key_at_block says: `delivered_block`). Test
+        harness only. Returns run_to_block's dict."""
+        result = self.run_to_block(block)
+        if result["error"]:
+            return result
+        at = self.names["encoder_count"] + 4 * encoder
+        count = int.from_bytes(self.cpu.read(at, 4), "little", signed=True) + detents
+        self.cpu.write(at, (count & 0xFFFFFFFF).to_bytes(4, "little"))
+        last = self.names["encoder_last"] + 4 * encoder
+        self.inputs.append(dict(cycles=self.cpu.state()["cycles"], block=self.word("audio_blocks"), encoder=encoder,
+                                detents=detents))
+        self.inputs[-1]["delivered_block"] = self.await_delivery(
+            lambda: int.from_bytes(self.cpu.read(last, 4), "little", signed=True) == count)
+        return result
+
+    def await_delivery(self, delivered, slice_cycles=2000, limit_ms=60):
+        """Runs in short slices until delivered() is true: the main loop has given the input to the app. Returns the
+        audio block the app computes next (it sees the input from that block on), or None if it never came."""
+        for _ in range(limit_ms * MS // slice_cycles):
+            if delivered():
+                return self.word("audio_blocks")
+            if self.cpu.run(slice_cycles)["status"] != "budget":
+                return None
+        return None
 
     def turn(self, encoder, detents, phase_ms=3):
         """Encoder 0-4 (A-D, VALUE) turned by `detents`; see turn() above."""
         turn(self, encoder, detents, phase_ms)
-        self.inputs.append(dict(cycles=self.cpu.state()["cycles"], encoder=encoder, detents=detents))
+        self.inputs.append(dict(cycles=self.cpu.state()["cycles"], block=self.word("audio_blocks"), encoder=encoder,
+                                detents=detents))
 
     def power_off(self):
         """POWER held for 1.2 s, as when switching the unit off: Enaga calls the app's stop() (where apps save),
@@ -295,9 +387,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("app_dir", type=Path, nargs="?")
     ap.add_argument("--cycles", type=int, default=400_000_000)
-    ap.add_argument("--key", action="append", default=[], help="KEY@CYCLE press (released 20 M cycles later)")
+    ap.add_argument("--key", action="append", default=[],
+                    help="KEY@CYCLE press (released 20 M cycles later), or KEY@bBLOCK at an audio block (released 15 "
+                         "blocks later): the same block whatever audio() costs")
     ap.add_argument("--turn", action="append", default=[],
-                    help="ENCODER:DETENTS@CYCLE: encoder 0-4 (A-D, VALUE), detents negative anticlockwise")
+                    help="ENCODER:DETENTS@CYCLE (or @bBLOCK): encoder 0-4 (A-D, VALUE), detents negative anticlockwise")
     ap.add_argument("--power-off", type=lambda v: int(v, 0), metavar="CYCLE",
                     help="hold POWER at CYCLE: the app's stop() runs and the unit switches off (the run ends there)")
     ap.add_argument("--card-mib", type=int, default=4, help="card size: a power of two, 2-1024 MiB")
@@ -309,14 +403,21 @@ def main(argv=None):
                     help="from CYCLE, count data cache misses as the unit's L1D and L2 would have them, and print them "
                          "per audio frame by function (build/emulate/cache.txt). Slower from there on",)
     args = ap.parse_args(argv)
-    events = []
+    events, blocks = [], []                   # timed in cycles; timed in audio blocks
     for item in args.key:
         key, at = item.split("@")
-        events += [(int(at, 0), "key", (int(key, 0), True)), (int(at, 0) + 20_000_000, "key", (int(key, 0), False))]
+        if at.startswith("b"):
+            blocks += [(int(at[1:], 0), "key", (int(key, 0), True)), (int(at[1:], 0) + 15, "key", (int(key, 0), False))]
+        else:
+            events += [(int(at, 0), "key", (int(key, 0), True)), (int(at, 0) + 20_000_000, "key", (int(key, 0), False))]
     for item in args.turn:
         what, at = item.split("@")
         encoder, detents = what.split(":")
-        events.append((int(at, 0), "turn", (int(encoder), int(detents))))
+        (blocks if at.startswith("b") else events).append(
+            (int(at[1:] if at.startswith("b") else at, 0), "turn", (int(encoder), int(detents))))
+    if events and blocks:
+        print("emulate: time the inputs in cycles or in blocks (@b), not both", file=sys.stderr)
+        return 2
     if args.power_off is not None:
         events.append((args.power_off, "power_off", ()))
     if args.cache is not None:
@@ -335,7 +436,13 @@ def main(argv=None):
     with emu:
         now = 0
         result = None
-        for at, kind, data in sorted(events, key=lambda e: e[0]) + [(args.cycles, None, ())]:
+        for block, kind, data in sorted(blocks, key=lambda e: e[0]):   # each input just before its audio block
+            result = emu.key_at_block(block, *data) if kind == "key" else emu.turn_at_block(block, *data)
+            if result["error"]:
+                break
+        now = emu.cpu.state()["cycles"]
+        timed = [] if result and result["error"] else sorted(events, key=lambda e: e[0]) + [(max(args.cycles, now), None, ())]
+        for at, kind, data in timed:
             if at > now:
                 result = emu.run(at - now)
                 now = at

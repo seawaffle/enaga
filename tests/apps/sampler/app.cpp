@@ -54,7 +54,7 @@ private:
         while (index_ < kFiles) {
             char path[16] = "/SAMPLES/0.WAV";
             path[9] = char('0' + index_);
-            int32_t r = loader_.load<&Sampler::loaded>(path, samples_[index_], this, index_ != 7);
+            int32_t r = loader_.load<&Sampler::loaded>(path, samples_[index_], this, index_ != 7, index_ == 6);   // 6: int16
             if (r >= 0) return;
             line("L", index_, r, 0, 0);                     // failed at once: no callback
             index_++;
@@ -68,10 +68,12 @@ private:
     void loaded(int32_t result) {
         const enaga::dsp::Sample &s = samples_[index_];
         line("L", index_, result, int32_t(s.channels()), int32_t(s.rate()));
+        line("T", index_, s.int16() ? 16 : 32, 0, 0);
         for (uint32_t frame : kFrames)
             for (uint32_t c = 0; c < s.channels(); c++)
                 if (frame < s.frames()) {
-                    float v = s.data()[frame * s.channels() + c] * 1e6f;
+                    uint32_t at = frame * s.channels() + c;
+                    float v = (s.int16() ? float(s.data16()[at]) * (1.0f / 32768.0f) : s.data()[at]) * 1e6f;
                     line("V", index_, int32_t(frame), int32_t(c), int32_t(v < 0 ? v - 0.5f : v + 0.5f));
                 }
         index_++;

@@ -43,6 +43,14 @@ def check(repo):
             if not thumb.is_file():
                 raise enaga_app.Invalid(f"{app['folder']}: no thumbnail {app['thumbnail']}")
             enaga_app.check_png(thumb.read_bytes())
+        for entry in app.get("files", []):
+            if "source" in entry:
+                source = repo / entry["source"]
+                if not source.is_file():
+                    raise enaga_app.Invalid(f"{app['folder']}: no file {entry['source']} (files: {entry['path']})")
+                if source.stat().st_size > enaga_app.FILE_MAX:
+                    raise enaga_app.Invalid(f"{app['folder']}: {entry['source']} is over "
+                                            f"{enaga_app.FILE_MAX // 2**20} MiB")
     return manifest
 
 
@@ -73,6 +81,13 @@ def main(argv=None):
             target.write_bytes(package)
             print(f"{target}: {app['name']}, {len(package)} bytes, app interface {info['abi']}"
                   + ("" if info["icon"] else ", no icon"))
+            for entry in app.get("files", []):        # data files: beside the packages, attached with them
+                if "source" in entry:
+                    asset = out / entry["asset"]
+                    asset.write_bytes((repo / entry["source"]).read_bytes())
+                    print(f"{asset}: {entry['path']} for {app['folder']}")
+                else:
+                    print(f"attach {entry['asset']} to the release yourself ({entry['path']} for {app['folder']})")
     except (enaga_app.Invalid, ValueError) as e:
         print(f"release_app: {e}", file=sys.stderr)
         return 1

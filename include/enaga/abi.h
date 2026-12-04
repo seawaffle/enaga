@@ -346,6 +346,14 @@ typedef struct enaga_host {
     int32_t (*worker_start)(void (*job)(void *user), void *user);
     int32_t (*worker_yield)(void);
     int32_t (*worker_running)(void);
+    /* The audio load, beyond the last block's (audio_load): audio_load_average, smoothed over about 0.34 s (256
+     * blocks; a block's cost counts at most 4000); audio_load_max, the highest since the app started or last
+     * passed reset != 0, which then starts a new window; audio_overruns, blocks since the app started that ran
+     * past their budget or weren't refilled in time (each one a click). Per mille of the block's budget, as
+     * audio_load. Any context; reset from one context only. */
+    uint32_t (*audio_load_average)(void);
+    uint32_t (*audio_load_max)(int32_t reset);
+    uint32_t (*audio_overruns)(void);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */

@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
+import objcache  # noqa: E402
 import paths  # noqa: E402
 import sysimage  # noqa: E402
 
@@ -102,14 +103,16 @@ def _build(out):
                + [ENAGA / "loader" / "loader.c"])
     for src in sources:
         obj = out / f"{src.parent.name}_{src.stem}.o"
-        run([GCC, *flags, "-c", "-o", obj, src], out)
+        objcache.compile([GCC, *flags, "-c", "-o", obj, src], GCC, obj, out, "gcc")   # skipped when unchanged
         objs.append(obj)
     for name in TINYUSB_SOURCES:                          # third-party code: not held to -Werror
         obj = out / ("tinyusb_" + name.replace("/", "_").replace(".c", ".o"))
-        run([GCC, *[f for f in CFLAGS if f != "-Werror"], "-c", "-o", obj, TINYUSB / name], out)
+        objcache.compile([GCC, *[f for f in CFLAGS if f != "-Werror"], "-c", "-o", obj, TINYUSB / name], GCC, obj, out,
+                         "gcc")
         objs.append(obj)
     ff = HERE / "third_party" / "fatfs" / "ff.c"          # third-party code: not held to -Werror
-    run([GCC, *[f for f in CFLAGS if f != "-Werror"], "-c", "-o", out / "ff.o", ff], out)
+    objcache.compile([GCC, *[f for f in CFLAGS if f != "-Werror"], "-c", "-o", out / "ff.o", ff], GCC, out / "ff.o", out,
+                     "gcc")
     objs.append(out / "ff.o")
     libgcc = paths.libgcc()
     elf, mapfile, raw = out / "enaga.elf", out / "enaga.map", out / "enaga.bin"

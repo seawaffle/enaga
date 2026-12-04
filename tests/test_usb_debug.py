@@ -61,7 +61,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 7")
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
@@ -161,7 +161,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 7")           # and the port still answers
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -342,6 +342,91 @@ class SendApps(Emulated):
             self.client.ask(usb_debug.APP_DATA, usb_debug.number(65, 5) + usb_debug.pack8(b"\0"))
             self.client.answer(usb_debug.APP_DATA, lambda got: got)
         self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")   # and after all that, one that works
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class DataFiles(Emulated):
+    """Data files from the computer (FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END; firmware/kernel/card_files.c): only
+    under /ENAGA/DATA/<folder>/, whole or not at all."""
+
+    def test_a_file_goes_to_the_data_folder(self):
+        data = bytes(range(256)) * 9 + b"tail"          # several chunks and a short one
+        self.assertEqual(self.client.file_info("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), (False, 0))
+        self.client.send_file(data, "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")
+        self.assertEqual(self.client.file_info("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), (True, len(data)))
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), data)
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav.NEW"))
+        self.client.send_file(b"new", "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")    # sent again: replaced
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), b"new")
+        self.client.send_file(b"", "/ENAGA/DATA/DRUMS/EMPTY.TXT")
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/EMPTY.TXT"), b"")
+
+    def test_only_under_the_data_folder(self):
+        for path in ("/ENAGA/APPS/X/APP.ENA", "/ENAGA/DATA/drums/A", "/ENAGA/DATA/DRUMS/../APPS/A", "/ENAGA/DATA/DRUMS",
+                     "/ENAGA/DATA/DRUMS/", "/ENAGA/DATA/DRUMS//A", "/ENAGA/DATA/DRUMS/./A", "/SAMPLES/A.WAV",
+                     "/ENAGA/DATA/" + "X" * 32 + "/A"):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(RuntimeError, "BAD PATH"):
+                    self.client.send_file(b"x", path)
+                with self.assertRaisesRegex(RuntimeError, "BAD PATH"):
+                    self.client.file_info(path)
+
+    def test_a_wrong_crc_leaves_nothing(self):
+        data = b"abcdef" * 100
+        self.client.ask(usb_debug.FILE_BEGIN, usb_debug.number(len(data), 5) + usb_debug.number(1234, 5)
+                        + b"/ENAGA/DATA/DRUMS/BAD.BIN")
+        self.client.answer(usb_debug.FILE_BEGIN, lambda got: got)
+        for at in range(0, len(data), 256):
+            self.client.ask(usb_debug.FILE_DATA, usb_debug.number(at, 5) + usb_debug.pack8(data[at:at + 256]))
+            self.client.answer(usb_debug.FILE_DATA, lambda got: got)
+        self.client.ask(usb_debug.FILE_END)
+        with self.assertRaisesRegex(RuntimeError, "FILE CRC ERROR"):
+            self.client.answer(usb_debug.FILE_END, lambda got: got)
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN.NEW"))
+
+    def test_the_running_app_stops_first(self):
+        self.assertEqual(dict(line.split(" ", 1) for line in self.client.status() if " " in line)["APP_STATUS"],
+                         "APP RUNNING")
+        self.client.send_file(b"x", "/ENAGA/DATA/MIDI/X.TXT")
+        self.assertEqual(self.emu.word("app_current"), 0)
+        status = dict(line.split(" ", 1) for line in self.client.status() if " " in line)
+        self.assertEqual(status["APP_STATUS"], "RECEIVING FILES")
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class Profile(Emulated):
+    """The PC sampler (firmware/kernel/profile.c) through PROFILE: an app whose audio() spins for about a third of
+    each block (tests/apps/blocktime_heavy) is found there, nested inside the audio interrupt."""
+    APP = "blocktime_heavy"
+
+    def test_the_samples_find_the_app_where_it_spends_its_time(self):
+        state = self.client.profile()
+        self.assertEqual((state["running"], state["capacity"]), (False, 8192))
+        samples = self.client.profile_samples(1.0, 500)
+        self.assertGreater(len(samples), 1900)    # 1 s at 500 us, and the requests' USB time, which the clock leaves out
+        self.assertFalse(self.client.profile()["running"])
+        elf = HERE.parent / "build" / "apps" / "blocktime_heavy" / "app.elf"
+        table = {name: share for _, share, name in usb_debug.profile_table(samples, [elf, self.emu.firmware["elf"]])}
+        audio = sum(share for name, share in table.items() if "BlockTime::audio" in name)
+        self.assertGreater(audio, 0.2, table)                        # about 30 % of the time is the spin
+        self.assertLess(audio, 0.45, table)
+        self.assertIn("kernel_loop", table)                          # the rest mostly asleep in the main loop
+
+    def test_the_interval(self):
+        start = self.client.profile(1, 500)["samples"]
+        cycles = self.emu.cpu.state()["cycles"]
+        self.transport.run_ms(1000)
+        taken = self.client.profile(0)["samples"]
+        elapsed_ms = (self.emu.cpu.state()["cycles"] - cycles) / MS
+        self.assertEqual(start, 0)
+        self.assertAlmostEqual(taken, elapsed_ms * 2, delta=elapsed_ms * 0.02)
+
+    def test_the_buffer_fills_and_stops(self):
+        self.client.profile(1, 50)                                   # 8192 samples in 0.41 s
+        self.transport.run_ms(600)
+        state = self.client.profile()
+        self.assertEqual((state["running"], state["samples"]), (False, 8192))
 
 
 class FakeTransport:

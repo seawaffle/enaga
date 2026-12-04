@@ -553,7 +553,7 @@ and `synth`, and look at the screenshots.
    differs from M1's. After
    the `>` it must read `444 FF`.
 3. **Audio engine with no app:** on the status page, AUDIO shows status 0 and a block count that keeps rising;
-   LOAD shows the peak (per mille) and 0 overruns. Report both numbers after about a minute.
+   LOAD shows the average and the peak (per mille) and 0 overruns. Report the numbers after about a minute.
 4. **Power off:** POWER held one second shows BYE and the unit switches off. Note whether a short press does
    anything (it should not).
 5. **App start:** copy `app/ENAGA` to the card, switch on. Expected: the CHECK app's AUDIO page.
@@ -813,5 +813,16 @@ and `synth`, and look at the screenshots.
     the codec's crystal moves it 750 a second (64 frames at 48 kHz), so `UPTIME_MS` against BLOCKS x 4/3 ms settles
     the timer's input, that it runs during the sleeps and the tick's length at once. The battery current with Enaga idle (status page, no app),
     against the same on a build without `sleep_setup` if one is at hand: the saving.
+
+43. **The PC sampler** (`tools/usb_debug.py profile`, docs/usb-debug.md "Profile"): with the synth example playing a
+    held chord, `profile --app <its app.elf> --elf build/firmware/enaga.elf --seconds 5`. Expected about 4,900
+    samples, the synth's render and voice functions near the top, `kernel_loop` with most of the rest, and no change
+    in the sound while it runs (the sampling interrupt costs a few hundred cycles a millisecond). Then the same with
+    `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean.
+
+44. **The panel's bytes by EDMA** (UART1, docs/design.md "UART1 by EDMA"): the log has no `UART1 DMA FAILED` after
+    start-up; the pads play and their pressure follows the finger as before; `tools/usb_debug.py peek uart1_overruns
+    --elf build/firmware/enaga.elf` reads 0 after a minute of pads in use, and `peek irq_count+24` (CPU interrupt 6)
+    stays where it was.
 
 Afterwards the official update restores the unit ("Installing and recovery").

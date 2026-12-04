@@ -26,7 +26,10 @@ When the browser asks whether the page may use MIDI devices, allow it.
 - **Try it** sends the app into the unit's memory and starts it. Nothing is written to the card, and switching off
   forgets it.
 - **Install** writes the app to the card, as `/ENAGA/APPS/NAME/APP.ENA`, and starts it. It's in the menu from then
-  on. Installing an app that's already there replaces it and keeps its saved files.
+  on. Installing an app that's already there replaces it and keeps its saved files. Some apps come with data files,
+  such as samples or starter projects: the page says so under the app, and Install writes them to
+  `/ENAGA/DATA/NAME` first. A file that's already there is kept, so your edits to it stay. Sending runs at roughly
+  100 KB a second, so a large sample pack takes a while.
 
 The page shows which apps run on the Enaga on your unit. An app built for a newer Enaga than yours isn't offered:
 install the newer release of Enaga to use it.

@@ -243,11 +243,14 @@ public:
     // main context: the frames loaded, or a negative error (ENAGA_FILE_*, not_wav, no_memory), the sample then
     // empty. Returns ENAGA_FILE_OK, or an error at once (ENAGA_FILE_BUSY while a load is under way), with no
     // callback. to_output_rate false keeps the file's rate (play it with Sample::rate_for).
-    template <auto Done, class T> int32_t load(const char *path, dsp::Sample &sample, T *object, bool to_output_rate = true) {
-        return start(path, sample, &files::detail::done<T, Done>, object, to_output_rate);
+    // int16: the sample's frames as int16 (Sample::allocate), half the memory of float.
+    template <auto Done, class T> int32_t load(const char *path, dsp::Sample &sample, T *object, bool to_output_rate = true,
+                                              bool int16 = false) {
+        return start(path, sample, &files::detail::done<T, Done>, object, to_output_rate, int16);
     }
-    int32_t load(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate = true) {
-        return start(path, sample, done, user, to_output_rate);
+    int32_t load(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate = true,
+                 bool int16 = false) {
+        return start(path, sample, done, user, to_output_rate, int16);
     }
 
     // Stops a load: no callback. The Loader stays busy until the file service hands back its buffer (the next
@@ -270,7 +273,8 @@ private:
     static constexpr uint32_t header_max = 1u << 20;   // how far into a file the sample data may start
     static constexpr int block = 256;                  // frames converted at a time
 
-    int32_t start(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate) {
+    int32_t start(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate,
+                  bool int16) {
         if (state_ != idle) return ENAGA_FILE_BUSY;
         sample.release();
         int32_t r = file_.open(path, ENAGA_FILE_READ);
@@ -290,6 +294,7 @@ private:
         done_ = done;
         user_ = user;
         to_output_rate_ = to_output_rate;
+        int16_ = int16;
         file_size_ = uint32_t(size);
         data_total_ = data_left_ = 0;
         written_ = carry_ = 0;
@@ -342,7 +347,7 @@ private:
             enaga_resample_table(table_, format_.rate, ENAGA_SAMPLE_RATE);
             for (uint32_t c = 0; c < channels_; c++) enaga_resampler_init(&resampler_[c], table_, format_.rate, ENAGA_SAMPLE_RATE);
         }
-        if (!sample_->allocate(room, channels_, rate)) return finish(no_memory);
+        if (!sample_->allocate(room, channels_, rate, int16_)) return finish(no_memory);
         state_ = reading;
         consume(buffer_ + format_.data_offset, got - format_.data_offset);
         next();
@@ -407,14 +412,19 @@ private:
     // Channel c's n inputs to the sample (last: the final channel of these inputs, which moves the write position).
     void write(uint32_t c, const float *in, int n, bool last) {
         float *out = sample_->data();
+        int16_t *out16 = sample_->data16();
         uint32_t room = sample_->frames(), at = written_;
+        auto put = [&](uint32_t i, float v) {
+            if (out16) out16[i] = to_int16(v);
+            else out[i] = v;
+        };
         if (!resample_) {
-            for (int i = 0; i < n && at < room; i++, at++) out[at * channels_ + c] = in[i];
+            for (int i = 0; i < n && at < room; i++, at++) put(at * channels_ + c, in[i]);
         } else {
             float made_out[2 * block];
             for (int used = 0;;) {                         // until a call leaves room: all inputs taken
                 int taken = 0, made = enaga_resample(&resampler_[c], in + used, n - used, made_out, 2 * block, &taken);
-                for (int i = 0; i < made && at < room; i++, at++) out[at * channels_ + c] = made_out[i];
+                for (int i = 0; i < made && at < room; i++, at++) put(at * channels_ + c, made_out[i]);
                 used += taken;
                 if (made < 2 * block) break;
             }
@@ -462,7 +472,13 @@ private:
     dsp::Sample *sample_ = nullptr;
     enaga_file_done_t done_ = nullptr;
     void *user_ = nullptr;
-    bool to_output_rate_ = true, resample_ = false;
+    bool to_output_rate_ = true, resample_ = false, int16_ = false;
+
+    static int16_t to_int16(float x) {             // as enaga_float_to_int16: clamped, rounded
+        int16_t v;
+        enaga_float_to_int16(&x, &v, 1);
+        return v;
+    }
     uint8_t *buffer_ = nullptr;
     uint32_t buffer_bytes_ = 0, file_size_ = 0;
     Format format_;

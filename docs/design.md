@@ -3649,7 +3649,8 @@ A review of the code (static reading only) listed tasks; these are the small one
   attribute as the workaround. The GCC crash reproduces with this toolchain on every run, on an app's source with
   its workaround taken out; no reducer was at hand, so it isn't reported upstream yet.
 - **Release notes for app authors** were already covered: each release's notes have a "For app developers" section
-  since 0.5.0.
+  since 0.5.0. Since the review batch, `docs/release-notes/next.md` collects them as changes land, to be renamed to
+  the tag at the release.
 - **`test_usb_audio.py` in four files.** Its full-speed, high-speed, all-18-channels and outputs classes ran as one
   file, 322 s of the suite's 404 on a fresh worktree, so `tests/run.py` waited on it. Now `test_usb_audio.py`,
   `test_usb_audio_high.py`, `test_usb_audio_all.py` and `test_usb_outputs.py`, the same 42 tests; the subclasses
@@ -3767,3 +3768,175 @@ model (smpltrek-re 35dd995, an observer that charges no cycles) now shows such c
   (all eight in one set). And the synth example stays under the budget.
 - **Not measured:** what a miss costs on the unit (the model counts, it doesn't price), so the budget is a guide,
   not a load figure. A unit reading of the rings app's load, together against apart, would price it.
+
+### Load figures for apps (2026-12-04)
+
+The review's E5: one block's load misleads (it rises in plateaus that follow the steps), so apps built their own
+averaging guards. Three host table entries at the end (ABI version unchanged: the table only grows):
+`audio_load_average` (smoothed over 256 blocks, 0.34 s, a block counting at most four budgets so a stall can't swamp
+it), `audio_load_max(reset)` (the highest since the app started or last reset it: a guard reads and resets it each
+update) and `audio_overruns` (since the app started). The bookkeeping is a small function called from the audio
+interrupt: inlined there, GCC 13.3 stopped with its C6x `emit_nop_after` internal error. The menu's status page shows
+LOAD as average, peak and overruns; the debug port's status has a new last line, `AUDIO_LOAD_AVERAGE` (appended to
+`AUDIO_LOAD_PEAK` it broke the unit scripts that read that line as a number). Tested by `tests/test_load.py` with an
+app whose callback work is set, tripled, then far over budget for 20 blocks.
+
+### Build tooling: an object cache, subfolders, per-file flags, a loop report (2026-12-04)
+
+The review's E4. Every build compiled every file, and `emulate.py` rebuilt the firmware in each process; an app's
+scenario suite compiled it 28 times for 14 scenarios until it wrapped Enaga's tools in its own cache.
+
+- **`tools/objcache.py`**, shared by `build_app.py`, `host_test.py` and `firmware/build.py`: a compile is skipped when
+  a key file beside the object matches the whole command, the compiler's identity (path, size, mtime) and a SHA-256
+  of every file the compile read, from the compiler's own dependency list (GCC `-MD`, cl6x `--preproc_dependency`
+  with `--preproc_with_compile`). Keyed on content, not times, so a checkout or copy that touches files costs
+  nothing. A skipped compile leaves the object as it was, so cached builds are byte-identical (tested against a
+  build into an empty folder). The firmware: 5.6 s fresh, 0.27 s cached. Its `ENAGA_BUILD` define is in every
+  command, so a new commit (or the `+` of a change) recompiles it all; fine for a 5 s build.
+- **Subfolders**: sources found recursively, but `build/`, `tests/` (host tests, each its own program) and hidden
+  folders; objects named by path (`dsp/filter.cpp` -> `dsp__filter.cpp.o`); the app's folder on the include path.
+  `host_test.py` finds them the same way.
+- **Per-file flags** in the app's `enaga-app.json` entry, `"build": {"gcc": {...}, "cl6x": {...}}`, by file path or
+  `"*"`. The manifest is found in the app's folder or above it, up to a repository's top or Enaga's (Enaga's own
+  `enaga-app.json` lists its examples). Unknown file names stop the build. `enaga_app.check_manifest` checks the
+  field's shape for the catalogue.
+- **`--loops`**: cl6x keeps its assembly (`--keep_asm`) and the report reads its SOFTWARE PIPELINE INFORMATION
+  blocks: the loop's line, `ii`, iterations in parallel, or the `Disqualified loop:` reasons.
+- **Tests:** `tests/test_build_tools.py` with `tests/apps/subfolders` (a header in a subfolder, a `*.ti.c` with one
+  loop cl6x pipelines and one with a call it can't, a per-file `-D`).
+
+### DSP library additions (2026-12-04)
+
+The review's E6, from what an app wrote for itself:
+
+- **Envelope hold** (`ENAGA_ENV_HOLD`, the shape's `hold` in steps, `EnvelopeShape::make` with `hold_s`): full level
+  for the hold after the attack peaks. A block with a hold to start or under way is stepped one by one (the hold is
+  a short stretch at 1); the branch-free loop is unchanged otherwise. The new enum value goes at the end, so the
+  others keep theirs.
+- **Sustain 0 ends the envelope**: idle, level 0, where the decay settles within 1e-4 of 0 (also a sustain turned to
+  0 while held). Before, it parked in the sustain stage and never reported idle, so voices weren't freed. Outputs
+  change only there: the last 1e-4 (-80 dB) of the tail becomes 0.
+- **`EnvelopeShape::from_tau`** and **`SvfCoefficients::from_q`**: `make` takes times to 1 % and resonance 0-1, a
+  trap for code written from time constants and Q.
+- **`Wave::square`**: plain, no PolyBLEP and no DC removed (sub-oscillators, LFO-like uses, chiptune); `sync_add`
+  plays it as the pulse. **dt 0 holds the phase**: the selects form computes the PolyBLEP's terms with `inv_dt`
+  but picks them only inside the region `t < dt`, empty at 0, so an `inv_dt` of 0 or infinity is harmless (tested for
+  every wave).
+- **int16 samples**: `enaga_sample.data16` (half the memory of float, for long samples), `Sample::allocate(..., int16)`,
+  `wav::Loader::load(..., int16)`. The player has int16 twins of its two inner loops and the edge path; the result
+  matches the float twin to 2e-6 (host test, all loop modes, mono and stereo). `ui::Waveform` shows float only.
+- **Struct changes** (`enaga_envelope_shape.hold`, `enaga_envelope.held`, `enaga_sample.data16`, each at the end): C++
+  code that aggregate-initialises them with the old field count now fails `-Wextra -Werror`
+  (`missing-field-initializers`); the bench app was one. The DSP API is provisional until 1.0; the release notes say so.
+- **Left for a decision:** a faster `enaga_envelope_render` (the recurrence bounds it) would round differently and
+  change every app's output, so it needs a new function or a decision before 1.0; and a player for long files as a
+  loaded head followed by a stream, a bigger piece of work than the rest.
+
+### A richer stand-in host for PC tests (2026-12-04)
+
+The review's E14: an app wrote its own fake host for what Enaga's lacked. `runtime/host/host.cpp` now has a card
+in memory (files by upper-cased path, the path as given kept for listings, folders as a set, Enaga's write areas
+and path rules, `ENAGA_FILES_OPEN` handles, `NAME.TMP` read when `NAME` is missing), asynchronous requests in a queue
+the test runs (`run_files`, so a test sees an app between a load's start and its end), failure injection
+(`fail_card`, `remove_card`, `starve_streams`) and ticks placed on a frame (`place_tick`). The card stays out until a
+test puts one in, so existing tests that expected `ENAGA_FILE_NO_CARD` are unchanged. Streams copy at once rather than
+through the app's ring: the ring's timing is Enaga's to test on the emulator. Tested by `tests/test_host_test.py`
+(`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
+starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
+
+### Input timed in audio blocks on the emulator (2026-12-04)
+
+The review's E9: an app's two builds rendered the same music shifted in time, chased as a miscompile, because
+scripted inputs were timed in cycles. Measured with `tests/apps/blocktime` and a copy whose `audio()` takes 150,000
+cycles more: a press at a fixed cycle reached the light build two blocks after the heavy one.
+
+- **Why:** the keys are sampled every 6 ms (`KEYS_SAMPLE_MS`, as the original firmware), at the first main-loop pass
+  6 ms after the last sample; passes follow interrupts, so the sampling phase drifts with how long the audio
+  interrupt runs. Stopping at the audio interrupt (the review's suggestion) isn't enough on its own: the press still
+  waits for the next sample, up to 4.5 blocks.
+- **`Emulation.key_at_block` / `turn_at_block`** (and `--key KEY@bN`, `--turn E:D@bN`): run to the entry of the
+  interrupt that computes block N - 1 (`run_to_block`, one entry at a time, since a coarse run can end inside a
+  heavy interrupt), set the input, and have the pass after that interrupt take it: for a key, `keys.c`'s
+  `sampled_ms` moved 6 ms back (and for a release `open_once` set from `debounced`, as a second open sample would);
+  for a knob, the detents added to `encoder_count`. Test harness only: it writes those firmware variables, and the
+  test fails if they are renamed. The first try, injecting just after the interrupt ended, was a block late two
+  times in three: the main loop's pass starts as the interrupt returns and polls the keys first.
+- **`delivered_block`** in each input's record, from watching `last_keys` / `encoder_last` in 2,000-cycle steps: the
+  block the app got it for. A pass under way when the interrupt comes (a frame drawn every 50 ms) delivers it a
+  block later, as on the unit; the record says so.
+- **Tests** (`tests/test_block_input.py`): presses at three blocks reach both builds in the asked block and the two
+  render the same 20,000 samples from the first sound on; a turn; the command line, and its refusal to mix cycles
+  and blocks.
+
+### A PC sampler on the unit (2026-12-04)
+
+The review's E12: profiles came only from the emulator, which charges nothing for a cache miss. `firmware/kernel/profile.c`:
+TIMER64P3 (unused, and modelled like TIMER64P2) interrupts on CPU interrupt 5 (event 86, T64P3_TINTALL, mapped at
+`irq_init`) and records IRP into 8,192 words until full. CPU interrupt 5 is let into the app's audio callback with the
+other nesting ones, so the app's audio code is sampled where it runs; Enaga's own handlers run with interrupts off,
+so their time shows at the address they return to. The default interval, 1,013 us, is no multiple of the audio block,
+so the samples drift through it. The debug port's `0E PROFILE` (protocol 8) starts, stops and reports it (running,
+count, the buffer's address, capacity, interval); the samples come back through PEEK, which already allows DDR, so no
+bulk command was needed. `usb_debug.py profile` maps them to functions from the ELFs given (its own ELF reader, so
+the SDK needs no nm), C++ names through c++filt when one is at hand. Tests (`tests/test_usb_debug.py`, `Profile`):
+an app spinning a third of each block shows 20-45 % of its samples in its `audio()`, the rest mostly `kernel_loop`;
+the interval holds to 2 % against emulated time; a full buffer stops the sampler. On a unit it is still to be tried.
+
+### SPI0 switched off (2026-12-04)
+
+The review's E13, its SPI0 part (the USB part was dropped: the stock firmware also starts USB0 at boot). The
+bootloader reads the NOR flash through SPI0 and leaves PSC0 module 4 on (the emulator's bootloader run); Enaga never
+uses the flash, so `main` puts the module in Disable (clock gated, state kept: `psc_disable`, beside `psc_enable`)
+right after `device_detect`. The saving is small and unmeasured. `test_the_flash_controller_is_switched_off` starts
+from the module on, as the bootloader leaves it. **For the stock hand-over** (branch `stock-switch`): stock may count
+on the bootloader having left SPI0 on (it writes its settings block there), so the hand-over should enable PSC0
+module 4 again before the jump, beside putting PDCCMD back.
+
+### UART1 by EDMA (2026-12-04)
+
+The review's E3, step 2, now that the emulator models the UARTs' EDMA events (smpltrek-re d8175ff; CI pinned at
+d1941f3). From `uart1_irq_start` on, UART1's receive event (EDMA3_0 event 12, FCR DMAMODE1 at trigger 1) moves each
+byte into an 8 KiB ring through PaRAM set 12, relinked from set 68 (audio has 0, 1 and 64-67) so it goes round; no
+completion interrupt. `uart1_poll` reads up to the channel's destination address after `cache_inv` over the new
+bytes; the ring was written back and invalidated at the start so no dirty line from the BSS zeroing can land on the
+EDMA's bytes. The FIFO is drained and DMA mode set straight after, inside one character time (21.5 us), so the first
+level rise is the event's (the model, like the manual's 30.2.9, raises it on a rise to the trigger only).
+
+- **On the emulator, with the panel stream on, over 1 s of the tone example:** interrupts 850 against 5,044 on main
+  (UART1's 4,194 gone; what is left is the audio block's 750 and the tick's 100), main-loop passes 850 against
+  4,871, and the megamodule asleep 95 % against 91 %. Every byte and message kept, no overrun
+  (`test_the_panel_stream_comes_by_edma`). Pads now reach the app at the next audio block's pass: within 1.33 ms.
+- **A fallback, for the unit:** if bytes wait in the FIFO while the ring stands still for 5 ms, the event is switched
+  off, the receive interrupt at trigger 8 takes over, and the log says `UART1 DMA FAILED`
+  (`test_the_panel_stream_falls_back_to_the_interrupt`, which switches the event off under it; a few bytes are lost
+  in the 5 ms). The 5 ms is timed with `wall_cycles`: the first version used the cycle counter, which stops while
+  the CPU sleeps, and with the UART's interrupts gone it sleeps nearly all the time, so it never fired.
+- **Limits:** a main loop held up for more than the ring's 650 ms loses the oldest bytes unseen (the parser
+  resynchronises at the next status byte; the interrupt's ring held 80 ms). Untried on a unit: hardware.md step 44.
+
+### Data files with an app (2026-12-04)
+
+The review's E11 and the user's own request: the Apps page installed `APP.ENA` alone, so an app with a sample pack
+or starter projects packed them into its binary. Decisions (the user, 2026-12-04): the files are **release assets**
+the manifest lists, and on an update **only missing files are written**, so a user's edited copy is never replaced.
+
+- **`enaga-app.json`**: `"files": [{"path", "asset", "source"?}]`, the path inside `/ENAGA/DATA/<folder>/` (plain
+  ASCII, FAT-safe parts, no `.`/`..`, the whole card path under 200 characters), the asset a release asset's name.
+  With `source`, a file in the repository, `release_app.py` copies it to `dist/` and the template's workflow
+  attaches all of `dist/`. Limits chosen here (not asked): 64 files, 16 MiB each, 32 MiB an app, to keep the Pages
+  site well inside its 1 GB.
+- **The catalogue job** downloads each asset, checks the sizes, copies it to `builds/data/<FOLDER>/<sha256[:16]>`
+  and lists `{path, file, size, sha256}` under the app's `files`, as it does packages (GitHub's download servers
+  don't serve the browser from another site).
+- **The debug port, protocol 8**: `FILE_INFO`, `FILE_BEGIN` (size, CRC-32, path), `FILE_DATA` (256 bytes at a time,
+  as `APP_DATA`), `FILE_END` (`firmware/kernel/card_files.c`). Only under `/ENAGA/DATA/<folder>/` with a package-name
+  folder; written to `<path>.NEW` and renamed over `<path>` once the size and CRC match, so a transfer cut short
+  leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
+  own. `usb_debug.py push`, `Client.file_info`/`send_file`; `debug_port.js` `fileInfo`/`sendFile`.
+- **The Apps page**, on Install: for each listed file, `FILE_INFO`; if it isn't there, fetch the copy, check its
+  SHA-256, send it; then the app as before. Try it writes no files. The list shows "With N data files (size)".
+- **Speed:** a round trip per 256 bytes, about 100 KB/s like app sending; an 8 MB pack takes over a minute. Batching
+  several chunks per answer would be the next step if packs grow.
+- **Tests:** `test_usb_debug.DataFiles` (a file in several chunks, replaced, empty; every path outside the data folder
+  refused; a wrong CRC leaves nothing; the app stopped), `test_screen_page` (the page client sends one), and
+  `test_catalogue` (the manifest's checks; files copied; a missing asset and an oversized app skipped).

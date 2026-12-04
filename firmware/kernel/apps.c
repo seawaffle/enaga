@@ -35,6 +35,14 @@ static void host_text(u8 *target, int x, int y, const char *text, u8 grey)
 }
 static uint32_t host_audio_load(void) { return audio_cycles_last / (AUDIO_BUDGET_CYCLES / 1000u); }
 static uint32_t host_audio_load_peak(void) { return audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u); }
+static uint32_t host_audio_load_average(void) { return (audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u); }
+static uint32_t host_audio_load_max(int32_t reset)
+{
+    u32 cycles = audio_cycles_window;
+    if (reset) audio_cycles_window = 0;      /* a block finishing meanwhile may be lost from the next window: fine */
+    return cycles / (AUDIO_BUDGET_CYCLES / 1000u);
+}
+static uint32_t host_audio_overruns(void) { return audio_overruns - audio_overruns_base; }
 static void host_led(uint32_t led, uint32_t red, uint32_t green, uint32_t blue) { leds_set(led, red, green, blue); }
 volatile int app_menu_request;
 int app_keep_on;
@@ -62,7 +70,8 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     files_stream_close,
     host_open_menu, host_set_busy, host_speaker, host_headphones, host_device, host_input, host_midi_send,
     host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
-    host_usb_outputs, worker_start, worker_yield, worker_running,
+    host_usb_outputs, worker_start, worker_yield, worker_running, host_audio_load_average, host_audio_load_max,
+    host_audio_overruns,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */
@@ -332,6 +341,14 @@ static void start_received(void)
         started_ms = timer_ms();
     }
     if (menu_active) menu_close();
+}
+
+void apps_stop_for_files(void)                /* the debug port's FILE_BEGIN (card_files.c): the app's files are written */
+{
+    if (!app_current) return;
+    apps_unload();
+    app_folder[0] = 0;
+    set_status("RECEIVING FILES");
 }
 
 const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size)

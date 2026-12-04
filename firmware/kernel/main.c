@@ -336,8 +336,9 @@ static void status_page(u32 ms)
     gfx_dec(54, 48, (int)(audio_blocks % 100000u), 15);
     gfx_text(96, 48, "H", 10);                /* headphones in (GP3[8], docs/hardware.md "Audio") */
     gfx_dec(102, 48, audio_headphones(), 15);
-    gfx_text(0, 57, "LOAD", 10);
-    gfx_dec(36, 57, (int)(audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
+    gfx_text(0, 57, "LOAD", 10);              /* average, peak (per mille) and overruns */
+    gfx_dec(30, 57, (int)((audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
+    gfx_dec(54, 57, (int)(audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u)), 15);
     gfx_dec(78, 57, (int)audio_overruns, 15);
     gfx_text(96, 57, "B", 10);                /* battery level, or - on USB or adapter power (power.c) */
     if (battery_level() < 0) gfx_text(102, 57, "-", 15); else gfx_dec(102, 57, battery_level(), 15);
@@ -421,6 +422,10 @@ static void poll_inputs(u32 ms)
             if (e.value) deliver(&e);
         }
     uart1_poll();                             /* pads arrive through on_pad */
+    if (uart1_dma_failed == 1) {              /* said once: the panel's bytes by interrupt from here */
+        uart1_dma_failed = 2;
+        log_line("UART1 DMA FAILED");
+    }
     if (usb_poll(ms)) last_input = ms;        /* USB MIDI bytes into the parser */
     if (midi_poll(ms)) last_input = ms;       /* MIDI goes to the app even while the menu is open */
     clock_poll();                             /* transport events likewise */
@@ -508,10 +513,11 @@ void kernel_loop(void)
             if (marked) remote_mark(0);
         }
         kernel_stage = 7;
-        /* Sleep until the next interrupt: the audio block (every 1.33 ms), UART1 (each message from the panel MCU,
-         * about 4,200 a second on the unit), the timer (10 ms). So a pass still runs at least 750 times a second,
-         * more often than the original firmware polls the encoders (each 1 ms tick). Work an interrupt leaves
-         * after this pass's polls waits at most for the next one; nothing is lost (the UART ring holds 80 ms).
+        /* Sleep until the next interrupt: the audio block (every 1.33 ms), the timer (10 ms), MIDI and USB; the
+         * panel MCU's bytes come by EDMA and wake nothing (uart1.c). So a pass still runs at least 750 times a
+         * second, more often than the original firmware polls the encoders (each 1 ms tick). Work an interrupt
+         * leaves after this pass's polls waits at most for the next one; nothing is lost (the panel's ring holds
+         * 650 ms).
          * Not while file requests are queued: they continue on the next pass at once. The app's background job
          * (worker.c) runs here instead of the sleep, for a slice, unless the menu has paused the app. */
         if (filing) continue;
@@ -537,6 +543,7 @@ void main(void)
     for (p = __bss_start; p < __bss_end; p++) *p = 0;
     cache_setup();
     device_detect();                          /* before anything can reuse the bootloader's memory */
+    psc_disable(PSC0, PSC0_SPI0);             /* the flash, which only the bootloader reads: its clock off */
     irq_init();
     exceptions_enable();
     keys_init();
@@ -569,7 +576,7 @@ void main(void)
     files_write_probe();
     last_keys = last_physical = keys_reset(timer_ms());   /* keys held through start-up do not become events */
     boot_menu = (last_keys >> ENAGA_KEY_F1) & 1;   /* F1 held through start-up: the menu, no app */
-    uart1_irq_start();                        /* the MCU's bytes by interrupt from here (start-up may have lost some) */
+    uart1_irq_start();                        /* the MCU's bytes by EDMA from here (start-up may have lost some) */
     irq_enable(1u << IRQ_UART1);
     uart0_init();                             /* MIDI DIN */
     irq_enable(1u << IRQ_UART0);

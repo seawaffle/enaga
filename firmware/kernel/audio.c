@@ -78,6 +78,10 @@
 
 
 volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak;
+/* For apps (apps.c): the cost smoothed over about 256 blocks (0.34 s; cycles x 256, each block's capped at four
+ * budgets so one stall can't swamp it), the highest since the app last reset it, and audio_overruns when the app's
+ * callback was set. */
+volatile u32 audio_cycles_smooth, audio_cycles_window, audio_overruns_base;
 volatile int audio_in_callback;
 volatile u32 audio_callback_start;
 int audio_status, audio_codec_errors;
@@ -229,6 +233,18 @@ int audio_init(void)
     return audio_status = 0;
 }
 
+/* A block's cost into the figures. Its own function: inline in the interrupt handler, GCC 13.3's C6x scheduler
+ * stops with an internal error (emit_nop_after; docs/api.md "When GCC crashes"). */
+static __attribute__((noinline)) void account(u32 cycles)
+{
+    u32 capped = cycles < 4u * AUDIO_BUDGET_CYCLES ? cycles : 4u * AUDIO_BUDGET_CYCLES;
+    audio_cycles_last = cycles;
+    if (cycles > audio_cycles_peak) audio_cycles_peak = cycles;
+    if (cycles > audio_cycles_window) audio_cycles_window = cycles;
+    audio_cycles_smooth += capped - (audio_cycles_smooth >> 8);
+    if (cycles > AUDIO_BUDGET_CYCLES) audio_overruns++;
+}
+
 void audio_set_callback(audio_callback_t fn, void *context)
 {
     u32 gie = irq_global_disable();
@@ -236,6 +252,9 @@ void audio_set_callback(audio_callback_t fn, void *context)
     callback_context = context;
     callback = fn;
     audio_cycles_peak = 0;
+    audio_cycles_smooth = 0;
+    audio_cycles_window = 0;
+    audio_overruns_base = audio_overruns;
     audio_level = 0.0f;                       /* a new callback fades in */
     fade_target = 1.0f;
     if (gie) irq_global_enable();
@@ -397,7 +416,7 @@ __attribute__((optimize("unroll-loops"))) void audio_isr(void)
             audio_callback_start = tsc_read();
             audio_in_callback = 1;
             irq_nest_begin(saved, 1u << IRQ_WATCHDOG | 1u << IRQ_UART1 | 1u << IRQ_UART0 | 1u << IRQ_GPIO7 |
-                                  1u << IRQ_USB0);
+                                  1u << IRQ_USB0 | 1u << IRQ_PROFILE);
             fn(callback_context, in_block, out_block, FRAMES);
             irq_nest_end(saved);
             audio_in_callback = 0;
@@ -425,9 +444,7 @@ __attribute__((optimize("unroll-loops"))) void audio_isr(void)
     }
     REG32(EDMA_S1_IEVAL) = 1;                 /* raise the interrupt again if another completion is pending */
     cycles = tsc_read() - start;
-    audio_cycles_last = cycles;
-    if (cycles > audio_cycles_peak) audio_cycles_peak = cycles;
-    if (cycles > AUDIO_BUDGET_CYCLES) audio_overruns++;
+    account(cycles);
 }
 
 void audio_irq_rearm(void)                    /* an app failed inside the callback: keep the interrupt alive */

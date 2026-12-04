@@ -27,7 +27,7 @@ import paths  # noqa: E402
 ROOT = paths.ROOT
 TREES = ["include", "runtime", "template", "examples/tone", "examples/widgets", "examples/synth", "examples/sampler",
          "examples/recorder"]
-FILES = ["LICENSE", "tools/build_app.py", "tools/host_test.py", "tools/paths.py", "tools/usb_debug.py",
+FILES = ["LICENSE", "tools/build_app.py", "tools/host_test.py", "tools/objcache.py", "tools/paths.py", "tools/usb_debug.py",
          "tools/release_app.py", "tools/enaga_app.py",
          "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md"]
 README = """Enaga SDK {tag}

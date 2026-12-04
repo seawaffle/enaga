@@ -15,6 +15,8 @@ firmware/usb/usb_debug.c.
     python3 -B tools/usb_debug.py release                 # everything held from the computer let go
     python3 -B tools/usb_debug.py run APP.ENA             # an app sent from here and started from RAM
     python3 -B tools/usb_debug.py install APP.ENA SYNTH --run   # written to /ENAGA/APPS/SYNTH/APP.ENA (and started)
+    python3 -B tools/usb_debug.py profile --app build/APP.ELF --seconds 5   # where the CPU spends its time, by function
+    python3 -B tools/usb_debug.py push kick.wav /ENAGA/DATA/DRUMS/KITS/KICK.WAV   # a data file for an app
     python3 -B tools/usb_debug.py ports                   # the MIDI ports seen, to pick one with --port
 
 Each input answers once a frame has been drawn after it, so a `screen` straight after shows its effect. Scripts
@@ -36,6 +38,9 @@ from pathlib import Path
 HELLO, LOG, LOST, STATUS, SCREEN, PEEK, ERROR = 0, 1, 2, 3, 4, 5, 0x7F
 KEY, TURN, PAD, PRESSURE, RELEASE = 6, 7, 8, 9, 10
 APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
+PROFILE = 14
+FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
+APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
 # enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it
@@ -149,6 +154,50 @@ class Client:
         if len(data) < 5 + 5 * words:
             raise RuntimeError(f"peek: the answer holds {max(0, (len(data) - 5) // 5)} of the {words} words asked for")
         return [unnumber(data[5 + 5 * i:10 + 5 * i]) for i in range(words)]
+
+    def profile(self, op=2, interval_us=1013):
+        """The PC sampler (firmware/kernel/profile.c): op 1 starts it afresh every interval_us (50-16383), 0 stops
+        it, 2 asks. Returns {"running", "samples", "address", "capacity", "interval_us"}."""
+        data = bytes([op]) + (number(interval_us, 2) if op == 1 else b"")
+        self.ask(PROFILE, data)
+        got = self.answer(PROFILE, lambda got: got)[0]
+        return dict(running=bool(got[0]), samples=unnumber(got[1:6]), address=unnumber(got[6:11]),
+                    capacity=unnumber(got[11:14]), interval_us=unnumber(got[14:17]))
+
+    def profile_samples(self, seconds, interval_us=1013):
+        """Samples for `seconds` (or until the buffer is full) and returns the interrupted addresses, read with PEEK."""
+        self.profile(1, interval_us)
+        end = self.clock() + seconds
+        while self.clock() < end:
+            self.wait(min(0.5, end - self.clock()))
+            if not self.profile()["running"]:
+                break                          # the buffer is full
+        state = self.profile(0)
+        out = []
+        for at in range(0, state["samples"], PEEK_MAX):
+            out += self.peek(state["address"] + 4 * at, min(PEEK_MAX, state["samples"] - at))
+        return out
+
+    def file_info(self, path):
+        """Whether a file is on the card under /ENAGA/DATA/<folder>/, and its size: (True, size) or (False, 0)."""
+        self.ask(FILE_INFO, path.encode("ascii"))       # 7-bit, as SysEx data must be
+        data = self.answer(FILE_INFO, lambda got: got)[0]
+        return bool(data[0]), unnumber(data[1:6])
+
+    def send_file(self, data, path, progress=None):
+        """A data file to /ENAGA/DATA/<folder>/...: written as <path>.NEW and renamed once its size and CRC are
+        right. The running app stops first. progress(sent, total) is called as the bytes go."""
+        data = bytes(data)
+        self.ask(FILE_BEGIN, number(len(data), 5) + number(zlib.crc32(data) & 0xFFFFFFFF, 5) + path.encode("ascii"))
+        self.answer(FILE_BEGIN, lambda got: got, timeout=10.0)    # the running app's stop() may take seconds
+        offset = 0
+        while offset < len(data):
+            self.ask(FILE_DATA, number(offset, 5) + pack8(data[offset:offset + APP_CHUNK]))
+            offset = unnumber(self.answer(FILE_DATA, lambda got: got)[0][:5])
+            if progress:
+                progress(offset, len(data))
+        self.ask(FILE_END)
+        self.answer(FILE_END, lambda got: got, timeout=10.0)
 
     def send_app(self, package, folder=None, run=True, progress=None, timeout=15.0):
         """An app package (APP.ENA's bytes) to the unit: installed as /ENAGA/APPS/<folder>/APP.ENA when a folder is
@@ -314,6 +363,53 @@ def png(frame):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
+def elf_functions(path):
+    """[(address, size, name)] of the functions in a 32-bit little-endian ELF, sorted; C++ names demangled when a
+    c++filt is at hand."""
+    data = Path(path).read_bytes()
+    shoff, = struct.unpack_from("<I", data, 0x20)
+    shentsize, shnum = struct.unpack_from("<HH", data, 0x2E)
+    sections = [struct.unpack_from("<IIIIIIIIII", data, shoff + i * shentsize) for i in range(shnum)]
+    found = []
+    for s in sections:
+        if s[1] != 2:                          # SHT_SYMTAB
+            continue
+        strings = sections[s[6]]
+        for at in range(s[4], s[4] + s[5], 16):
+            name_at, value, size, info = struct.unpack_from("<IIIB", data, at)
+            if info & 0xF == 2:                # STT_FUNC
+                end = data.index(b"\0", strings[4] + name_at)
+                found.append((value, size, data[strings[4] + name_at:end].decode("ascii", "replace")))
+    found.sort()
+    import shutil
+    import subprocess
+    tool = Path(__file__).resolve().parent / "tic6x" / "bin" / "tic6x-elf-c++filt"
+    filt = str(tool) if tool.exists() else shutil.which("c++filt")
+    if filt and found:
+        names = subprocess.run([filt], input="\n".join(n for _, _, n in found), capture_output=True, text=True)
+        if names.returncode == 0 and len(names.stdout.splitlines()) == len(found):
+            found = [(a, z, n) for (a, z, _), n in zip(found, names.stdout.splitlines())]
+    return found
+
+
+def profile_table(samples, elves, top=25):
+    """Samples counted by function: [(count, share, name)], most first. An address in no ELF given is "(Enaga)"
+    below the app's base and "(app)" above it."""
+    import bisect
+    functions = sorted(f for elf in elves for f in elf_functions(elf))
+    starts = [f[0] for f in functions]
+    counts = {}
+    for pc in samples:
+        i = bisect.bisect_right(starts, pc) - 1
+        if i >= 0 and pc < functions[i][0] + max(functions[i][1], 4):
+            name = functions[i][2]
+        else:
+            name = "(Enaga)" if pc < APP_BASE else "(app)"
+        counts[name] = counts.get(name, 0) + 1
+    total = max(1, len(samples))
+    return [(n, n / total, name) for name, n in sorted(counts.items(), key=lambda kv: -kv[1])][:top]
+
+
 def elf_symbol(path, name):
     """The address of a symbol in a 32-bit little-endian ELF (the firmware's enaga.elf)."""
     data = Path(path).read_bytes()
@@ -457,6 +553,15 @@ def main(argv=None):
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
+    push = sub.add_parser("push", help="a data file to /ENAGA/DATA/<FOLDER>/... (the running app stops)")
+    push.add_argument("local", type=Path)
+    push.add_argument("path", help="where on the card: /ENAGA/DATA/<FOLDER>/...")
+    prof = sub.add_parser("profile", help="sample where the CPU is and count by function")
+    prof.add_argument("--seconds", type=float, default=5.0)
+    prof.add_argument("--interval", type=int, default=1013, help="microseconds between samples (50-16383)")
+    prof.add_argument("--app", type=Path, action="append", default=[], help="the app's app.elf, for its functions")
+    prof.add_argument("--elf", type=Path, help="the firmware's enaga.elf, for Enaga's own functions")
+    prof.add_argument("--top", type=int, default=25)
     run_app = sub.add_parser("run", help="send an app package (APP.ENA) and start it from RAM")
     run_app.add_argument("package", type=Path)
     inst = sub.add_parser("install", help="send an app package and write it to /ENAGA/APPS/<FOLDER>/APP.ENA")
@@ -495,6 +600,18 @@ def run(client, args):
         address = int(args.address, 0) if args.address[:1].isdigit() else elf_symbol(args.elf, args.address)
         for i, word in enumerate(client.peek(address, args.words)):
             print(f"{address + 4 * i:08X}  {word:08X}  {word}")
+    elif args.command == "profile":
+        samples = client.profile_samples(args.seconds, args.interval)
+        elves = [*args.app, *([args.elf] if args.elf else [])]
+        print(f"{len(samples)} samples, every {args.interval} us")
+        for count, share, name in profile_table(samples, elves, args.top):
+            print(f"{share * 100:6.1f} %  {count:6d}  {name}")
+    elif args.command == "push":
+        def shown(sent, total):
+            print(f"\r{sent * 100 // max(1, total):3d} %", end="", file=sys.stderr, flush=True)
+        client.send_file(args.local.read_bytes(), args.path, progress=shown)
+        print(file=sys.stderr)
+        print(f"wrote {args.path}")
     elif args.command in ("run", "install"):
         data = args.package.read_bytes()
         def shown(sent, total):

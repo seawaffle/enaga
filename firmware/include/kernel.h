@@ -31,6 +31,19 @@ extern char _stack_top[];
 #define IRQ_UART0 7                           /* CPU interrupt 7 <- event 38, UART0_INT (MIDI DIN) */
 #define IRQ_GPIO7 9                           /* CPU interrupt 9 <- event 72, GPIO_B7INT (SYNC IN) */
 #define IRQ_AUDIO 8                           /* CPU interrupt 8 <- event 8, EDMA3_0_CC0_INT1 (shadow region 1) */
+#define IRQ_PROFILE 5                         /* CPU interrupt 5 <- event 86, T64P3_TINTALL (the PC sampler, profile.c) */
+
+/* The PC sampler (profile.c), started and read from the debug port */
+#define PROFILE_SAMPLES 8192u
+#define PROFILE_MIN_US  50u
+#define PROFILE_MAX_US  16383u
+extern u32 profile_samples[PROFILE_SAMPLES];
+extern volatile u32 profile_count;
+extern volatile int profile_running;
+extern u32 profile_interval_us;
+void profile_start(u32 interval_us);
+void profile_stop(void);
+void profile_isr(void);
 void irq_init(void);
 void irq_enable(u32 mask);                    /* IER |= mask, remembered for irq_unwind */
 void irq_event_clear(u32 event);              /* EVTCLR: the event's flag */
@@ -131,6 +144,7 @@ void audio_input_reset(void);                 /* back to LINE_STEREO, NORMAL (be
 void audio_silence_now(void);                 /* zero the transmit ring at once (crash paths) */
 void audio_irq_rearm(void);                   /* re-evaluate the EDMA interrupt (after leaving the ISR abnormally) */
 extern volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak;
+extern volatile u32 audio_cycles_smooth, audio_cycles_window, audio_overruns_base;
 extern volatile int audio_in_callback;        /* the app's callback is running, since audio_callback_start (TSC) */
 extern volatile u32 audio_callback_start;
 extern int audio_status, audio_codec_errors;
@@ -202,6 +216,13 @@ void apps_unload(void);                       /* fades the sound, calls stop() (
 const char *apps_receive_begin(const u8 *header, u32 bytes, u32 size);
 const char *apps_receive_data(u32 offset, const u8 *data, u32 bytes);
 const char *apps_receive_end(int install, int run, const char *folder);
+/* Data files from the computer, under /ENAGA/DATA/<folder>/ (card_files.c; the debug port's FILE commands) */
+void apps_stop_for_files(void);                              /* the running app stopped first */
+int card_file_info(const char *path, u32 *size);             /* 1 there (size set), 0 not, < 0 refused */
+const char *card_file_begin(const char *path, u32 size, u32 crc);
+const char *card_file_data(u32 offset, const u8 *data, u32 bytes);
+u32 card_file_next(void);
+const char *card_file_end(void);
 #define APPS_STOP_MS 3000u
 extern volatile int app_stopping;             /* the app's stop() is running, since app_stop_start (TSC) */
 extern volatile u32 app_stop_start;

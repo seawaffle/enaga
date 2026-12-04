@@ -1,0 +1,11 @@
+{
+  "enaga": "0.5.0",
+  "apps": [{
+    "folder": "SUBFOLDR",
+    "name": "Subfolders",
+    "kind": "example",
+    "summary": "Build tool check app.",
+    "description": "Sources in a subfolder, per-file flags.",
+    "build": {"gcc": {"dsp/gain.cpp": ["-DGAIN=3"]}, "cl6x": {"*": ["--opt_for_speed=5"]}}
+  }]
+}

@@ -340,9 +340,37 @@ static void player_run_stereo(const float *restrict d, int x, uint32_t frac, int
     }
 }
 
+/* The same over int16 frames (enaga_sample's data16), scaled to +-1. */
+#define S16 (1.0f / 32768.0f)
+static void player_run_mono16(const int16_t *restrict d, int x, uint32_t frac, int32_t whole, uint32_t part,
+                              float *restrict out, int k) {
+    int i;
+    for (i = 0; i < k; i++) {
+        const int16_t *q = d + x - 1;
+        uint32_t next = frac + part;
+        out[i] = S16 * cubic((float)q[0], (float)q[1], (float)q[2], (float)q[3], (float)(frac >> 8) * (1.0f / 16777216.0f));
+        x += whole + (int32_t)(next < frac);
+        frac = next;
+    }
+}
+static void player_run_stereo16(const int16_t *restrict d, int x, uint32_t frac, int32_t whole, uint32_t part,
+                                float *restrict left, float *restrict right, int k) {
+    int i;
+    for (i = 0; i < k; i++) {
+        const int16_t *q = d + 2 * (x - 1);
+        uint32_t next = frac + part;
+        float t = (float)(frac >> 8) * (1.0f / 16777216.0f);
+        left[i] = S16 * cubic((float)q[0], (float)q[2], (float)q[4], (float)q[6], t);
+        right[i] = S16 * cubic((float)q[1], (float)q[3], (float)q[5], (float)q[7], t);
+        x += whole + (int32_t)(next < frac);
+        frac = next;
+    }
+}
+
 int enaga_sample_player_render(enaga_sample_player *p, float *left, float *right, int n, float rate) {
     const enaga_sample *s = p->sample;
     const float *d = s->data;
+    const int16_t *d16 = s->data16;
     int last = (int)s->frames - 1, stereo = s->channels == 2, i = 0, made = 0;
     int ls = (int)p->loop_start, le = (int)p->loop_end, forward = p->loop == ENAGA_LOOP_FORWARD && le > ls;
     int64_t step;
@@ -356,9 +384,12 @@ int enaga_sample_player_render(enaga_sample_player *p, float *left, float *right
         if (k) {
             int x = (int)(p->position >> 32);
             uint32_t frac = (uint32_t)p->position;
-            if (stereo) player_run_stereo(d, x, frac, (int32_t)(signed_step >> 32), (uint32_t)signed_step, left + i,
-                                          right + i, k);
-            else player_run_mono(d, x, frac, (int32_t)(signed_step >> 32), (uint32_t)signed_step, left + i, k);
+            int32_t whole_step = (int32_t)(signed_step >> 32);
+            uint32_t part_step = (uint32_t)signed_step;
+            if (d16 && stereo) player_run_stereo16(d16, x, frac, whole_step, part_step, left + i, right + i, k);
+            else if (d16) player_run_mono16(d16, x, frac, whole_step, part_step, left + i, k);
+            else if (stereo) player_run_stereo(d, x, frac, whole_step, part_step, left + i, right + i, k);
+            else player_run_mono(d, x, frac, whole_step, part_step, left + i, k);
             p->position += p->direction > 0 ? moved : -moved;
             i += k;
             made += k;
@@ -375,7 +406,13 @@ int enaga_sample_player_render(enaga_sample_player *p, float *left, float *right
         c = c < 0 ? 0 : c > last ? last : c;
         e = e < 0 ? 0 : e > last ? last : e;
         float t = (float)((uint32_t)p->position >> 8) * (1.0f / 16777216.0f);
-        if (stereo) {
+        if (d16 && stereo) {
+            left[i] = S16 * cubic((float)d16[2 * a], (float)d16[2 * b], (float)d16[2 * c], (float)d16[2 * e], t);
+            right[i] = S16 * cubic((float)d16[2 * a + 1], (float)d16[2 * b + 1], (float)d16[2 * c + 1],
+                                   (float)d16[2 * e + 1], t);
+        } else if (d16) {
+            left[i] = S16 * cubic((float)d16[a], (float)d16[b], (float)d16[c], (float)d16[e], t);
+        } else if (stereo) {
             left[i] = cubic(d[2 * a], d[2 * b], d[2 * c], d[2 * e], t);
             right[i] = cubic(d[2 * a + 1], d[2 * b + 1], d[2 * c + 1], d[2 * e + 1], t);
         } else {

@@ -21,6 +21,13 @@ const summary = (f) => ({ length: f.length, max: Math.max(...f), sum: f.reduce((
 
 async function main() {
   const hello = await client.hello();
+  if (process.env.SEND_FILE) {                                     /* a data file, as the Apps page sends one */
+    const target = "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav";
+    const before = await client.fileInfo(target);
+    await client.sendFile(fs.readFileSync(process.env.SEND_FILE), target);
+    out({ result: { hello, before, after: await client.fileInfo(target) } });
+    return;
+  }
   if (process.env.SEND_APP) {                                                      /* an app, run from RAM */
     out({ result: { hello, sent: await client.sendApp(fs.readFileSync(process.env.SEND_APP)) } });
     return;

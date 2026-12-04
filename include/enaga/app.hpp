@@ -21,6 +21,9 @@ inline void log(const char *text) { host().log(text); }
 inline uint32_t ms() { return host().ms(); }
 inline uint32_t audio_load() { return host().audio_load(); }          // per mille of the block budget
 inline uint32_t audio_load_peak() { return host().audio_load_peak(); }
+inline uint32_t audio_load_average() { return host().audio_load_average(); }   // smoothed over about 0.34 s
+inline uint32_t audio_load_max(bool reset = false) { return host().audio_load_max(reset ? 1 : 0); }
+inline uint32_t audio_overruns() { return host().audio_overruns(); }          // since the app started
 
 // Panel LEDs, levels 0 (off) to ENAGA_LED_MAX (enaga_led in abi.h). Main context only: ignored from audio().
 inline void pad_led(int pad, unsigned red, unsigned green, unsigned blue) {

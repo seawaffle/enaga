@@ -11,10 +11,12 @@
 
   const HEADER = [0xF0, 0x7D, 0x45];
   const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10,
-    APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, ERROR: 0x7F };
+    APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, FILE_INFO: 15, FILE_BEGIN: 16, FILE_DATA: 17, FILE_END: 18,
+    ERROR: 0x7F };
   const APP_HEADER = 64, APP_CHUNK = 256;      /* enaga_package_header_t's bytes; APP_DATA's most */
   const SIZE = 128;                            /* the display: 128 x 128, greys 0-15 */
-  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000 };   /* others 2000 */
+  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000,
+    [CMD.FILE_BEGIN]: 10000, [CMD.FILE_END]: 10000 };   /* others 2000 */
 
   /* enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it (only with F1 held) */
   const KEYS = { PUSH_A: 0, PUSH_B: 1, PUSH_C: 2, PUSH_D: 3, PUSH_VALUE: 4, SELECT_LEFT: 8, SELECT_RIGHT: 9,
@@ -52,6 +54,21 @@
       out.push(group.reduce((top, b, k) => top | ((b >> 7) & 1) << k, 0));
       for (const b of group) out.push(b & 0x7F);
     }
+    return out;
+  }
+
+  function crc32(bytes) {                      /* IEEE, as zlib's */
+    let crc = 0xFFFFFFFF;
+    for (const b of bytes) {
+      crc ^= b;
+      for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function ascii(path) {                       /* a card path as 7-bit bytes (the manifest's paths are ASCII) */
+    const out = Array.from(path, (c) => c.charCodeAt(0));
+    if (out.some((c) => c > 0x7E || c < 0x20)) throw new Error("not a plain ASCII path: " + path);
     return out;
   }
 
@@ -116,6 +133,25 @@
         await new Promise((r) => setTimeout(r, 200));
       }
       throw new Error(name + " not running after 15 s");
+    }
+    /* Whether a file is on the card under /ENAGA/DATA/<folder>/: { there, size }. */
+    async fileInfo(path) {
+      const data = await this._ask(CMD.FILE_INFO, ascii(path), true);
+      return { there: data[0] === 1, size: unnumber(data.slice(1, 6)) };
+    }
+    /* A data file to /ENAGA/DATA/<folder>/...: written as <path>.NEW and renamed once its size and CRC are right.
+     * The running app stops first. progress(sent, total). */
+    async sendFile(bytes, path, { progress = null } = {}) {
+      bytes = Array.from(bytes);
+      await this._ask(CMD.FILE_BEGIN, number(bytes.length, 5).concat(number(crc32(bytes), 5), ascii(path)), true);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const answer = await this._ask(CMD.FILE_DATA,
+          number(offset, 5).concat(pack8(bytes.slice(offset, offset + APP_CHUNK))), true);
+        offset = unnumber(answer.slice(0, 5));
+        if (progress) progress(offset, bytes.length);
+      }
+      await this._ask(CMD.FILE_END, [], true);
     }
     /* whether nothing is queued or under way: the time to ask for the next screen */
     idle() { return !this.current && !this.queue.length; }
@@ -194,7 +230,7 @@
     }
   }
 
-  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode, pack8, number, unnumber };
+  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode, pack8, number, unnumber, crc32 };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.EnagaDebug = api;
 })(typeof self !== "undefined" ? self : this);

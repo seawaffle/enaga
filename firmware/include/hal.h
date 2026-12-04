@@ -8,6 +8,7 @@
 #include "hw.h"
 
 int  psc_enable(u32 base, unsigned module);   /* 0 = enabled; -1 = the PSC never completed */
+int  psc_disable(u32 base, unsigned module);  /* clock gated (Disable), the module's state kept; 0, or -1 likewise */
 void pinmux_set(unsigned reg, unsigned nibble, unsigned value);
 void pupd_clear_19_20(void);
 
@@ -62,7 +63,8 @@ extern u32 uart0_rx_bytes, uart0_tx_bytes, uart0_overruns, uart0_ring_lost, uart
 void uart1_init(void);
 void uart1_send(u8 byte);
 int  uart1_poll(void);                /* parses what the MCU sent; returns 1 when a message completed */
-void uart1_irq_start(void);           /* from now on the receive interrupt collects the bytes */
+void uart1_irq_start(void);           /* from now on the EDMA (or, failing that, the receive interrupt) collects the bytes */
+extern int uart1_dma_failed;          /* 1: the EDMA reception never moved, so the receive interrupt took over */
 void uart1_isr(void);
 extern u16 pad_value[16];             /* channels 0-14 pads, 15 battery; 14-bit values */
 extern u8  mcu_info[6];               /* the A1 reply; bytes 3-5 are the MCU version */

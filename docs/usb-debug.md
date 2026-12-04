@@ -55,6 +55,8 @@ Things to know:
 | `run APP.ENA` | sends an app and starts it from the unit's memory (gone after a switch-off) |
 | `install APP.ENA FOLDER [--run]` | sends an app and writes it to `/ENAGA/APPS/FOLDER/APP.ENA` (and starts it) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
+| `push LOCAL PATH` | writes a data file to the card under `/ENAGA/DATA/<FOLDER>/` (only there): written as `PATH.NEW` and renamed once whole. The running app stops first |
+| `profile --app APP.ELF` | where the CPU spends its time, by function, from samples on the unit (below). `--seconds` (5), `--interval US` (1013), `--elf enaga.elf` for Enaga's own functions |
 | `ports` | the MIDI ports the system shows |
 
 Key names are those of `enaga_key` without the prefix: `STEP1`-`STEP16`, `F1`-`F8`, `OK`, `CLR`, `UP`, `DOWN`, `LEFT`,
@@ -218,6 +220,7 @@ output, or play into it as an input), a script can check an app's MIDI and sound
 | `USB_SPEED` | `HIGH` or `FULL` once a computer has configured the unit, else `-` (the USB SPEED setting) |
 | `USB_AUDIO_COST` | what sending audio to the computer costs, in CPU cycles (372 a microsecond): `WRITE` the last audio block's conversion of Main and Out 1-8 into the USB ring (the block's budget is 496,000), `LOAD` the last packet's copy into the USB FIFO (each 1 ms frame, or 125 us microframe at high speed), each with its `PEAK` since the recording started |
 | `BACKSTOP` | the watchdog's backstop for hangs with interrupts off: `ON` once started, `OFF` before that and after a kernel crash or the switch-off; `KICKS` the times the 10 ms tick restarted its timer (about 100 a second; the timer only fires if they stop) |
+| `AUDIO_LOAD_AVERAGE` | the audio load smoothed over about 0.34 s, per mille of the block's time |
 
 The four `USB_DRIVE_...` lines and `USB_ISR` are for work on Enaga's USB DRIVE speed. On a computer, a port on the
 CPU's own USB controller (often the rear ones) can be several times faster for USB DRIVE than one on the chipset's,
@@ -229,6 +232,27 @@ settings during a big copy if they aren't needed.
 `peek` reads words of RAM, the USB controller's wrapper registers and the system configuration registers. Other
 addresses are refused. Give an address (`peek 0xC0001000 4`), or a firmware variable's name with the firmware's
 symbols (`peek log_count --elf enaga.elf`). This is mostly for work on Enaga itself.
+
+## Profile
+
+`profile` samples where the CPU is, on the unit itself, with its caches and memory as they are (the emulator's
+profiles leave out what a cache miss costs). A timer interrupts every `--interval` microseconds (1,013 by default:
+no multiple of the 1,333 us audio block, so the samples don't lock to one place in it) and Enaga records the address
+it interrupted, up to 8,192 samples. The tool then reads them and counts them by function, with the symbols of the
+ELFs given: your app's `app.elf` (in its build folder), and Enaga's `enaga.elf` if you have it. Without one, an
+address counts as `(app)` or `(Enaga)`.
+
+```
+python3 -B tools/usb_debug.py profile --app ~/my-synth/build/app.elf --seconds 5
+5000 samples, every 1013 us
+  41.2 %    2060  kernel_loop
+  30.5 %    1525  synth::Engine::render(float*, unsigned long)
+   ...
+```
+
+The sampling interrupt reaches into your `audio()`, so its code shows where it runs. Enaga's own interrupt handlers
+run with interrupts off, so their time shows at the address they return to, most often `kernel_loop`, where the
+main loop sleeps between passes. 8,192 samples at the default interval take 8.3 s; a longer run stops there.
 
 ## The protocol
 
@@ -252,6 +276,11 @@ bytes, a 14-bit value in 2.
 | `0B` | APP_BEGIN <size: 5> enc(header: 64) | `0B`: the running app stops, the header is checked |
 | `0C` | APP_DATA <offset: 5> enc(up to 256 bytes) | `0C` <next offset: 5>: the package's bytes, in order |
 | `0D` | APP_END <flags> [folder] | `0D` once the CRC is right; flags: 1 install as /ENAGA/APPS/<folder>/APP.ENA, 2 start |
+| `0F` | FILE_INFO <path> | `0F` <1 there, 0 not> <size: 5>, for a path under /ENAGA/DATA/<folder>/ (protocol 8) |
+| `10` | FILE_BEGIN <size: 5> <crc: 5> <path> | `10`: a file of that size and CRC-32 follows for the path, which must be under /ENAGA/DATA/<folder>/, with no `.` or `..` parts; the running app stops first |
+| `11` | FILE_DATA <offset: 5> enc(up to 256 bytes) | `11` <next offset: 5>: its bytes, in order |
+| `12` | FILE_END | `12` once its size and CRC are right; it is written as `<path>.NEW` and only then renamed, so a transfer cut short leaves no half file |
+| `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
 bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`

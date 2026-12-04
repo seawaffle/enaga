@@ -11,7 +11,17 @@
  * level raise the character time-out interrupt four character times (86 us) after the last one (SPRUH79C
  * 30.2.5.3.1), and the MCU's 3-byte messages come about 240 us apart, so it is one interrupt a message instead of
  * one a byte: on the emulator, 4,194 a second against 12,582, and main-loop passes 4,888 against 12,766. A
- * burst still has 8 bytes of FIFO before an overrun. */
+ * burst still has 8 bytes of FIFO before an overrun.
+ *
+ * From uart1_irq_start on, the bytes come by EDMA instead (the review's E3, step 2): UART1's receive event (EDMA3_0
+ * event 12, raised with FCR's DMAMODE1 set when the FIFO's level reaches the trigger, here 1) moves each byte into
+ * dma_ring, 8 KiB (650 ms of the MCU's traffic), through PaRAM set 12 relinked from set 68 at the end, so it goes
+ * round for ever. No UART interrupt is taken; uart1_poll, each main-loop pass (at least every audio block), takes
+ * what the channel's destination address has passed, after invalidating the cache over it (the EDMA writes behind
+ * the cache). So the panel's 4,200 messages a second wake the CPU not at all. A main loop held up for more than the
+ * ring's 650 ms loses the oldest bytes unseen (the parser resynchronises at the next status byte). If bytes wait in
+ * the FIFO while the ring doesn't move for 5 ms (the event never came: not seen on the emulator, untried on a unit),
+ * it goes back to the interrupt at trigger 8 and says so in uart1_dma_failed, which the kernel logs. */
 #define UART_RBR  0x00
 #define UART_THR  0x00
 #define UART_IER  0x04
@@ -36,6 +46,7 @@ u32 uart1_rx_bytes;                      /* every byte the receiver delivered, m
 u32 uart1_overruns;                      /* LSR OE seen: bytes lost in the receive FIFO */
 u32 uart1_ring_lost;                     /* bytes dropped because the ring was full */
 u8 uart1_rx_last;
+int uart1_dma_failed;                    /* 1: the EDMA reception never moved, so the receive interrupt took over */
 int uart1_loopback_ok;                   /* the receiver self-test at set-up: a byte sent in internal loopback came back */
 void (*pad_callback)(int channel, unsigned value);
 static int loopback_test(void);
@@ -98,6 +109,20 @@ static u8 ring[RING];
 static volatile u32 ring_head, ring_tail;      /* head: written by the receiver; tail: by uart1_poll */
 static int irq_on;
 
+#define DMA_RING     8192u                     /* bytes, a power of two */
+#define DMA_EVENT    12u                       /* UART1 receive (SPRS590 table 6-12): channel and PaRAM set 12 */
+#define DMA_RELOAD   68u                       /* its copy for the relink (audio has 0, 1 and 64-67) */
+#define PARAM(n)     (EDMA + 0x4000 + 0x20 * (n))
+#define EDMA_EMCR    (EDMA + 0x0308)
+#define EDMA_DRAE1   (EDMA + 0x0348)
+#define EDMA_S1_EECR (EDMA + 0x2228)
+#define EDMA_S1_EESR (EDMA + 0x2230)
+#define EDMA_S1_SECR (EDMA + 0x2240)
+static u8 dma_ring[DMA_RING] __attribute__((aligned(128)));
+static u32 dma_tail;                           /* the next byte of dma_ring to take */
+static int dma_on;
+static u32 dma_stuck_since;                    /* wall_cycles when bytes were first seen waiting, the ring still; 0: not */
+
 static void drain(void)                        /* the FIFO into the ring */
 {
     u32 lsr;
@@ -112,17 +137,81 @@ static void drain(void)                        /* the FIFO into the ring */
 
 void uart1_isr(void) { drain(); }
 
-void uart1_irq_start(void)                     /* call with interrupts off; the caller enables the CPU interrupt */
+static void irq_mode(void)                     /* reception by the receive interrupt, at trigger 8 */
 {
     drain();
     REG32(UART1 + UART_IER) = 1;               /* received data available */
     irq_on = 1;
 }
 
+static void rx_param(u32 n)                    /* a byte an event from RBR into the ring, round and round */
+{
+    REG32(PARAM(n) + 0x00) = 0;                /* OPT: A-synchronised, increments, no completion interrupt */
+    REG32(PARAM(n) + 0x04) = UART1 + UART_RBR;
+    REG32(PARAM(n) + 0x08) = DMA_RING << 16 | 1;            /* BCNT bytes, ACNT 1 */
+    REG32(PARAM(n) + 0x0C) = (u32)dma_ring;
+    REG32(PARAM(n) + 0x10) = 1u << 16;         /* SRCBIDX 0 (RBR each time), DSTBIDX 1 */
+    REG32(PARAM(n) + 0x14) = DMA_RING << 16 | (0x4000u + 0x20u * DMA_RELOAD);   /* LINK: the reload copy */
+    REG32(PARAM(n) + 0x18) = 0;
+    REG32(PARAM(n) + 0x1C) = 1;                /* CCNT 1 */
+}
+
+void uart1_irq_start(void)                     /* call with interrupts off; the caller enables the CPU interrupt */
+{
+    cache_wbinv(dma_ring, DMA_RING);           /* no dirty line of it (BSS zeroed by the CPU) may land on the EDMA's bytes */
+    rx_param(DMA_EVENT);
+    rx_param(DMA_RELOAD);
+    REG32(UART1 + UART_IER) = 0;
+    REG32(EDMA_DRAE1) |= 1u << DMA_EVENT;      /* the channel in the DSP's shadow region, as audio's */
+    REG32(EDMA_S1_SECR) = 1u << DMA_EVENT;
+    REG32(EDMA_EMCR) = 1u << DMA_EVENT;
+    REG32(EDMA_S1_EESR) = 1u << DMA_EVENT;
+    dma_tail = 0;
+    dma_stuck_since = 0;
+    dma_on = 1;
+    drain();                                   /* the FIFO empty, then DMA mode at once (a byte takes 21.5 us), so the */
+    REG32(UART1 + UART_FCR) = 0x09;            /* first level rise is the event's: FIFO on, DMAMODE1, trigger 1 */
+}
+
+static void dma_take(u32 from, u32 to)         /* dma_ring[from, to) into the ring */
+{
+    cache_inv(dma_ring + from, to - from);
+    for (; from < to; from++) {
+        if (ring_head - ring_tail < RING) ring[ring_head++ % RING] = dma_ring[from];
+        else uart1_ring_lost++;
+    }
+}
+
+static void dma_poll(void)
+{
+    u32 head = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING, lsr;
+    if (head != dma_tail) {
+        if (head < dma_tail) {                 /* round the end */
+            dma_take(dma_tail, DMA_RING);
+            dma_tail = 0;
+        }
+        dma_take(dma_tail, head);
+        dma_tail = head;
+        dma_stuck_since = 0;
+        return;
+    }
+    lsr = REG32(UART1 + UART_LSR);
+    if (lsr & LSR_OE) uart1_overruns++;
+    if (!(lsr & LSR_DR)) { dma_stuck_since = 0; return; }
+    if (!dma_stuck_since) { dma_stuck_since = wall_cycles() | 1; return; }   /* wall time: the CPU sleeps meanwhile */
+    if (wall_cycles() - dma_stuck_since < 5 * TICKS_PER_MS) return;
+    REG32(EDMA_S1_EECR) = 1u << DMA_EVENT;     /* the event never came: the interrupt instead */
+    dma_on = 0;
+    uart1_dma_failed = 1;
+    REG32(UART1 + UART_FCR) = 0x81;
+    irq_mode();
+}
+
 int uart1_poll(void)
 {
     int completed = 0;
-    if (!irq_on) drain();
+    if (dma_on) dma_poll();
+    else if (!irq_on) drain();
     while (ring_tail != ring_head) {
         u8 b = ring[ring_tail % RING];
         ring_tail++;

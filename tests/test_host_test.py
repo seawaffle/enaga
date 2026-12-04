@@ -1,6 +1,7 @@
 """tools/host_test.py, the PC tests for app developers: an app folder's tests built with its sources, the DSP
 library and the stand-in host table, and run. A passing test, a failing one, a crash and one that does not compile
-each give the status and report they should; the stand-in host's log, MIDI and clock work; and the sampler
+each give the status and report they should; the stand-in host's log, MIDI, clock, placed ticks and in-memory
+card work; and the sampler
 example's own tests pass (with the sanitizers too). Needs only the PC's g++ and gcc.
 
     python3 -B -m unittest tests.test_host_test
@@ -79,6 +80,101 @@ int main() {
 }
 """
 
+CARD = """#include <enaga/testing.hpp>
+#include <enaga/clock.hpp>
+#include <enaga/files.hpp>
+#include <enaga/wav.hpp>
+#include <cstring>
+using namespace enaga::testing;
+namespace files = enaga::files;
+
+struct Loaded {
+    int32_t result = 1;
+    void done(int32_t r) { result = r; }
+};
+
+int main() {
+    Checks t;
+    char buffer[64] = {};
+    t.check("no card at first", files::read_all("/SAMPLES/A.TXT", buffer, sizeof buffer) == ENAGA_FILE_NO_CARD);
+    card_file("/SAMPLES/Kick.txt", {'k', 'i', 'c', 'k'});
+    t.check("a file put on the card reads back, any case",
+            files::read_all("/samples/KICK.TXT", buffer, sizeof buffer) == 4 && std::memcmp(buffer, "kick", 4) == 0);
+    t.check("saves in the data folder", files::save("/ENAGA/DATA/TEST/P.BIN", "abc", 3) == ENAGA_FILE_OK);
+    t.check("which the test reads", card_contents("/ENAGA/DATA/TEST/P.BIN") == std::vector<uint8_t>({'a', 'b', 'c'}));
+    t.check("not outside its areas", files::save("/ENAGA/APPS/X.BIN", "abc", 3) == ENAGA_FILE_DENIED);
+    t.check("a bad path", files::save("/SAMPLES/../X", "a", 1) == ENAGA_FILE_BAD_PATH);
+    files::Info info;
+    t.check("info", files::info("/SAMPLES/KICK.TXT", info) == ENAGA_FILE_OK && info.size == 4
+            && std::strcmp(info.name, "Kick.txt") == 0);
+
+    Loaded loaded;
+    t.check("a load is queued", files::load<&Loaded::done>("/SAMPLES/KICK.TXT", buffer, sizeof buffer, &loaded) == 0);
+    t.check("and waits", loaded.result == 1 && pending_files() == 1);
+    t.check("until the test runs it", run_files() == 1 && loaded.result == 4);
+
+    // A WAV through wav::Loader: its requests run as the test pumps them.
+    std::vector<uint8_t> wav = {'R','I','F','F', 44,0,0,0, 'W','A','V','E', 'f','m','t',' ', 16,0,0,0, 1,0, 1,0,
+                                0x80,0xBB,0,0, 0,0x77,1,0, 2,0, 16,0, 'd','a','t','a', 8,0,0,0, 0,0x40, 0,0xC0, 0,0, 0,0};
+    card_file("/SAMPLES/S.WAV", wav);
+    enaga::wav::Loader loader;
+    enaga::dsp::Sample sample;
+    t.check("a WAV load starts", loader.load<&Loaded::done>("/SAMPLES/S.WAV", sample, &loaded) == ENAGA_FILE_OK);
+    while (pending_files()) run_files(1);
+    t.check("and ends with its frames", loaded.result == 4 && sample.frames() == 4 && sample.data()[0] == 0.5f
+            && sample.data()[1] == -0.5f);
+
+    // Listing.
+    struct Lister {
+        std::vector<std::string> names;
+        int32_t result = 0;
+        void entry(const files::Info &i) { names.push_back(i.name); }
+        void done(int32_t r) { result = r; }
+    } lister;
+    files::list<&Lister::entry, &Lister::done>("/SAMPLES", &lister);
+    run_files();
+    t.check("a list", lister.result == 2 && lister.names.size() == 2);
+
+    // A recording stream, then playing it back.
+    std::vector<uint8_t> ring(4096);
+    files::Stream rec;
+    t.check("a recording opens", rec.create("/RECORD/TAKE.RAW", 4, ring.data(), 4096) >= 0);
+    t.check("takes bytes", rec.write("12345678", 8) == 8);
+    t.check("closes with its header", rec.close("HEAD", 4) == ENAGA_FILE_OK);
+    t.check("which is on the card", card_contents("/RECORD/TAKE.RAW")
+            == std::vector<uint8_t>({'H','E','A','D','1','2','3','4','5','6','7','8'}));
+    files::Stream play;
+    t.check("plays from an offset", play.open("/RECORD/TAKE.RAW", 4, ring.data(), 4096) >= 0 && play.ready());
+    starve_streams(true);
+    t.check("a starved stream gives nothing", play.read(buffer, 4) == 0 && play.status().underruns == 1);
+    starve_streams(false);
+    t.check("then the bytes", play.read(buffer, 8) == 8 && std::memcmp(buffer, "12345678", 8) == 0);
+    t.check("and ends", play.status().state == ENAGA_STREAM_ENDED);
+    play.close();
+
+    // Failures.
+    fail_card(ENAGA_FILE_CARD_ERROR);
+    t.check("a failing card", files::read_all("/SAMPLES/KICK.TXT", buffer, sizeof buffer) == ENAGA_FILE_CARD_ERROR);
+    fail_card(0);
+    files::File f("/SAMPLES/KICK.TXT", ENAGA_FILE_READ);
+    Loaded read;
+    f.read<&Loaded::done>(buffer, 4, &read);
+    f.close();
+    run_files();
+    t.check("a read on a closed handle is cancelled", read.result == ENAGA_FILE_CANCELLED);
+    remove_card();
+    t.check("a removed card", files::read_all("/SAMPLES/KICK.TXT", buffer, sizeof buffer) == ENAGA_FILE_NO_CARD);
+    insert_card();
+    t.check("put back, its files are there", files::read_all("/SAMPLES/KICK.TXT", buffer, sizeof buffer) == 4);
+
+    // A tick placed on a frame.
+    place_tick(7, 33);
+    enaga::clock::Tick ticks[4];
+    t.check("a placed tick", enaga::clock::ticks(ticks, 4) == 1 && ticks[0].tick == 7 && ticks[0].frame == 33);
+    return t.finish();
+}
+"""
+
 
 def wav_22050():
     import struct
@@ -134,6 +230,15 @@ class HostTest(unittest.TestCase):
             r = self.run_tool(app)
             self.assertEqual(r.returncode, 2)
             self.assertIn("no tests in", r.stderr)
+
+    def test_the_card_in_memory_and_placed_ticks(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = self.make_app(d, card=CARD)
+            for args in ([], ["--sanitize"]):
+                with self.subTest(args=args):
+                    r = self.run_tool(app, *args)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn("1 of 1 passed", r.stdout)
 
     def test_the_sampler_examples_tests(self):
         for args in ([], ["--sanitize"]):

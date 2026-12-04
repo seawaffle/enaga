@@ -51,6 +51,14 @@ void enaga_oscillator_add(enaga_oscillator *o, float *restrict out, int n, int w
         }
         break;
     }
+    case ENAGA_WAVE_SQUARE: {               /* plain: +1 then -1, no correction, no DC removed */
+        width = enaga_clamp(width, 0.05f, 0.95f);
+        for (i = 0; i < n; i++) {
+            out[i] += level * (enaga_unipolar(p) < width ? 1.0f : -1.0f);
+            p += dp;
+        }
+        break;
+    }
     case ENAGA_WAVE_TRIANGLE:
         for (i = 0; i < n; i++) {
             float x = enaga_unipolar(p), y = 4.0f * x - 1.0f;
@@ -220,6 +228,7 @@ void enaga_oscillator_sync_add(enaga_oscillator *o, float *carry, const enaga_os
     switch (wave) {
     case ENAGA_WAVE_SAW: SYNC_LOOP(NAIVE_SAW, 0, -2.0f) break;
     case ENAGA_WAVE_PULSE:
+    case ENAGA_WAVE_SQUARE:             /* synced, a plain square's jumps would alias badly: the pulse instead */
         dc = 1.0f - 2.0f * width;       /* DC removed, as enaga_oscillator_add's pulse */
         SYNC_LOOP(NAIVE_PULSE, 1, 2.0f)
         break;
