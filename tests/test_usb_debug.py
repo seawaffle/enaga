@@ -248,9 +248,9 @@ class RemoteInput(Emulated):
         self.assertEqual(self.log()[-1], "K32 1")
         self.assertEqual(self.emu.word("remote_active"), 1)
         self.client.messages(0)                                          # the HELLO answers are not left waiting
-        self.transport.run_ms(4000)
+        self.transport.run_ms(3500)                                      # the last HELLO up to 1.25 s before: < 5 s
         self.assertEqual(self.log()[-1], "K32 1")
-        self.transport.run_ms(1500)                                      # 5 s without a request: let go
+        self.transport.run_ms(2000)                                      # 5 s without a request: let go
         self.assertEqual(self.log()[-1], "K32 0")
         self.assertEqual(self.emu.word("remote_active"), 0)
 

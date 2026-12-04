@@ -45,6 +45,21 @@ static u16 remote_pads;                      /* pads held */
 int remote_active;
 u32 kernel_drawn;
 
+static void log_clock(void)                  /* "CLOCK 24000 KHZ": TIMER64P0's input as measured, or "CLOCK TSC" */
+{
+    char line[] = "CLOCK 000000 KHZ";
+    u32 k = wall_khz, i;
+    if (!k) { log_line("CLOCK TSC"); return; }
+    for (i = 11; i >= 6; i--) { line[i] = (char)('0' + k % 10); k /= 10; }
+    for (i = 6; line[i] == '0' && i < 11; i++) ;
+    if (i > 6) {                              /* no leading zeros */
+        u32 j = 6;
+        while (line[i]) line[j++] = line[i++];
+        line[j] = 0;
+    }
+    log_line(line);
+}
+
 static void log_cache(u32 was, u32 now)     /* "CACHE 443 00>444 FF": L2, L1P, L1D modes and DDR MARs */
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -565,8 +580,10 @@ void main(void)
     irq_global_enable();                      /* audio blocks start being serviced (silence until an app) */
     log_line("ENAGA " ENAGA_VERSION " " ENAGA_BUILD);
     log_cache(cache_entry_config(), cache_config());   /* the second line: hardware.md "Checks on a unit" step 2 */
+    log_clock();
     log_line(device_name);
     watchdog_start();
+    sleep_setup();                            /* from here IDLE powers the megamodule down (timer.c) */
     last_input = timer_ms();
     if (apps_boot(boot_menu, why, sizeof why)) menu_open(why);
     kernel_loop();

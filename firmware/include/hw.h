@@ -18,6 +18,7 @@ typedef unsigned long long u64;
 #define SYSCFG1  0x01E2C000u          /* PUPD_ENA at +0x0C */
 #define GPIO     0x01E26000u
 #define TIMER0   0x01C20000u          /* TIMER64P0 */
+#define PDCCMD   0x01810000u          /* the megamodule's power-down controller (SPRUFK5A 9.3) */
 #define TIMER2   0x01F0C000u          /* TIMER64P2: the backstop's period (timer.c, watchdog.c) */
 #define SPI1     0x01F0E000u
 #define UART0    0x01C42000u          /* MIDI DIN */
