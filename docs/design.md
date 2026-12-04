@@ -4016,3 +4016,11 @@ documented, not warned about on the unit; each firmware checked on the emulator 
   clean start too.
 - `test_clock` failed with the 239 KB copy in the BSS: a real clock bug the layout exposed (fixed on main, b09c831).
 - **Not yet:** a unit (session 17 is staged with the PRU app, not this). The users' page: website/docs/users/stock.md.
+
+### stock-switch rebased onto main (2026-12-04)
+
+For the bundled unit session 17. Rebased onto main at 55a24d2 (one conflict in `main`: `stock_boot` and the new
+`psc_disable` of SPI0, both kept). The hand-over now also puts back what main added since: `profile_stop()`
+(TIMER64P3), PDCCMD to `0x0000FFFF` (idle sleep), and SPI0's power module on (Enaga switches it off; stock saves its
+settings to the flash and may expect the bootloader's state). UART1's EDMA event is cleared with the other events
+(EECR), and stock sets UART1 up itself. `test_stock` passes on the rebased branch.

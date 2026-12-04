@@ -729,6 +729,11 @@ void stock_start(void)
     REG32(TIMER2 + 0x20) = 0;                 /* the backstop's timer stopped, its exception masked, every */
     REG32(TIMER2 + 0x24) = 0;                 /* event flag clear */
     for (i = 0; i < 4; i++) { REG32(0x018000C0u + 4 * i) = ~0u; REG32(0x01800040u + 4 * i) = ~0u; }
+    profile_stop();                           /* TIMER64P3, the PC sampler (profile.c) */
+    REG32(PDCCMD) = 0x0000FFFFu;              /* IDLE as at reset, not powering the megamodule down (timer.c) */
+    if (!module_on(PSC0, PSC0_SPI0)) module_set(PSC0, PSC0_SPI0, 3);   /* the flash, which Enaga switched off and
+                                                 stock saves its settings to, on as the bootloader leaves it.
+                                                 UART1's EDMA event goes off with the others below (EECR) */
     load_pru();
     REG32(MCASP0_GBLCTL) = 0;
     if (module_on(PSC1, PSC1_USB0)) {         /* USB0: the computer sees the unit leave, then the module through */
