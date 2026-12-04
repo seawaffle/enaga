@@ -1,6 +1,7 @@
 Draft notes for the release after 0.5.0, kept as changes land (docs/design.md, "Release notes for app authors").
 At the release, rename this file to the tag (`v0.x.y.md`), which `release.yml` publishes, write its opening, and start
-a new `next.md`.
+a new `next.md`. Also at the release: switch the site's developer guides (website/docs/developers/) to `enaga ...`
+commands, as docs/getting-started.md already is; until then they describe the 0.5.0 SDK, which has no `enaga`.
 
 **What has been tested on a unit.** Nothing in this list yet: all of it was tested on the emulator and in the test
 suite. docs/hardware.md steps 42 and 43 are the unit checks.
@@ -14,6 +15,10 @@ suite. docs/hardware.md steps 42 and 43 are the unit checks.
   to its folder. Files already there are kept.
 
 ## For app developers
+
+- **The `enaga` command** at the top of the SDK runs its tools: `enaga new`, `build`, `test`, `install`, `send`,
+  `unit log` and the rest; `enaga` alone lists them with the script each runs, and `enaga doctor` checks the set-up.
+  The scripts still work as before.
 
 - **The app interface is now version 1** (`ENAGA_ABI_VERSION`): apps built for 0.5.0 must be rebuilt, and Enaga
   says `APP ABI MISMATCH` for an old one. The pushes are numbered to match the knobs (`ENAGA_KEY_PUSH_A` is 0),

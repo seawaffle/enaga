@@ -51,9 +51,9 @@ Outside this repository, the SDK has what building needs (`docs/getting-started.
 an app on the card). Here, or in the SDK:
 
 ```sh
-python3 -B tools/build_app.py examples/tone                 # -> build/apps/tone/APP.ENA
-python3 -B tools/build_app.py DIR -o /media/card/ENAGA/APPS/NAME/APP.ENA --name "MY SYNTH" --app-version 3
-python3 -B tools/build_app.py ~/my-app                      # outside Enaga's folder -> ~/my-app/build/APP.ENA
+enaga build examples/tone                 # -> build/apps/tone/APP.ENA (enaga runs tools/build_app.py)
+enaga build DIR -o /media/card/ENAGA/APPS/NAME/APP.ENA --name "MY SYNTH" --app-version 3
+enaga build ~/my-app                      # outside Enaga's folder -> ~/my-app/build/APP.ENA
 ```
 
 Every `*.cpp` and `*.c` file in the directory and its subfolders (but `build/`, `tests/` and hidden ones) is

@@ -43,6 +43,10 @@ Things to know:
 
 ## Commands
 
+`enaga unit COMMAND` runs these (`enaga unit log`, `enaga unit screen shot.png`): it is the same as
+`python3 -B tools/usb_debug.py COMMAND`, which the examples below use. `enaga send` and `enaga install` build an app
+folder first and then send it.
+
 | Command | Does |
 |---|---|
 | `log` | the log: the last 32 lines at once, then each new line as it is logged, until Ctrl-C. `--out FILE` also writes the lines to FILE |

@@ -26,6 +26,15 @@ tar -xf enaga-toolchain-v0.5.0-linux-x86_64.tar.xz -C enaga-sdk-v0.5.0/tools
 You should now have `enaga-sdk-v0.5.0/tools/tic6x/bin/tic6x-elf-g++`. The SDK and the toolchain are the same
 version as the firmware, and an app needs firmware of the same version: the interface is provisional until 1.0.
 
+The SDK's `enaga` command runs its tools. Put the SDK's folder on your PATH (add the line to `~/.bashrc` to keep
+it), and check what's set up:
+
+```sh
+export PATH="$PWD/enaga-sdk-v0.5.0:$PATH"
+enaga doctor
+enaga                  # every command, and the script each one runs
+```
+
 The compiler's source is published next to it (`enaga-toolchain-<version>-source.tar`, with how it was built).
 To build it yourself instead, use `build_tic6x_binutils.sh`, then `build_tic6x_gcc.sh`, from that archive or
 the repository's `tools/`. That needs flex, bison and a C++ compiler, and takes 20-30 minutes. Point
@@ -33,12 +42,14 @@ the repository's `tools/`. That needs flex, bison and a C++ compiler, and takes 
 
 ## 2. Make your app
 
-Copy the template to a folder of your own, anywhere. Its name becomes the app's name in the Enaga menu, in
+Make a folder for it, anywhere, from the SDK's template. Its name becomes the app's name in the Enaga menu, in
 upper case (`my-synth` shows as MY-SYNTH), unless you give the build another (step 3):
 
 ```sh
-cp -r enaga-sdk-v0.5.0/template ~/my-synth
+enaga new ~/my-synth
 ```
+
+(That copies `template/` and puts the folder's name in its `enaga-app.json`: `cp -r` of the template works too.)
 
 `app.cpp` is a small synth with one voice: the pads and MIDI notes play it, and knobs A-D set its wave, attack,
 release and level. Every `.cpp` and `.c` file in the folder is part of the app. `icon.txt` is its icon in the menu,
@@ -47,10 +58,10 @@ release and level. Every `.cpp` and `.c` file in the folder is part of the app. 
 ## 3. Build it
 
 ```sh
-python3 enaga-sdk-v0.5.0/tools/build_app.py ~/my-synth
+enaga build ~/my-synth
 ```
 
-This writes `~/my-synth/build/APP.ENA`, the package you put on the card. Warnings stop the build
+This runs the SDK's `tools/build_app.py` and writes `~/my-synth/build/APP.ENA`, the package you put on the card. Warnings stop the build
 (`-Werror`). `--name "MY SYNTH"` sets the name shown in the menu (up to 23 characters). `--checks` builds a
 debugging version that stops at the first null or misaligned pointer your code uses, with the file and line as
 the reason on Enaga's status page (docs/api.md, "Null pointers").
@@ -79,7 +90,9 @@ mkdir -p /media/$USER/SDCARD/ENAGA/APPS/MYSYNTH
 cp ~/my-synth/build/APP.ENA /media/$USER/SDCARD/ENAGA/APPS/MYSYNTH/
 ```
 
-(Your card's mount point may differ.) Eject the card, put it back in the SmplTrek and switch on. Enaga starts the
+(Your card's mount point may differ.) Eject the card, put it back in the SmplTrek and switch on. Or, with the unit
+on USB and `pip install python-rtmidi` done, `enaga install ~/my-synth MYSYNTH` builds it, writes it to the card
+and starts it, with no card swap (`enaga send` runs it from memory instead). Enaga starts the
 last app that ran (or the only one installed). **F1 + POWER** opens the menu: choose MY-SYNTH and press OK. Play
 a pad.
 
@@ -117,7 +130,7 @@ up each release by itself, within about six hours.
 
 1. Edit `enaga-app.json` in your app's folder (the template has one): the `folder` and `name` above, a `summary`
    and a `description`, and optionally a `thumbnail` PNG. `"enaga"` is this SDK's release (`VERSION`), the oldest
-   Enaga your app runs on. `python3 enaga-sdk-v0.5.0/tools/release_app.py --check` checks it.
+   Enaga your app runs on. `enaga release --check`, in the app's folder, checks it.
 2. Push the folder to a public GitHub repository, with the template's `.github/workflows/release.yml`.
 3. Give the repository the topic `enaga-app` (on GitHub: the gear beside About).
 4. Tag a version and push it: `git tag v1.0.0`, then `git push --tags`. The workflow builds the app with this SDK
@@ -133,12 +146,12 @@ details: every field, what the page checks, and which releases of Enaga an app i
   instrument (eight voices, filters, effects, patches on the card). `examples/sampler`: WAV files on the pads,
   trimmed and tuned on a waveform, with its sound tested on a PC. `examples/recorder`: the input recorded to WAV
   files in `/RECORD` (`wav::Writer`).
-- To test sound code on your PC: put tests in a `tests/` folder in your app and run
-  `python3 -B tools/host_test.py ~/my-app`. It needs only g++ and gcc. `docs/api.md`, "Testing on a PC", has the
+- To test sound code on your PC: put tests in a `tests/` folder in your app and run `enaga test ~/my-app` (the
+  SDK's `tools/host_test.py`). It needs only g++ and gcc. `docs/api.md`, "Testing on a PC", has the
   helpers, and `examples/sampler/tests/engine.cpp` is an example.
-- To see into your app on the unit: `tools/usb_debug.py` follows the log (your `enaga::log` lines) as it happens,
-  takes screenshots, and presses keys, knobs and pads from the computer or a script. `docs/usb-debug.md` has the
-  guide.
+- To see into your app on the unit: `enaga unit log` follows the log (your `enaga::log` lines) as it happens;
+  `enaga unit screen shot.png`, `press`, `turn`, `pad` and `profile` take screenshots, work the controls and show
+  where the time goes (the SDK's `tools/usb_debug.py`). `docs/usb-debug.md` has the guide.
 - To run whole apps without a unit: the emulator is public, in
   [smpltrek-re](https://github.com/seawaffle/smpltrek-re). With a clone of it and of Enaga's repository
   (its README, ["Testing without a unit"](https://github.com/seawaffle/enaga#testing-without-a-unit)),
