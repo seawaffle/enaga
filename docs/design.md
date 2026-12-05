@@ -3643,7 +3643,7 @@ A review of the code (static reading only) listed tasks; these are the small one
   times, 86 us), so each message ends in a time-out interrupt. On the emulator, which models the time-out, with
   the panel stream on: 4,194 interrupts a second against 12,582, main-loop passes 4,888 against 12,766, every byte
   and message kept, no overrun. `test_the_panel_stream_takes_one_interrupt_a_message` (test_e1.py). Fewer would
-  need reception by EDMA. Not yet run on a unit: a session should read `uart1_overruns` with pads in use.
+  need reception by EDMA. Run on a unit with EDMA: unit session 17 (below).
 - **Compiler notes for developers** in `docs/api.md`: cl6x 8.5.0's `-O3` miscompile of float bit comparisons
   through `memcpy`, and GCC 13.3's internal compiler error at `-O2 -funroll-loops` with the `optimize("O1")`
   attribute as the workaround. The GCC crash reproduces with this toolchain on every run, on an app's source with
@@ -3880,7 +3880,7 @@ count, the buffer's address, capacity, interval); the samples come back through 
 bulk command was needed. `usb_debug.py profile` maps them to functions from the ELFs given (its own ELF reader, so
 the SDK needs no nm), C++ names through c++filt when one is at hand. Tests (`tests/test_usb_debug.py`, `Profile`):
 an app spinning a third of each block shows 20-45 % of its samples in its `audio()`, the rest mostly `kernel_loop`;
-the interval holds to 2 % against emulated time; a full buffer stops the sampler. On a unit it is still to be tried.
+the interval holds to 2 % against emulated time; a full buffer stops the sampler. On a unit: unit session 17 (below).
 
 ### SPI0 switched off (2026-12-04)
 
@@ -3975,3 +3975,38 @@ them) with the docs moving to `enaga`.
   (noted in docs/release-notes/next.md).
 - Tests: `tests/test_cli.py` (the list, each command's script, `test`'s choice, new + build) and `test_sdk.py`
   (the SDK's own copy: executable, app commands only, new + build from the extracted SDK).
+
+### Unit session 17 (2026-12-05)
+
+Build `4f060a6` (branch `session-17`: the stock switch and the emulator's readings, `firmware/kernel/readings.c`).
+Findings in the session's folder; the readings went to the emulator agent.
+
+- **UART1 by EDMA (step 44):** no `UART1 DMA FAILED`, the panel's interrupt count stayed 0 through a minute of pads,
+  pads and velocity as before. `uart1_overruns` read 1 and stayed 1: the FIFO overflows at every boot while
+  start-up mounts the card, before anyone reads it (main.c's comment said as much). `uart1_irq_start` now zeroes
+  the count after its first drain, so it counts only losses once Enaga listens.
+- **Sleep and timers (step 42):** the timer input is 24.00005 MHz against the codec's clock over 60 s, the tick is
+  PRD12 + 1, TIM12 runs through the sleep and TSCL stops and carries on (6.9 % of the CPU clock awake with TONE
+  silent). Waking costs about 1.8 us at the tick. `UPTIME_MS` kept to the computer's clock within 2 ms in 60 s.
+- **The profiler (step 43):** 4,942 and 8,192 samples, the sound clean. Most samples were in `kernel_loop`, the
+  main loop asleep; the synth's DSP library functions came out as `$C$L80` and the like. Two fixes in
+  `usb_debug.py`: the TI compiler's local labels (`$C$...`, typed FUNC) are left out, and its functions with no
+  size (the library's static `reverb_chunk`) run to the next symbol; and a label after the kernel loop's IDLE,
+  `kernel_idle`, lets the table say `(idle)`. Its samples include Enaga's interrupt handlers that woke the loop,
+  which run with interrupts off (docs/usb-debug.md "Profile"). The emulator returns from an interrupt in the
+  sleep to `kernel_idle` (`test_usb_debug.py` Profile: more than 30 % `(idle)`); the unit is still to show it.
+- **Cache costs:** L1D hit 5 cycles, L2 18, DDR 143, a dirty eviction 201, a store miss 187. The rings app: `rings_together`
+  36 % of samples against `rings_apart` 3 %, load 40 %.
+- **A read of a switched-off module** (UART2) costs what a read of a running one does, from the DSP and a PRU.
+- **USB off:** USB0VBUSSENSE follows the cable with the module gated; GP3[7] read 0 throughout. No meter, so no
+  currents.
+- **STOCK FIRMWARE:** SmplTrek 3.2.174 there and back twice in a row, then Enaga's own power-off. The first attempt's
+  return failed because POWER was let go when the screen went dark (the page says to hold until the logo).
+  Lofi-12 XT 1.5.205 crashes at once in its start-up (PC 0, from its copy-table routine), on both attempts; holding
+  POWER on Enaga's crash screen brought Enaga back. Sent to the emulator agent.
+- `PRU DID NOT START` on the boot menu after every power-on from the first stock round: most likely the boot record
+  (`/ENAGA/LAST.TXT`) has named the PRU experiment's app as starting since the first boot after flashing (session
+  16 left that app as the one to start), because it failed on this build or an app sent over USB replaced it
+  within 2 s. Apps sent over USB don't write the record, so only an app chosen from the menu clears it. Not a
+  fault of the stock switch; the menu opened with F1 in part F shows no boot notice, which is why it appeared
+  only after a power-on.

@@ -379,8 +379,13 @@ def elf_functions(path):
             name_at, value, size, info = struct.unpack_from("<IIIB", data, at)
             if info & 0xF == 2:                # STT_FUNC
                 end = data.index(b"\0", strings[4] + name_at)
-                found.append((value, size, data[strings[4] + name_at:end].decode("ascii", "replace")))
+                name = data[strings[4] + name_at:end].decode("ascii", "replace")
+                if not name.startswith("$"):   # the TI compiler's local labels ($C$L80, $C$RL0), typed FUNC
+                    found.append((value, size, name))
     found.sort()
+    # A function with no size (the TI compiler's static ones, the DSP library's reverb_chunk) runs to the next.
+    found = [(a, z or ((found[i + 1][0] if i + 1 < len(found) else a + 4) - a), n)
+             for i, (a, z, n) in enumerate(found)]
     import shutil
     import subprocess
     tool = Path(__file__).resolve().parent / "tic6x" / "bin" / "tic6x-elf-c++filt"
@@ -394,14 +399,23 @@ def elf_functions(path):
 
 def profile_table(samples, elves, top=25):
     """Samples counted by function: [(count, share, name)], most first. An address in no ELF given is "(Enaga)"
-    below the app's base and "(app)" above it."""
+    below the app's base and "(app)" above it; the main loop asleep (its kernel_idle, in the firmware's ELF) is
+    "(idle)"."""
     import bisect
     functions = sorted(f for elf in elves for f in elf_functions(elf))
     starts = [f[0] for f in functions]
+    idle = set()
+    for elf in elves:
+        try:
+            idle.add(elf_symbol(elf, "kernel_idle"))
+        except KeyError:
+            pass
     counts = {}
     for pc in samples:
         i = bisect.bisect_right(starts, pc) - 1
-        if i >= 0 and pc < functions[i][0] + max(functions[i][1], 4):
+        if pc in idle:
+            name = "(idle)"
+        elif i >= 0 and pc < functions[i][0] + max(functions[i][1], 4):
             name = functions[i][2]
         else:
             name = "(Enaga)" if pc < APP_BASE else "(app)"

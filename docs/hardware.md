@@ -816,7 +816,8 @@ and `synth`, and look at the screenshots.
 
 43. **The PC sampler** (`tools/usb_debug.py profile`, docs/usb-debug.md "Profile"): with the synth example playing a
     held chord, `profile --app <its app.elf> --elf build/firmware/enaga.elf --seconds 5`. Expected about 4,900
-    samples, the synth's render and voice functions near the top, `kernel_loop` with most of the rest, and no change
+    samples, `(idle)` with most of them (78 % on unit session 17's chord), the synth's control, render and voice
+    functions next, and no change
     in the sound while it runs (the sampling interrupt costs a few hundred cycles a millisecond). Then the same with
     `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean.
 
