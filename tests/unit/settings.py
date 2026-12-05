@@ -3,11 +3,12 @@ and only then. MIDI CH is the setting changed, and it is put back as it was befo
 
 
 def open_settings(u):
-    """From the menu: down to its last line (STATUS), up two to SETTINGS, OK; then down to MIDI CH."""
+    """From the menu: down to its last line (STATUS), up three to SETTINGS (past STOCK FIRMWARE, on a SmplTrek, and
+    USB DRIVE), OK; then down to MIDI CH."""
     for _ in range(30):
         u.press("DOWN")
-    u.press("UP")
-    u.press("UP")
+    for _ in range(3):
+        u.press("UP")
     u.press("OK")
     u.wait(0.2)
     for _ in range(5):                            # VOLUME, BRIGHTNESS, PADS, AUTO OFF, SPEAKER, MIDI CH

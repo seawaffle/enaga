@@ -7,7 +7,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category', label: 'For users', collapsed: false,
       link: { type: 'doc', id: 'users/index' },
-      items: ['users/install', 'users/menu', 'users/apps', 'users/copying-apps', 'users/usb', 'users/going-back', 'users/faq'],
+      items: ['users/install', 'users/menu', 'users/apps', 'users/copying-apps', 'users/usb', 'users/stock', 'users/going-back', 'users/faq'],
     },
     {
       type: 'category', label: 'For developers', collapsed: false,

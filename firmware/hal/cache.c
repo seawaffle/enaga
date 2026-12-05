@@ -35,7 +35,7 @@ static void block_op(u32 bar, u32 wc, void *address, u32 bytes)
 void cache_wbinv(void *address, u32 bytes) { block_op(L2WIBAR, L2WIWC, address, bytes); }
 void cache_inv(void *address, u32 bytes) { block_op(L2IBAR, L2IWC, address, bytes); }
 
-u32 cache_at_entry[11] __attribute__((section(".data")));   /* start.s: L2CFG, L1PCFG, L1DCFG, MAR 192-199 */
+u32 cache_at_entry[12] __attribute__((section(".data")));   /* start.s: L2CFG, L1PCFG, L1DCFG, MAR 192-199, 128 */
 
 static u32 summary(u32 l2, u32 l1p, u32 l1d, const u32 *mars)
 {

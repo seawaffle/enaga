@@ -438,7 +438,8 @@ static void poll_inputs(u32 ms)
 }
 
 /* POWER held a second switches off. Pressed while F1 is down it opens or closes the menu instead (on the press,
- * F1 first), and holding it on then does not switch off. */
+ * F1 first), and holding it on then does not switch off. Pressed on STOCK FIRMWARE's page once the file is checked,
+ * it starts the original firmware (stock.c), which needs POWER held as it starts. */
 static void poll_power(u32 ms)
 {
     if (!power_key_down() && !remote_power) {
@@ -449,6 +450,7 @@ static void poll_power(u32 ms)
             power_was_down = 1;
             power_down_since = ms;
             last_input = ms;
+            if (!((last_keys >> ENAGA_KEY_F1) & 1) && !remote_power && stock_ready()) stock_start();
             if ((last_keys >> ENAGA_KEY_F1) & 1) {
                 power_chord = 1;
                 if (!menu_active) open_menu(0);
@@ -544,6 +546,7 @@ void main(void)
     for (p = __bss_start; p < __bss_end; p++) *p = 0;
     cache_setup();
     device_detect();                          /* before anything can reuse the bootloader's memory */
+    stock_boot();                             /* likewise: its copy for STOCK FIRMWARE's way back */
     psc_disable(PSC0, PSC0_SPI0);             /* the flash, which only the bootloader reads: its clock off */
     irq_init();
     exceptions_enable();
@@ -591,6 +594,7 @@ void main(void)
     log_cache(cache_entry_config(), cache_config());   /* the second line: hardware.md "Checks on a unit" step 2 */
     log_clock();
     log_line(device_name);
+    stock_log();
     watchdog_start();
     sleep_setup();                            /* from here IDLE powers the megamodule down (timer.c) */
     last_input = timer_ms();

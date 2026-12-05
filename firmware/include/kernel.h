@@ -195,6 +195,17 @@ void ui_hint(const char *text, int row);
 void ui_cursor_bar(int y, int h);
 void menu_service(u32 ms);                    /* main loop: the USB DRIVE page's end */
 extern int menu_drive;                        /* the USB DRIVE page is open: the card is the computer's */
+/* stock.c: STOCK FIRMWARE, the original firmware from the menu and back */
+void stock_boot(void);                        /* main, early: stop a hand-over's PRUs, keep the bootloader's copy */
+void stock_log(void);                         /* main: "BACK FROM STOCK FIRMWARE" after a return */
+int  stock_available(void);                   /* the menu shows the line (SmplTrek only) */
+void stock_open(void);                        /* the page: stops the app; the file is read by stock_service */
+void stock_service(void);                     /* main loop, while the page is open */
+int  stock_event(const enaga_event_t *event); /* 1: the page closed */
+void stock_close(void);
+void stock_draw(void);
+int  stock_ready(void);                       /* the page is open and the file checked: POWER starts it */
+void stock_start(void) __attribute__((noreturn));
 /* power.c: the battery level and the switch-off when it is empty */
 void battery_reading(unsigned raw);           /* panel channel 15, as it arrives */
 int  battery_poll(u32 ms);                    /* main loop: 1 when empty long enough to switch off */

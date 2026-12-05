@@ -1,6 +1,6 @@
 ---
 slug: /users/faq
-sidebar_position: 7
+sidebar_position: 8
 title: FAQ
 ---
 
@@ -21,8 +21,9 @@ off the card before you install.
 
 ## Can I keep Sonicware's firmware as well?
 
-Not side by side: Enaga replaces it. Going back is one update, and coming back to Enaga is another, each about ten
-minutes. Your Enaga apps and settings stay on the card in between.
+Yes, on a SmplTrek: Enaga's menu can [start Sonicware's firmware](./stock.md) from a file on the card, and switching
+it off brings Enaga back, with nothing reinstalled. Going back to it for good is one update, and coming back to
+Enaga is another, each about ten minutes. Your Enaga apps and settings stay on the card in between.
 
 ## Does it work on the Lofi-12 XT or CyDrums?
 

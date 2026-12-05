@@ -18,6 +18,11 @@
  * computer had it, or on OK / CLR (the screen says to eject first: the computer may still hold writes). Then the card
  * is mounted again and the menu reopens, rescanned, so apps copied over appear. The app is not restarted.
  *
+ * STOCK FIRMWARE (stock.c, SmplTrek only) comes after USB DRIVE: its page stops the running app, reads Sonicware's
+ * update file from the card and, when it can be started, says to hold POWER; POWER then hands the unit to the
+ * original firmware (main.c's poll_power calls stock_start). OK or CLR closes the page; the menu reopens and the app
+ * is not restarted.
+ *
  * The menu lists up to MENU_APPS apps, in the folder's order; with more, the line under the title says how many are
  * shown ("24 OF 30 APPS SHOWN", also logged). */
 #define MENU_APPS   24
@@ -37,10 +42,13 @@ static char menu_names[MENU_APPS][APPS_FOLDER];
 char menu_titles[MENU_APPS][ENAGA_NAME_BYTES];
 static u8 menu_icons[MENU_APPS][ENAGA_ICON_BYTES];
 static int menu_has_icon[MENU_APPS];
-static int menu_count, menu_cursor, menu_top;   /* lines: the apps, then SETTINGS (menu_count), USB DRIVE, STATUS */
+static int menu_count, menu_cursor, menu_top;   /* lines: the apps, then SETTINGS (menu_count), USB DRIVE,
+                                                   STOCK FIRMWARE (if stock_available), STATUS */
+static int menu_stock;                        /* 1: showing the STOCK FIRMWARE page */
 #define LINE_SETTINGS (menu_count)
 #define LINE_DRIVE    (menu_count + 1)
-#define LINE_STATUS   (menu_count + 2)
+#define LINE_STOCK    (stock_available() ? menu_count + 2 : -1)
+#define LINE_STATUS   (menu_count + 2 + stock_available())
 static char menu_message[40];
 
 static void copy(char *dst, unsigned size, const char *src)
@@ -88,7 +96,8 @@ void menu_open(const char *why)
     for (i = 0; i < menu_count; i++) if (app_current && same(menu_names[i], app_folder)) menu_cursor = i;
     menu_top = menu_cursor >= MENU_ROWS ? menu_cursor - MENU_ROWS + 1 : 0;
     if (menu_settings) settings_commit();
-    menu_status = menu_settings = menu_drive = 0;
+    if (menu_stock) stock_close();
+    menu_status = menu_settings = menu_drive = menu_stock = 0;
     menu_active = 1;
 }
 
@@ -143,6 +152,7 @@ static void drive_close(const char *why)
 
 void menu_service(u32 ms)
 {
+    if (menu_stock) stock_service();
     if (!menu_drive) return;
     if (usb_configured()) drive_host_seen = 1;
     if (usb_drive_written_sectors != drive_written_seen) {
@@ -159,6 +169,7 @@ static void choose(void)
 {
     if (menu_cursor == LINE_SETTINGS) { menu_settings = 1; settings_open(); return; }
     if (menu_cursor == LINE_DRIVE) { drive_open(); return; }
+    if (menu_cursor == LINE_STOCK) { menu_stock = 1; stock_open(); return; }
     if (menu_cursor == LINE_STATUS) { menu_status = 1; status_scroll = 0; return; }
     if (app_current && same(menu_names[menu_cursor], app_folder)) { menu_close(); return; }
     if (apps_start(menu_names[menu_cursor]) == 0) { menu_active = menu_status = 0; return; }
@@ -168,6 +179,7 @@ static void choose(void)
 void menu_event(const enaga_event_t *e)
 {
     if (menu_settings) { if (settings_event(e)) menu_settings = 0; return; }
+    if (menu_stock) { if (stock_event(e)) { menu_stock = 0; menu_open(0); } return; }
     if (menu_drive) {
         if (e->type == ENAGA_EVENT_KEY && e->value && (e->id == ENAGA_KEY_OK || e->id == ENAGA_KEY_CLR)) {
             if (drive_stopping) drive_close("USB DRIVE ENDED");   /* pressed again: now, writes or not */
@@ -269,6 +281,14 @@ static const char *const icon_drive[ENAGA_ICON_SIZE] = {
     "....9333333339..", "....9999999999..", "................", "................",
 };
 
+/* A chip with its pins: the original firmware. */
+static const char *const icon_stock[ENAGA_ICON_SIZE] = {
+    "................", "....9.9.9.9.....", "....9.9.9.9.....", "..9999999999....",
+    "..9333333339.9..", "999333333339999.", "..9333333339.9..", "999333333339999.",
+    "..9333333339.9..", "999333333339999.", "..9333333339.9..", "..9999999999....",
+    "....9.9.9.9.....", "....9.9.9.9.....", "................", "................",
+};
+
 static void kib(char *out, const char *label, u32 sectors)   /* "READ 1234 KB" */
 {
     char digits[12];
@@ -310,6 +330,7 @@ void menu_draw(void)
     int i, y;
     if (menu_settings) { settings_draw(); return; }
     if (menu_drive) { drive_draw(); return; }
+    if (menu_stock) { stock_draw(); return; }
     gfx_clear(0);
     gfx_art(0, 0, &logo_tiny[0][0], LOGO_TINY_W, LOGO_TINY_H);   /* the logo in the title bar, the title beside it */
     gfx_text(LOGO_TINY_W + 3, 0, "ENAGA", 15);
@@ -324,11 +345,12 @@ void menu_draw(void)
         if (i == menu_cursor) ui_cursor_bar(y, MENU_LINE - 1);
         if (i == LINE_SETTINGS) draw_builtin(1, y + 1, icon_settings);
         else if (i == LINE_DRIVE) draw_builtin(1, y + 1, icon_drive);
+        else if (i == LINE_STOCK) draw_builtin(1, y + 1, icon_stock);
         else if (i == LINE_STATUS) draw_builtin(1, y + 1, icon_status);
         else if (menu_has_icon[i]) draw_icon(1, y + 1, menu_icons[i]);
         else draw_builtin(1, y + 1, icon_generic);
         copy(shown, sizeof shown, i < menu_count ? menu_titles[i] : i == LINE_SETTINGS ? "SETTINGS"
-                                  : i == LINE_DRIVE ? "USB DRIVE" : "STATUS");
+                                  : i == LINE_DRIVE ? "USB DRIVE" : i == LINE_STOCK ? "STOCK FIRMWARE" : "STATUS");
         gfx_text(22, y + 6, shown, i == menu_cursor ? 15 : 8);
         if (running) gfx_text(112, y + 6, "ON", 12);
     }

@@ -3975,3 +3975,87 @@ them) with the docs moving to `enaga`.
   (noted in docs/release-notes/next.md).
 - Tests: `tests/test_cli.py` (the list, each command's script, `test`'s choice, new + build) and `test_sdk.py`
   (the SDK's own copy: executable, app commands only, new + build from the extracted SDK).
+### The stock firmware from the menu (2026-12-03)
+
+STOCK FIRMWARE, a line in the Enaga menu on a SmplTrek, starts the original firmware and brings Enaga back when it
+is switched off, with no power cycle: the PRU experiment's STEP 15 (branch `pru-experiment`) made into a feature
+(`firmware/kernel/stock.c`; the PRU interpreter in `firmware/pru/`, assembled by `tools/pru_asm.py`). The user's
+decisions: a menu line, not an app or a start-up chord; the app stops when its page opens; any number of update
+files in `/STOCK` on the card, chosen from a list; Lofi-12 XT and CyDrums firmware as well as SmplTrek's (the same
+board), official or palette-swapped; the settings that Lofi-12 XT and CyDrums save in the SmplTrek's settings block
+documented, not warned about on the unit; each firmware checked on the emulator by starting, using and leaving it.
+
+- **The page** lists the `.bin` files in `/STOCK` by the version in each one's header, named from Enaga's table
+  (`known` in stock.c; the 13 versions of the three devices are all different, so a palette-swapped file, whose
+  family word says SmplTrek, is still named for what it is). A version not in the table is listed dim with NO; a
+  file that isn't an update, by its name. OK on a known one reads only its SYSTEM part (SmplTrek's files before
+  3.0 carry 25 MB of content first) and checks it: its CRC with any of the three devices' seeds, its sections
+  between the read buffer and the stub, and the CRC-32 of its sections the table's for that version (a palette
+  swap changes only the family word and the two CRC fields). Then the bootloader copy's code is summed against
+  BOOT 1.0.17's, and the page says to hold POWER. Each listed file and each problem is logged.
+- **The bootloader copy:** an app's memory covers the bootloader's place in DDR (0xC7000000), so Enaga copies its
+  loaded sections into its own BSS at start-up (239 KB), only when the entry's first word is BOOT 1.0.17's (one
+  read, so start-up isn't slowed elsewhere). The full sum waits for the page.
+- **Where the way back goes:** the stub and the bootloader stash moved from 0xC1700000 (free in 3.2.174) to
+  0xC3000000. Each of the 13 firmwares under smpltrek-re's `firmware/` was run on its emulator with everything
+  outside its sections marked: only five leave 0xC1700000 alone, and 0xC2DBD000-0xC3400000 is free in all of
+  them (Lofi-12 XT and CyDrums load at 0xC24-0xC2D million and use 0xC3400000 or 0xC3C00000 up). None writes the
+  shared RAM, where the PRU's script is, and all let go of the power hold 2.02-2.08 s into POWER, as 3.2.174 does.
+- **The hand-over** is STEP 15's (Hako's teardown, PINMUX8's power nibbles, the interrupt selectors), with the PRU's
+  script built and started at the end, just before the jump: 3 s, then the power hold watched; on its drop with
+  POWER held, the keeper on, the DSP held, STEP 14's light teardown, the release at the stub. No LEDs or watch, as
+  in the experiment; after 20 s the PRU stops the keeper, so a return that fails doesn't keep the unit on, and
+  Enaga stops it as it starts and logs BACK FROM STOCK FIRMWARE.
+- **Tests** (`tests/test_stock.py`): StockPage, with made-up update files (the line only on a SmplTrek, the app
+  stopped, the list, each problem); StockRoundTrip, local only (BOOT 1.0.17's dump and Sonicware's files): all 13
+  official files and two palette-swapped ones through the menu, started, keys pressed (CyDrums with its card
+  content: without it, BLANK MEDIA), switched off, Enaga back, nothing written at the stub or in the PRU's script.
+  It needs an emulator change (smpltrek-re's reserved-low policy can't be ended mid-run, and Enaga's backstop
+  unmasks an exception after the firmware has handed back); until then it skips and says why. With the change,
+  on a scratch copy: all 15 pass. Sound isn't checked: with no project loaded these firmwares play silence from a
+  clean start too.
+- `test_clock` failed with the 239 KB copy in the BSS: a real clock bug the layout exposed (fixed on main, b09c831).
+- **Not yet:** a unit (session 17 is staged with the PRU app, not this). The users' page: website/docs/users/stock.md.
+
+### stock-switch rebased onto main (2026-12-04)
+
+For the bundled unit session 17. Rebased onto main at 55a24d2 (one conflict in `main`: `stock_boot` and the new
+`psc_disable` of SPI0, both kept). The hand-over now also puts back what main added since: `profile_stop()`
+(TIMER64P3), PDCCMD to `0x0000FFFF` (idle sleep), and SPI0's power module on (Enaga switches it off; stock saves its
+settings to the flash and may expect the bootloader's state). UART1's EDMA event is cleared with the other events
+(EECR), and stock sets UART1 up itself. `test_stock` passes on the rebased branch.
+
+### The caches as the bootloader left them, for stock (2026-12-05)
+
+Unit session 17: SmplTrek 3.2.174 went there and back twice; Lofi-12 XT 1.5.205 crashed at once in its start-up,
+twice (PC 0, B3 `0xC2CC2248`, Enaga's own crash page). The emulator agent traced it: the start-up's copy table
+(TI's auto-init) writes a record to L1D RAM at `0x11F00000` before stock sets its own cache sizes, and Enaga handed
+over with L1D all cache. The store lands in the cache's own storage, over the set holding Lofi's handler table
+(`0xC2DBC5FC`), and the next call goes to 0. SmplTrek 3.2.174's record comes later and misses its table's set,
+so it survives by luck; all thirteen firmwares have such a record. What the chip does with that store isn't
+documented; the emulator (smpltrek-re `session-17-readings`) now stops on it, and stopped every firmware's round
+trip until this change.
+
+- `start.s` keeps MAR 128 too, beside L2CFG, L1PCFG, L1DCFG and MAR 192-199 (`cache_at_entry`, now 12 words).
+- `stock_start`, after its global write-back and invalidates: L2CFG, L1PCFG and L1DCFG to those values (L2 all
+  RAM, L1D half RAM, as the log's `CACHE 043 8F` shows), then MAR 192-199 and 128. L2 is clean before it becomes
+  RAM; an L1 size change writes back and invalidates that cache itself.
+- `test_stock`'s round trip of all 15 files passes on the stricter emulator; a failure there now shows the
+  emulator's reason instead of a `KeyError`.
+- To try on a unit: Lofi-12 XT 1.5.205, then SmplTrek 3.2.174 again.
+
+### Unit session 18: every product's firmware there and back (2026-12-05)
+
+Build `dc059b4`, wall power. SmplTrek 3.2.174, Lofi-12 XT 1.5.205 (twice), CyDrums 2.0.97 beta (twice) and 1.1.84,
+then SmplTrek 3.2.174 again: all went and came back one after another with no power cycle, each return with `BACK
+FROM STOCK FIRMWARE`, `CRASH -` and a clean TONE check; then Enaga's own power-off. The cache fix holds: Lofi-12 XT
+started both times. Enaga was back 4.5 to 7.8 s after the second POWER hold (25 s once, when Lofi-12 XT was still
+creating its first project). Lofi-12 XT showed a format notice once (CLR) and made a `Lofi-12XT` folder on the card;
+CyDrums found its card content and played. Whether Lofi-12 XT or CyDrums changed SmplTrek's saved settings wasn't
+inspected (nothing showed on SmplTrek's screen). The users' page now says it has run on a unit.
+
+The boot notice explained: the apps on that card were built before ENAGA_ABI_VERSION 1, so the PRU app failed to
+load at the first boot after flashing (`APP ABI MISMATCH`) and left its record at STARTING. Choosing TONE from the
+menu (installed under the folder UNITTEST by a unit script) rewrote the record, the load was refused again, and the
+notice became `UNITTEST DID NOT START`. A refused load leaves STARTING, so the next boot blames the app as if it had
+crashed in init, instead of trying it and showing why.
