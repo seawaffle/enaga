@@ -275,7 +275,10 @@ class UsbAudio(unittest.TestCase):
         self.assertEqual(self.emu.cpu.read(0x01E00401, 1)[0] & 0x80, 0)        # POWER.ISOUPDATE off (unit step 31)
         packets = self.word("usb_audio_in_packets") - loaded
         self.assertAlmostEqual(packets, 500 * self.PER_MS, delta=2 * self.PER_MS)
-        self.assertGreater(self.word("usb_isr_count") - isr, 1.9 * packets)
+        # Two interrupts a packet (the endpoint's and the SOF) until the emulator charged waking from IDLE its 667
+        # cycles (unit session 17's 1.8 us): now both often fall in one wake-up and one handler entry serves both.
+        # At least one entry a packet, and none late, still says the packet was loaded on its own interrupt.
+        self.assertGreaterEqual(self.word("usb_isr_count") - isr, packets)
         self.assertEqual(self.word("usb_audio_in_late") - late, 0)
 
     def test_unplugging_while_streaming(self):

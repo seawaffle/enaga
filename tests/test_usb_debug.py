@@ -411,7 +411,7 @@ class Profile(Emulated):
         audio = sum(share for name, share in table.items() if "BlockTime::audio" in name)
         self.assertGreater(audio, 0.2, table)                        # about 30 % of the time is the spin
         self.assertLess(audio, 0.45, table)
-        self.assertIn("kernel_loop", table)                          # the rest mostly asleep in the main loop
+        self.assertGreater(table.get("(idle)", 0), 0.3, table)      # the rest mostly asleep in the main loop
 
     def test_the_interval(self):
         start = self.client.profile(1, 500)["samples"]

@@ -171,6 +171,8 @@ void uart1_irq_start(void)                     /* call with interrupts off; the 
     dma_on = 1;
     drain();                                   /* the FIFO empty, then DMA mode at once (a byte takes 21.5 us), so the */
     REG32(UART1 + UART_FCR) = 0x09;            /* first level rise is the event's: FIFO on, DMAMODE1, trigger 1 */
+    uart1_overruns = 0;                        /* the FIFO overflows while start-up mounts the card (unit session 17:
+                                                  1 at every boot): those bytes were lost before anyone listened */
 }
 
 static void dma_take(u32 from, u32 to)         /* dma_ring[from, to) into the ring */

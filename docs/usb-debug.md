@@ -244,19 +244,20 @@ profiles leave out what a cache miss costs). A timer interrupts every `--interva
 no multiple of the 1,333 us audio block, so the samples don't lock to one place in it) and Enaga records the address
 it interrupted, up to 8,192 samples. The tool then reads them and counts them by function, with the symbols of the
 ELFs given: your app's `app.elf` (in its build folder), and Enaga's `enaga.elf` if you have it. Without one, an
-address counts as `(app)` or `(Enaga)`.
+address counts as `(app)` or `(Enaga)`. With `enaga.elf`, the main loop asleep between passes counts as `(idle)`.
 
 ```
 python3 -B tools/usb_debug.py profile --app ~/my-synth/build/app.elf --seconds 5
 5000 samples, every 1013 us
-  41.2 %    2060  kernel_loop
+  41.2 %    2060  (idle)
   30.5 %    1525  synth::Engine::render(float*, unsigned long)
    ...
 ```
 
 The sampling interrupt reaches into your `audio()`, so its code shows where it runs. Enaga's own interrupt handlers
-run with interrupts off, so their time shows at the address they return to, most often `kernel_loop`, where the
-main loop sleeps between passes. 8,192 samples at the default interval take 8.3 s; a longer run stops there.
+run with interrupts off, so their time shows at the address they return to, most often `(idle)`: the handler
+woke the main loop from its sleep. So `(idle)` is the time asleep plus Enaga's handlers'; your app's share is what
+the table says. 8,192 samples at the default interval take 8.3 s; a longer run stops there.
 
 ## The protocol
 

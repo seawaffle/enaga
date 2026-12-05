@@ -528,7 +528,8 @@ void kernel_loop(void)
             kernel_stage = 9;
             worker_slice();
         } else {
-            __asm__ volatile("idle" ::: "memory");
+            __asm__ volatile("idle\n\t.global kernel_idle\nkernel_idle:" ::: "memory");   /* the profiler's (idle):
+                                                 an interrupt here returns to kernel_idle (usb_debug.py profile) */
         }
     }
 }

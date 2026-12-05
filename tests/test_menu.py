@@ -172,6 +172,22 @@ class Menu(unittest.TestCase):
                     s = self.state(emu)
                     self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "HANG DID NOT START"), s)
 
+    def test_an_app_refused_at_load_is_tried_again_and_says_why(self):
+        """An app built for another ABI never runs: the record says REFUSED, not STARTING, so each boot tries it and the
+        menu gives the reason instead of "OLD DID NOT START" (unit session 18)."""
+        with tempfile.TemporaryDirectory() as d:
+            image = self.card(d, ["TONE"])
+            old = bytearray(build_app.build(APPS["TONE"], paths.BUILD / "apps" / "tone", "TONE")["package"])
+            struct.pack_into("<I", old, 8, 0)                       # abi_version: an app from before ABI 1
+            card.put(image, "/ENAGA/APPS/OLD/APP.ENA", bytes(old))
+            card.put(image, "/ENAGA/LAST.TXT", b"OLD\nRUNNING\n")
+            for _ in range(2):
+                with self.boot(image) as emu:
+                    s = self.state(emu)
+                    self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "APP ABI MISMATCH"), s)
+                    image.write_bytes(emu.cpu.sd_read())
+                self.assertEqual(card.get(image, "/ENAGA/LAST.TXT"), b"OLD\nREFUSED\n")
+
     def test_apps_beyond_the_menus_24_are_counted(self):
         with tempfile.TemporaryDirectory() as d:
             image = Path(d) / "card.img"
