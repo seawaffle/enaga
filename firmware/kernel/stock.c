@@ -98,6 +98,11 @@
 #define EDMA_CC0        0x01C00000u
 #define TIMER2          0x01F0C000u           /* the backstop's */
 #define INTMUX1         0x01800104u
+#define L2CFG           0x01840000u
+#define L1PCFG          0x01840020u
+#define L1DCFG          0x01840040u
+#define MAR(n)          (0x01848000u + 4u * (n))
+extern u32 cache_at_entry[12];                /* hal/cache.c: the cache registers as the bootloader left them */
 #define PRU_US          93u                   /* DELAY counts a microsecond: 2 PRU cycles each, 186 MHz */
 
 enum { END = 0, WRITE = 1, DELAY = 3, SKIPZERO = 6, JUMP = 7 };
@@ -771,6 +776,20 @@ void stock_start(void)
         REG32(cache_ops[i]) = 1;
         while (REG32(cache_ops[i]) & 1) {}
     }
+    /* The caches as the bootloader left them at Enaga's start (start.s keeps them: L2 all RAM, L1D half RAM,
+     * MAR 128, 192-195 and 199 cacheable), not Enaga's all-cache set-up. Stock's start-up copies data into L1D
+     * RAM at 0x11F00000 before it sets its own sizes: with L1D all cache, that store lands in the cache's own
+     * storage, and Lofi-12 XT 1.5.205's start-up then read a handler address of 0 (unit session 17; found by the
+     * emulator agent). L2 is clean (above) before it becomes RAM; an L1D or L1P size change writes back and
+     * invalidates that cache itself. Nothing after this is called: stock_start never returns. */
+    REG32(L2CFG) = (REG32(L2CFG) & ~7u) | (cache_at_entry[0] & 7u);
+    (void)REG32(L2CFG);
+    REG32(L1PCFG) = cache_at_entry[1] & 7u;
+    (void)REG32(L1PCFG);
+    REG32(L1DCFG) = cache_at_entry[2] & 7u;
+    (void)REG32(L1DCFG);
+    for (i = 0; i < 8; i++) REG32(MAR(192 + i)) = cache_at_entry[3 + i] & 1u;
+    REG32(MAR(128)) = cache_at_entry[11] & 1u;
     REG32(PRU0_CONTROL + 0xC) = 0;            /* PRU0 on its way: the 3 s start now */
     REG32(PRU0_CONTROL) = 0xB;
     stock_jump(le32(m + 28));

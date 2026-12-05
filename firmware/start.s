@@ -37,7 +37,7 @@ _start:
 	mvc .S2 csr, b0
 	and .L2 -2, b0, b0              ; GIE off until the kernel has its handlers in place
 	mvc .S2 b0, csr
-	mvkl .S1 cache_at_entry, a4     ; the cache registers as the bootloader left them, for the log (hal/cache.c)
+	mvkl .S1 cache_at_entry, a4     ; the cache registers as the bootloader left them (hal/cache.c)
 	mvkh .S1 cache_at_entry, a4
 	mvkl .S2 0x01840000, b4
 	mvkh .S2 0x01840000, b4
@@ -58,6 +58,11 @@ mar_copy:
 	stw .D1T2 b0, *a4++
 	[a1] b .S1 mar_copy
 	nop 5
+	mvkl .S2 0x01848200, b4         ; MAR 128 (shared RAM)
+	mvkh .S2 0x01848200, b4
+	ldw .D2T2 *b4, b0
+	nop 4
+	stw .D1T2 b0, *a4
 	mvkl .S2 0x01845044, b4         ; L1DWBINV: nothing L1D held before the jump is relied on (the image came
 	mvkh .S2 0x01845044, b4         ; by EDMA, behind the caches)
 	mvk .S2 1, b0

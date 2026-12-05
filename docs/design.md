@@ -4024,3 +4024,22 @@ For the bundled unit session 17. Rebased onto main at 55a24d2 (one conflict in `
 (TIMER64P3), PDCCMD to `0x0000FFFF` (idle sleep), and SPI0's power module on (Enaga switches it off; stock saves its
 settings to the flash and may expect the bootloader's state). UART1's EDMA event is cleared with the other events
 (EECR), and stock sets UART1 up itself. `test_stock` passes on the rebased branch.
+
+### The caches as the bootloader left them, for stock (2026-12-05)
+
+Unit session 17: SmplTrek 3.2.174 went there and back twice; Lofi-12 XT 1.5.205 crashed at once in its start-up,
+twice (PC 0, B3 `0xC2CC2248`, Enaga's own crash page). The emulator agent traced it: the start-up's copy table
+(TI's auto-init) writes a record to L1D RAM at `0x11F00000` before stock sets its own cache sizes, and Enaga handed
+over with L1D all cache. The store lands in the cache's own storage, over the set holding Lofi's handler table
+(`0xC2DBC5FC`), and the next call goes to 0. SmplTrek 3.2.174's record comes later and misses its table's set,
+so it survives by luck; all thirteen firmwares have such a record. What the chip does with that store isn't
+documented; the emulator (smpltrek-re `session-17-readings`) now stops on it, and stopped every firmware's round
+trip until this change.
+
+- `start.s` keeps MAR 128 too, beside L2CFG, L1PCFG, L1DCFG and MAR 192-199 (`cache_at_entry`, now 12 words).
+- `stock_start`, after its global write-back and invalidates: L2CFG, L1PCFG and L1DCFG to those values (L2 all
+  RAM, L1D half RAM, as the log's `CACHE 043 8F` shows), then MAR 192-199 and 128. L2 is clean before it becomes
+  RAM; an L1 size change writes back and invalidates that cache itself.
+- `test_stock`'s round trip of all 15 files passes on the stricter emulator; a failure there now shows the
+  emulator's reason instead of a `KeyError`.
+- To try on a unit: Lofi-12 XT 1.5.205, then SmplTrek 3.2.174 again.

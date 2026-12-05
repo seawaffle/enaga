@@ -396,10 +396,10 @@ class StockRoundTrip(unittest.TestCase):
         for r in results:
             with self.subTest(firmware=r["label"]):
                 self.assertEqual(r["steps"][:2], ["enaga", "in stock"], r)
-                self.assertTrue(r["hold_after_start"], r)
-                self.assertTrue(r["screen_changed"], r)
-                self.assertTrue(r["stash_kept"] and r["script_kept"], r)
-                self.assertTrue(r["back"], r)
+                self.assertTrue(r.get("hold_after_start"), r)   # r["steps"] ends with why the emulator stopped
+                self.assertTrue(r.get("screen_changed"), r)
+                self.assertTrue(r.get("stash_kept") and r.get("script_kept"), r)
+                self.assertTrue(r.get("back"), r)
 
 
 if __name__ == "__main__":
