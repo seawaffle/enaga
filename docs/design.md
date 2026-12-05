@@ -3998,8 +3998,8 @@ Findings in the session's folder; the readings went to the emulator agent.
 - **Cache costs:** L1D hit 5 cycles, L2 18, DDR 143, a dirty eviction 201, a store miss 187. The rings app: `rings_together`
   36 % of samples against `rings_apart` 3 %, load 40 %.
 - **A read of a switched-off module** (UART2) costs what a read of a running one does, from the DSP and a PRU.
-- **USB off:** USB0VBUSSENSE follows the cable with the module gated; GP3[7] read 0 throughout. No meter, so no
-  currents.
+- **USB off:** USB0VBUSSENSE follows the cable with the module gated; GP3[7] read 0 throughout, on wall power
+  (never batteries), as "high = batteries" predicts. No meter, so no currents.
 - **STOCK FIRMWARE:** SmplTrek 3.2.174 there and back twice in a row, then Enaga's own power-off. The first attempt's
   return failed because POWER was let go when the screen went dark (the page says to hold until the logo).
   Lofi-12 XT 1.5.205 crashes at once in its start-up (PC 0, from its copy-table routine), on both attempts; holding
