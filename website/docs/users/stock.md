@@ -10,9 +10,10 @@ title: Sonicware's firmware from the menu
 which run on the same board. Switch it off and Enaga comes back. Nothing is installed or reinstalled either way:
 Enaga stays installed.
 
-:::caution Not yet tried on a unit
-So far this has run only on the emulator, where every firmware below goes and comes back. If it goes wrong on a
-unit, removing the power and switching on again starts Enaga as usual.
+:::note Tried on a unit with the newest versions
+SmplTrek 3.2.174, Lofi-12 XT 1.5.205 and CyDrums 2.0.97 beta and 1.1.84 have gone and come back on a SmplTrek, one
+after another, without a power cycle. The older versions have so far run only on the emulator. If something goes
+wrong, removing the power and switching on again starts Enaga as usual.
 :::
 
 ## What you need
@@ -47,11 +48,13 @@ Other versions are listed but can't be started: each one has to be checked first
 
 ## Come back to Enaga
 
-**Hold <kbd>POWER</kbd> to switch it off, and keep holding** until the SONICWARE logo, then Enaga's start. Enaga logs
+**Hold <kbd>POWER</kbd> to switch it off, and keep holding:** the screen goes dark after about 2 s; keep holding
+until the SONICWARE logo, then Enaga's start. Enaga logs
 `BACK FROM STOCK FIRMWARE` and starts your last app.
 
-- If the firmware shows a notice on its first screen (about the card, say), clear it with <kbd>CLR</kbd> first:
-  while it's up, <kbd>POWER</kbd> doesn't switch the firmware off.
+- If the firmware shows a notice (about formatting the card, say), clear it with <kbd>CLR</kbd>, **never
+  <kbd>OK</kbd>**, which may format the card. While a notice is up, <kbd>POWER</kbd> doesn't switch the firmware off.
+- Lofi-12 XT creates and loads a project the first time; let it finish before switching it off.
 - If you let go of <kbd>POWER</kbd> too soon, or the firmware switches itself off after a while, the unit just
   goes off. Switching on starts Enaga.
 
@@ -60,8 +63,8 @@ Other versions are listed but can't be started: each one has to be checked first
 - **Settings.** Sonicware's firmware keeps its settings in the unit's flash. The Lofi-12 XT's and CyDrums's firmware
   save theirs to the same place, in their own format, and the SmplTrek's may misread them later. That's predicted
   from reading the code; nobody has seen it happen yet. Enaga never uses that memory.
-- **The card.** Sonicware's firmware sees the same card as Enaga. Your Enaga apps and settings in `/ENAGA` stay
-  where they are.
+- **The card.** Sonicware's firmware sees the same card as Enaga, and may make its own folder at the top of it
+  (Lofi-12 XT makes `Lofi-12XT`). Your Enaga apps and settings in `/ENAGA` stay where they are.
 - **The rest of the flash** isn't touched: the firmware writes only its settings, and Enaga stays installed.
 
 ## What the page can say

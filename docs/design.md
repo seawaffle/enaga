@@ -4043,3 +4043,19 @@ trip until this change.
 - `test_stock`'s round trip of all 15 files passes on the stricter emulator; a failure there now shows the
   emulator's reason instead of a `KeyError`.
 - To try on a unit: Lofi-12 XT 1.5.205, then SmplTrek 3.2.174 again.
+
+### Unit session 18: every product's firmware there and back (2026-12-05)
+
+Build `dc059b4`, wall power. SmplTrek 3.2.174, Lofi-12 XT 1.5.205 (twice), CyDrums 2.0.97 beta (twice) and 1.1.84,
+then SmplTrek 3.2.174 again: all went and came back one after another with no power cycle, each return with `BACK
+FROM STOCK FIRMWARE`, `CRASH -` and a clean TONE check; then Enaga's own power-off. The cache fix holds: Lofi-12 XT
+started both times. Enaga was back 4.5 to 7.8 s after the second POWER hold (25 s once, when Lofi-12 XT was still
+creating its first project). Lofi-12 XT showed a format notice once (CLR) and made a `Lofi-12XT` folder on the card;
+CyDrums found its card content and played. Whether Lofi-12 XT or CyDrums changed SmplTrek's saved settings wasn't
+inspected (nothing showed on SmplTrek's screen). The users' page now says it has run on a unit.
+
+The boot notice explained: the apps on that card were built before ENAGA_ABI_VERSION 1, so the PRU app failed to
+load at the first boot after flashing (`APP ABI MISMATCH`) and left its record at STARTING. Choosing TONE from the
+menu (installed under the folder UNITTEST by a unit script) rewrote the record, the load was refused again, and the
+notice became `UNITTEST DID NOT START`. A refused load leaves STARTING, so the next boot blames the app as if it had
+crashed in init, instead of trying it and showing why.

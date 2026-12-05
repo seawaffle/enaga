@@ -831,6 +831,7 @@ and `synth`, and look at the screenshots.
     starts it; held again to switch it off and kept held until the logo, Enaga comes back and logs
     `BACK FROM STOCK FIRMWARE`, USB returns, and TONE plays. Twice in a row with no power cycle. Then POWER switches
     Enaga off as usual (the PRU's power keeper was stopped). Optionally a Lofi-12 XT round (it writes its own
-    settings into the SmplTrek's settings block: ask first).
+    settings into the SmplTrek's settings block: ask first). **Done** in unit sessions 17 and 18 (2026-12-05): SmplTrek 3.2.174, Lofi-12 XT 1.5.205,
+    CyDrums 2.0.97 and 1.1.84, back each time with no power cycle (session 18, after the cache fix).
 
 Afterwards the official update restores the unit ("Installing and recovery").
