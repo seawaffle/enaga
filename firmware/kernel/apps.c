@@ -129,6 +129,8 @@ static const char *load_error(int status)
 
 static int start_loaded(const enaga_package_header_t *h);
 
+/* 0 = running; -2 = refused before any of its code ran (no file, a short or foreign header, the wrong ABI): the boot
+ * record must not blame it as a start-up failure; -1 = it failed in its CRC, constructors or init(). */
 static int load_path(const char *path)
 {
     FIL file;
@@ -136,16 +138,16 @@ static int load_path(const char *path)
     enaga_package_header_t header;
     int status;
     u32 done;
-    if (f_open(&file, path, FA_READ) != FR_OK) { set_status("APP OPEN FAILED"); return -1; }
+    if (f_open(&file, path, FA_READ) != FR_OK) { set_status("APP OPEN FAILED"); return -2; }
     if (f_read(&file, &header, sizeof header, &got) != FR_OK || got != sizeof header) {
-        f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -1;
+        f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -2;
     }
     status = enaga_package_check(&header, (u32)f_size(&file));
-    if (status != ENAGA_LOAD_OK) { f_close(&file); set_status(load_error(status)); return -1; }
+    if (status != ENAGA_LOAD_OK) { f_close(&file); set_status(load_error(status)); return -2; }
     for (done = 0; done < header.load_size; done += got) {   /* straight into the app window */
         u32 chunk = header.load_size - done > 0x8000u ? 0x8000u : header.load_size - done;
         if (f_read(&file, (u8 *)header.load_address + done, chunk, &got) != FR_OK || got != chunk) {
-            f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -1;
+            f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -2;
         }
         watchdog_feed();
     }
@@ -208,7 +210,8 @@ int apps_scan(char (*names)[APPS_FOLDER], int max)
 }
 
 /* The boot record, /ENAGA/LAST.TXT: the last app's folder, then STARTING until it has run APPS_SETTLED_MS, then
- * RUNNING. An app that never got to RUNNING failed at start-up and is not loaded at the next boot (design.md
+ * RUNNING; REFUSED if the load stopped before any of its code ran (unit session 18: an app built for another ABI
+ * left STARTING, and the menu blamed it at every boot instead of saying APP ABI MISMATCH). An app that never got to RUNNING failed at start-up and is not loaded at the next boot (design.md
  * "Boot and app switching"). */
 #define RECORD "/ENAGA/LAST.TXT"
 #define APPS_SETTLED_MS 2000u
@@ -306,7 +309,12 @@ int apps_start(const char *folder)
     copy_text(app_folder, sizeof app_folder, folder);
     settled = 0;
     record(folder, "STARTING");
-    if (load_path(path) != 0) { app_folder[0] = 0; return -1; }
+    switch (load_path(path)) {
+    case 0: break;
+    case -2: record(folder, "REFUSED");       /* never ran: the next boot tries it again and the menu says why */
+             /* fall through */
+    default: app_folder[0] = 0; return -1;
+    }
     started_ms = timer_ms();
     return 0;
 }

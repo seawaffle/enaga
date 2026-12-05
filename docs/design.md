@@ -4010,3 +4010,12 @@ Findings in the session's folder; the readings went to the emulator agent.
   within 2 s. Apps sent over USB don't write the record, so only an app chosen from the menu clears it. Not a
   fault of the stock switch; the menu opened with F1 in part F shows no boot notice, which is why it appeared
   only after a power-on.
+
+### A refused app is not a start-up failure (2026-12-05)
+
+Unit session 18: the card's apps predated ENAGA_ABI_VERSION 1, each load was refused (`APP ABI MISMATCH`), and the
+boot record stayed at STARTING, so every boot blamed the app (`PRU DID NOT START`, later `UNITTEST DID NOT START`) as
+if it had failed in init(). `load_path` now tells a refusal before any of the app's code runs (no file, a short or
+foreign header, the wrong ABI, a short read) from a failure in its CRC, constructors or init(); a refusal records
+REFUSED, which the next boot tries again, and the menu says why. `test_menu.py`
+`test_an_app_refused_at_load_is_tried_again_and_says_why`.
