@@ -54,7 +54,8 @@ export default function Home(): ReactNode {
           <h2>Try it without risk</h2>
           <p>
             Install it with the unit's own SYSTEM UPDATE. Going back is the same update with Sonicware's file: Enaga
-            never changes the bootloader or the sounds in flash. An app that crashes is stopped, and Enaga carries on.
+            never changes the bootloader or the sounds in flash. Sonicware's own firmware starts from Enaga's menu, from
+            its update file on the card, and switching it off brings Enaga back. An app that crashes is stopped, and Enaga carries on.
           </p>
         </div>
         <div>
