@@ -30,12 +30,23 @@ unzip enaga-sdk-<version>.zip
 tar -xf enaga-toolchain-<version>-linux-x86_64.tar.xz -C enaga-sdk-<version>/tools
 ```
 
-## 2. Make your app
-
-Copy the template to a folder of your own, anywhere. Its name becomes the app's name in Enaga's menu, in upper case:
+The SDK's `enaga` command runs its tools. Put the SDK's folder on your PATH (add the line to `~/.bashrc` to keep
+it), and check what's set up:
 
 ```bash
-cp -r enaga-sdk-<version>/template ~/my-synth
+export PATH="$PWD/enaga-sdk-<version>:$PATH"
+enaga doctor
+```
+
+`enaga` alone lists every command and the script in the SDK's `tools/` that each one runs.
+
+## 2. Make your app
+
+Make a folder for it, anywhere, from the SDK's template. Its name becomes the app's name in Enaga's menu, in upper
+case:
+
+```bash
+enaga new ~/my-synth
 ```
 
 `app.cpp` is a small synth with one voice: the pads and MIDI notes play it, and knobs A to D set its wave, attack,
@@ -45,7 +56,7 @@ menu, 16 lines of 16 greys from `0` (black) to `F` (white).
 ## 3. Build it
 
 ```bash
-python3 enaga-sdk-<version>/tools/build_app.py ~/my-synth
+enaga build ~/my-synth
 ```
 
 This writes `~/my-synth/build/APP.ENA`, the package for the unit. Warnings stop the build. While you're chasing a
@@ -59,16 +70,16 @@ forgets it:
 
 ```bash
 pip install python-rtmidi
-python3 enaga-sdk-<version>/tools/usb_debug.py run ~/my-synth/build/APP.ENA
+enaga send ~/my-synth
 ```
 
 Play a pad. When you're happy with it, install it to the card as MYSYNTH, so it's in the menu from then on:
 
 ```bash
-python3 enaga-sdk-<version>/tools/usb_debug.py install ~/my-synth/build/APP.ENA MYSYNTH --run
+enaga install ~/my-synth MYSYNTH
 ```
 
-`usb_debug.py log` follows your `enaga::log` lines as they happen ([The debug port](./debug-port.md)). Without a
+Given a folder, both build the app first. `enaga unit log` follows your `enaga::log` lines as they happen ([The debug port](./debug-port.md)). Without a
 unit, the [emulator](./emulator.md) runs the same package.
 
 ## 5. Change it
@@ -97,6 +108,6 @@ Things to try in `app.cpp`, building and sending again after each:
 - The examples: `tone` the smallest app, `widgets` the UI toolkit, `synth` a full instrument with patches on the
   card, `sampler` WAV files on the pads with its sound tested on a PC, `recorder` the input to WAV files.
 - To test sound code on your PC: tests in a `tests/` folder in your app, run with
-  `python3 enaga-sdk-<version>/tools/host_test.py ~/my-synth`. It needs only g++ and gcc.
+  `enaga test ~/my-synth`. It needs only g++ and gcc.
 - To share it: the template already has an `enaga-app.json` and a release workflow. [Publishing an
   app](./publishing.md) puts it on the Apps page from your own GitHub repository.

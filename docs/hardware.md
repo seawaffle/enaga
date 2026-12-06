@@ -812,19 +812,22 @@ and `synth`, and look at the screenshots.
     60,000, so time keeps up through the sleeps. For a closer check, the same two readings' `AUDIO ... BLOCKS`:
     the codec's crystal moves it 750 a second (64 frames at 48 kHz), so `UPTIME_MS` against BLOCKS x 4/3 ms settles
     the timer's input, that it runs during the sleeps and the tick's length at once. The battery current with Enaga idle (status page, no app),
-    against the same on a build without `sleep_setup` if one is at hand: the saving.
+    against the same on a build without `sleep_setup` if one is at hand: the saving. **Done** in unit session 17
+    (2026-12-05): 24.00005 MHz, `UPTIME_MS` within 2 ms of the computer's clock in 60 s; the current not measured.
 
 43. **The PC sampler** (`tools/usb_debug.py profile`, docs/usb-debug.md "Profile"): with the synth example playing a
     held chord, `profile --app <its app.elf> --elf build/firmware/enaga.elf --seconds 5`. Expected about 4,900
     samples, `(idle)` with most of them (78 % on unit session 17's chord), the synth's control, render and voice
     functions next, and no change
     in the sound while it runs (the sampling interrupt costs a few hundred cycles a millisecond). Then the same with
-    `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean.
+    `--interval 50` for 0.5 s: 8,192 samples and the sampler stopped, the sound still clean. **Done** in unit
+    session 17 (2026-12-05).
 
 44. **The panel's bytes by EDMA** (UART1, docs/design.md "UART1 by EDMA"): the log has no `UART1 DMA FAILED` after
     start-up; the pads play and their pressure follows the finger as before; `tools/usb_debug.py peek uart1_overruns
     --elf build/firmware/enaga.elf` reads 0 after a minute of pads in use, and `peek irq_count+24` (CPU interrupt 6)
-    stays where it was.
+    stays where it was. **Done** in unit session 17 (2026-12-05); `uart1_overruns` was 1 from start-up, since
+    zeroed when the interrupt starts.
 
 41. **STOCK FIRMWARE from the menu** (branch `stock-switch`; 33-40 are the PRU experiment's, on branch
     `pru-experiment`; unit session 17's brief): two Sonicware update files in `/STOCK`. The page lists them as

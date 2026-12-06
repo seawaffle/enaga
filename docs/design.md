@@ -4130,3 +4130,14 @@ waited for the one before (a subtract, a multiply and an add, about 16 to 19 cyc
   two-second attack and release to the exact curve within 4e-6 (`step` is 8.7e-6 and 4.6e-6 off). Two block sizes
   no longer give bit-identical output (a block starts its chunks from the stored level); the release notes say so.
 
+### 0.6.0 (2026-12-06)
+
+Branch `release-0.6.0`, as 0.5.0's: `VERSION` 0.6.0 with Enaga's and the template's `enaga-app.json`, the version in
+getting-started, make_sdk, package_toolchain, release_app and the publishing guide, the README's status line and
+usb-debug.md's sample line (protocol 8). `docs/release-notes/next.md` became `v0.6.0.md`, unwrapped to one line a
+paragraph (GitHub shows a release's line breaks), with its opening, the users' part (STOCK FIRMWARE, the ABI 1
+rebuild, a refused app's message, the idle sleep, data files), what was tested on a unit (sessions 17 and 18) and
+the known issues carried over; a new `next.md`. The site's developer guides now use `enaga` (`new`, `build`,
+`send`, `install`, `test`, `release --check`, `unit ...`; `./enaga panel` and `emulate` in the repository), and the
+debug port's page lists `push` and `profile`. hardware.md steps 42-44 are marked done (session 17).
+

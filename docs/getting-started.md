@@ -19,18 +19,18 @@ In the folder you downloaded them to, unpack the SDK, then the compiler into the
 build tool looks for it. The commands from here on run in that folder:
 
 ```sh
-unzip enaga-sdk-v0.5.0.zip
-tar -xf enaga-toolchain-v0.5.0-linux-x86_64.tar.xz -C enaga-sdk-v0.5.0/tools
+unzip enaga-sdk-v0.6.0.zip
+tar -xf enaga-toolchain-v0.6.0-linux-x86_64.tar.xz -C enaga-sdk-v0.6.0/tools
 ```
 
-You should now have `enaga-sdk-v0.5.0/tools/tic6x/bin/tic6x-elf-g++`. The SDK and the toolchain are the same
+You should now have `enaga-sdk-v0.6.0/tools/tic6x/bin/tic6x-elf-g++`. The SDK and the toolchain are the same
 version as the firmware, and an app needs firmware of the same version: the interface is provisional until 1.0.
 
 The SDK's `enaga` command runs its tools. Put the SDK's folder on your PATH (add the line to `~/.bashrc` to keep
 it), and check what's set up:
 
 ```sh
-export PATH="$PWD/enaga-sdk-v0.5.0:$PATH"
+export PATH="$PWD/enaga-sdk-v0.6.0:$PATH"
 enaga doctor
 enaga                  # every command, and the script each one runs
 ```

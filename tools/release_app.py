@@ -2,9 +2,9 @@
 """Build a repository's apps for a release, as its enaga-app.json lists them: each into dist/<FOLDER>.ENA, the asset
 name Enaga's Apps page looks for on the repository's GitHub releases (website/docs/developers/publishing.md).
 
-    python3 enaga-sdk-v0.5.0/tools/release_app.py                  # in the repository: ./enaga-app.json
-    python3 enaga-sdk-v0.5.0/tools/release_app.py ~/grain-cloud -o ~/grain-cloud/dist
-    python3 enaga-sdk-v0.5.0/tools/release_app.py --check          # the manifest and thumbnails only, no build
+    python3 enaga-sdk-v0.6.0/tools/release_app.py                  # in the repository: ./enaga-app.json
+    python3 enaga-sdk-v0.6.0/tools/release_app.py ~/grain-cloud -o ~/grain-cloud/dist
+    python3 enaga-sdk-v0.6.0/tools/release_app.py --check          # the manifest and thumbnails only, no build
 
 The manifest's "enaga" must be this SDK's release: the page offers an app for that release of Enaga and later
 ones with the same app interface (ENAGA_ABI_VERSION). The SDK's template has a GitHub Actions workflow that runs
