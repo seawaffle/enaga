@@ -4103,3 +4103,30 @@ if it had failed in init(). `load_path` now tells a refusal before any of the ap
 foreign header, the wrong ABI, a short read) from a failure in its CRC, constructors or init(); a refusal records
 REFUSED, which the next boot tries again, and the menu says why. `test_menu.py`
 `test_an_app_refused_at_load_is_tried_again_and_says_why`.
+
+### A faster envelope render (2026-12-06)
+
+The review's E6 left a faster `enaga_envelope_render` for a decision, since it rounds differently and changes every
+app's output; the user's decision: measure it, and replace the old one if it is better. Each step of the old one
+waited for the one before (a subtract, a multiply and an add, about 16 to 19 cycles a sample under cl6x).
+
+- **How:** a one-pole segment has a closed form: k steps of `l += c * (target - l)` take l to `l - p[k-1] * d`, with
+  `d = l - target` and `p[k-1] = 1 - (1 - c)^k`. `envelope_chunks` works the block eight steps at a time, carrying
+  only d (`d -= p[7] * d` a chunk), in a loop with no exit that cl6x pipelines; a second loop counts the chunks
+  whose last level hasn't reached the stage's end (a segment heads straight for its target, so they come first).
+  The chunk where the stage ends, and a block's last n % 8 steps, go to the old per-sample loop, so the stages
+  change where `step`'s do. p comes from `p += c * (1 - p)` and `1 - p` is never formed: a first try carried
+  `d *= q` with `q = 1 - p` in float and lost precision for slow envelopes (4.7e-5 off the exact curve on a
+  two-second attack against `step`'s 8.7e-6).
+- **Speed** (`tools/bench.py`, 64 samples, cl6x / GCC alone): attack 1,239 / 2,385 cycles to 324 / 342, decay
+  1,239 / 1,943 to 331 / 358, release 1,037 / 1,036 to 336 / 336. Held sustain unchanged (116). The bench gained
+  `envelope_decay` and `envelope_release`, and its initialisers the field `held` (it had not built since the hold).
+- **Accuracy** against a recurrence in double (the scratch check, c from 0.1 to 1e-6, up to two million steps):
+  render is as close as `step` or closer everywhere but a 30-second attack (c 1e-6: 2.7e-3 against 1.0e-3, both a
+  matter of float levels moving 1e-6 a step). Decays are much closer: `step` stalls where an increment is under
+  half a float step (3e-3 short of the sustain at c 1e-5), render does not (1e-4). Render and `step` differ by
+  2.4e-6 at most in the host tests.
+- **Tests:** `tests/dsp/host.cpp` compares render with step within 1e-5 (was bit for bit), and a new check holds a
+  two-second attack and release to the exact curve within 4e-6 (`step` is 8.7e-6 and 4.6e-6 off). Two block sizes
+  no longer give bit-identical output (a block starts its chunks from the stored level); the release notes say so.
+

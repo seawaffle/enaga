@@ -1324,7 +1324,7 @@ modulation. Their settings are computed for that rate.
 | `gate_on(retrigger_from_zero = false)` | starts the attack, from the current level unless told to restart from 0 |
 | `gate_off()` | starts the release |
 | `kill()` | silent and idle at once |
-| `render(out, n, shape)` | `n` steps into `out` (a block function) |
+| `render(out, n, shape)` | `n` steps into `out` (a block function): the stages `step` would give, the levels to within about 1e-5 of its (computed eight steps at a time, closer to the exact curve) |
 | `step(shape)` | one step; returns the level |
 | `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level |
 

@@ -257,6 +257,14 @@ static void effects() {
     check(energy(9600) > 1e-4, "reverb has a tail", energy(9600), 1e-4);
 }
 
+// Within tolerance sample for sample, for block functions that compute the same thing another way.
+static void close(const char *what, const std::vector<float> &a, const std::vector<float> &b, double tolerance) {
+    double worst = 0;
+    for (size_t i = 0; i < a.size() && i < b.size(); i++) worst = std::max(worst, double(std::fabs(a[i] - b[i])));
+    check(a.size() == b.size(), what, double(a.size()), double(b.size()));
+    near(what, worst, 0, tolerance);
+}
+
 // Exact equality of two runs: the block functions must reproduce the per-sample code bit for bit.
 static void same(const char *what, const std::vector<float> &a, const std::vector<float> &b) {
     size_t i = 0;
@@ -465,7 +473,27 @@ static void blocks() {
         a.gate_off(); b.gate_off();
         run(9600);
         check(!a.active(), "envelope idle after release", a.stage(), 0);
-        same("envelope render = step", ya, yb);
+        close("envelope render = step", ya, yb, 1e-5);
+    }
+    // Envelope: render (eight steps at a time, from the closed form) follows the exact curve, a recurrence in double,
+    // on a slow attack and release (a time constant of about two seconds), closer than step's 8.7e-6 and 4.6e-6.
+    for (int stage : {ENAGA_ENV_ATTACK, ENAGA_ENV_RELEASE}) {
+        const float c = 1e-5f, level = stage == ENAGA_ENV_ATTACK ? 0.0f : 1.0f;
+        const double target = stage == ENAGA_ENV_ATTACK ? ENAGA_ENV_ATTACK_TARGET : -0.001;
+        enaga_envelope_shape s = {c, c, 0.5f, c, 0};
+        enaga_envelope e = {stage, level, 0};
+        double x = level, worst = 0;
+        for (int i = 0; i < 128000; i += 64) {      // before either reaches its end
+            float buf[64];
+            enaga_envelope_render(&e, &s, buf, 64);
+            for (int j = 0; j < 64; j++) {
+                x += double(c) * (target - x);
+                worst = std::max(worst, std::fabs(buf[j] - x));
+            }
+        }
+        check(e.stage == stage, "slow envelope still in its stage", e.stage, stage);
+        near(stage == ENAGA_ENV_ATTACK ? "slow attack: render against the exact curve"
+                                       : "slow release: render against the exact curve", worst, 0, 4e-6);
     }
     // SVF: process against step for each output, in place and not.
     {
@@ -1818,7 +1846,7 @@ static void additions() {
         }
         for (float y : yb) at_full += y == 1.0f;
         check(at_full == 481, "hold: steps at 1 (the peak and the hold)", at_full, 481);
-        same("hold: render = step", ya, yb);
+        close("hold: render = step", ya, yb, 1e-5);
     }
     // Sustain 0: idle where the decay settles, with the gate still on; render = step.
     {
@@ -1834,7 +1862,7 @@ static void additions() {
         }
         check(!a.active() && !b.active(), "sustain 0: idle after the decay", a.stage(), 0);
         check(a.level() == 0.0f, "sustain 0: level 0", a.level(), 0);
-        same("sustain 0: render = step", ya, yb);
+        close("sustain 0: render = step", ya, yb, 1e-5);
         // A sustain turned down to 0 while held ends the same way.
         auto held = EnvelopeShape::make(0.001f, 0.01f, 0.5f, 0.03f, kRate);
         Envelope c;
