@@ -397,7 +397,8 @@ static inline float enaga_envelope_step(enaga_envelope *e, const enaga_envelope_
     }
     return e->level = l;
 }
-/* n steps into out: the same values as n calls of enaga_envelope_step. */
+/* n steps into out: what n calls of enaga_envelope_step give, the same stages, the levels computed eight steps at
+ * a time (envelope.c), so within about 1e-5 of the steps' and closer to the exact curve. */
 void enaga_envelope_render(enaga_envelope *e, const enaga_envelope_shape *s, float *out, int n);
 
 /* ---- Parameter smoothing: a one-pole glide towards a target, so knob changes do not click ---- */

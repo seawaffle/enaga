@@ -64,7 +64,7 @@ public:
 
     // One step; returns the level.
     float step(const EnvelopeShape &s) { return enaga_envelope_step(&state_, &s); }
-    // n steps into out (the same values as n calls of step): a block function (enaga_envelope_render).
+    // n steps into out (what n calls of step give, to within about 1e-5): a block function (enaga_envelope_render).
     void render(float *out, int n, const EnvelopeShape &s) { enaga_envelope_render(&state_, &s, out, n); }
 
     enaga_envelope state_{};     // public, for C code working on the same envelope

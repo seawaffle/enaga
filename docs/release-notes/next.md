@@ -37,6 +37,10 @@ suite. docs/hardware.md steps 42 and 43 are the unit checks.
   (`Wave::square`), and dt 0 holds an oscillator's phase; int16 samples (`Sample::allocate(..., true)`,
   `wav::Loader::load(..., int16)`) at half the memory. **Code that initialises `enaga_envelope_shape`,
   `enaga_envelope` or `enaga_sample` with braces needs the new last field** (0 or `nullptr`).
+- **Faster envelopes:** `Envelope::render` (`enaga_envelope_render`) takes about a quarter of the time it did (324
+  cycles for 64 samples in attack, against 1,239). **Its output changes slightly**: the levels are computed eight
+  steps at a time, within about 1e-5 of `step`'s and closer to the exact curve; the stages change where they did. A
+  test that compared `render` with `step`, or two block sizes, sample for sample needs a tolerance (`near`).
 - **Tests on a PC:** the stand-in host has a card in memory (`card_file`, `card_contents`), requests that complete
   when the test says (`run_files`), card failures (`fail_card`, `remove_card`, `starve_streams`) and clock ticks
   placed on a frame (`place_tick`).
