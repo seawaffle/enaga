@@ -4295,3 +4295,38 @@ packets' count matches the 7-zero runs, the first candidate holds; if `MISSED` m
 B6: stores that miss L1D and hit L2 cost 4.5 cycles in bursts of 16 and 5.9 in bursts of 256 or 1,024 (1.5 for a
 store hitting L1D; on the emulator 2.3, 1.4 and 1.3), so short bursts are cheaper. The L1D-miss chase in
 smpltrek-re's layout reads 18.0, as session 21's.
+
+### Unit session 23: the USB gaps are late packets; the cause (2026-12-07)
+
+Build `fa056d3`. `USB_AUDIO_IN_SIZES MISSED` matched the recordings' gaps one for one:
+
+| Stretch | Gaps | MISSED |
+|---|---|---|
+| 30 % load, Multitrack | 183 | 183 |
+| 30 % load, Main | 114 | 114 |
+| 70 % load, Multitrack | 203 | 199 |
+| 90 % load, Multitrack | 185 | 184 |
+| 90 % load, Main | 107 | 108 |
+
+The long packets didn't: there were 6 to 52 times as many.
+- **What a gap is:** microframes with no packet, about 1 at 30 % load, 5 at 70 % and 7 at 90 %. The computer puts
+  7 frames of silence in each, and the ring catches up afterwards with long packets. So the recordings grow
+  longer than real time.
+- **How often:** about six a second at every load, so not every block.
+- **The cause:** TinyUSB's critical sections (its event queue in `tud_task`, `dcd_edpt_xfer` and the rest)
+  disable "the USB interrupt" by masking the core's sources at the wrapper (`INTMSKCLRR`). When the audio interrupt
+  came inside one, the whole app callback ran with USB masked at the source. The callback's nesting (`irq_nest_begin`
+  with `IRQ_USB0`) couldn't help, and the IN FIFO ran dry for as long as the callback lasted.
+- **The fix:** in `musb_enaga.h`, `musb_dcd_int_disable` also turns GIE off and `musb_dcd_int_enable` restores it.
+  Nested disables keep the outer's GIE; one in a handler leaves GIE off. An audio interrupt then waits the few
+  microseconds of the critical section instead of landing in it. `MISSED` stays in STATUS, so the next session can
+  confirm the gaps are gone.
+
+The emulator didn't show the gaps: its host makes no MIDI traffic, so TinyUSB rarely sits in a critical section.
+Driving the debug port through it to make some was too slow to reach the condition.
+
+Session 23's B6: `code_large` (48 KiB of straight-line code, more than L1P) 5.0 cycles a step, the emulator's
+figure; `code_compact` 5.9. So sequential code shows no program-cache cost, and L1P isn't the 5 to 6 % of
+CAPACITY the emulator's cache estimate leaves (smpltrek-re's reply to session 22). Their write-buffer model (about
+7 entries draining one store every 6 cycles) fits the store bursts but not the workload, so the flat 5.3 a store
+stands.

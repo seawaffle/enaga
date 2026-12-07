@@ -73,16 +73,38 @@ static inline void musb_dcd_phy_init(uint8_t rhport)
     if (usb_phy_status != 0) enaga_usb_phy_start();   /* usb_init starts it before dcd_init */
 }
 
+/* TinyUSB's critical sections (its event queue, a transfer's set-up) mask the core's interrupt here, in the main
+ * loop. An audio interrupt that came in one ran the whole app callback with USB masked at the core, so the audio
+ * IN endpoint's packets weren't loaded for most of the callback, however the callback lets USB nest, and the
+ * computer put silence in each microframe that brought none (unit sessions 20 to 23: about six gaps a second, of
+ * 7 frames at 30 % load, 35 at 70 %, 49 or 56 at 90 %; STATUS USB_AUDIO_IN_SIZES MISSED, one a gap). So each
+ * critical section also turns the CPU's interrupts off, for its few microseconds: an audio interrupt then waits for
+ * its end instead of landing inside it. Nested disables (an inner one finds the core masked already) keep the
+ * outer's GIE; enable restores it, so a disable in a handler (GIE off) leaves GIE off. The core's mask is still
+ * set and cleared as before. */
+unsigned int irq_global_disable(void);
+void irq_global_enable(void);
+extern volatile unsigned enaga_musb_masked, enaga_musb_gie;   /* usb.c */
+
 TU_ATTR_ALWAYS_INLINE static inline void musb_dcd_int_enable(uint8_t rhport)
 {
     (void)rhport;
     ENAGA_REG(ENAGA_USB0_INTMSKSETR) = ENAGA_USB0_SOURCES;
+    if (enaga_musb_masked) {
+        enaga_musb_masked = 0;
+        if (enaga_musb_gie) irq_global_enable();
+    }
 }
 
 TU_ATTR_ALWAYS_INLINE static inline void musb_dcd_int_disable(uint8_t rhport)
 {
+    unsigned gie = irq_global_disable();
     (void)rhport;
     ENAGA_REG(ENAGA_USB0_INTMSKCLRR) = ENAGA_USB0_SOURCES;
+    if (!enaga_musb_masked) {
+        enaga_musb_masked = 1;
+        enaga_musb_gie = gie;
+    }
 }
 
 TU_ATTR_ALWAYS_INLINE static inline unsigned musb_dcd_get_int_enable(uint8_t rhport)
