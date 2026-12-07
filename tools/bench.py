@@ -43,7 +43,8 @@ def run(ti, harness, sym):
         log = cpu.read(sym["harness_log"], fields[6]).decode("ascii").splitlines()
     if "done" not in log:
         raise RuntimeError(f"bench did not finish ({state['status']}): {log[-5:]}")
-    return {name: int(value) for name, value in (line.split() for line in log if " " in line)}
+    return {name: int(value) for name, value in (line.split() for line in log
+                                                  if " " in line and not line.startswith("B1 "))}   # B1: the app's replay for a unit
 
 
 def main():

@@ -4171,3 +4171,14 @@ throughput, unused chip blocks, unchecked hardware, product services, stability 
 first being to measure; `docs/benchmark-plan.md` drafts that measurement (B1-B7: the library on a unit, voices, a
 stock-like full workload, card streams, services, memory and DMA, and the stock engine's own cycles from
 smpltrek-re's emulator, a request to the emulator agent). Items marked (decision) wait for the project owner.
+
+### Capacity benchmark: first results on the emulator (2026-12-07)
+
+`tests/apps/capacity` and `tools/capacity.py` (benchmark B3): the stock engine's block rebuilt from the library,
+each part timed. With the library as shipped (cl6x), 10 tracks of 4 voices with 30 EQ biquads, chorus, reverb,
+compressor, limiter, a resampled file and recording take 199,847 cycles, 40 % of the block's core work; voices are
+about 2,065 cycles each. With GCC alone the same is 113 % and the larger sizes get the app dropped. Found on the
+way: an in-place biquad is 2.8 times slower than out of place under cl6x (`bench.py` now has `biquad_in_place`),
+and the resampler costs more as the stand-in feeds it than `bench.py` suggests. Tables and readings in
+docs/benchmark-plan.md, "Results so far". The bench app replays its figures from `update()` for a unit, whose
+log keeps only 32 lines; `bench.py` skips those lines.

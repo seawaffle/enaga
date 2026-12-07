@@ -25,6 +25,13 @@ void append(char *&out, uint32_t value) {
     do { digits[n++] = char('0' + value % 10); value /= 10; } while (value);
     while (n) *out++ = digits[--n];
 }
+// Every figure, kept for update() to log again on a unit: init() logs them all at once, and the debug port's log
+// keeps only its last 32 lines (benchmark B1, docs/benchmark-plan.md). The emulator's harness reads init()'s.
+struct Result { const char *name; uint32_t cycles; };
+Result results[160];
+int result_count, replayed;
+uint32_t replay_at;
+
 void report(const char *name, uint32_t cycles) {
     char text[64], *out = text;
     append(out, name);
@@ -32,6 +39,7 @@ void report(const char *name, uint32_t cycles) {
     append(out, cycles);
     *out = 0;
     enaga::log(text);
+    if (result_count < int(sizeof results / sizeof results[0])) results[result_count++] = {name, cycles};
 }
 
 template <class F> void time(const char *name, F f) {
@@ -131,6 +139,7 @@ public:
         time("biquad_design", [] { enaga_biquad_design(&bc, ENAGA_BIQUAD_PEAK, 1000.0f, 0.7f, 6.0f, 48000.0f); });
         time("biquad_process", [] { enaga_biquad_process(&bq1, &bc, a, c, N); });
         time("biquad_cascade", [] { enaga_biquad_cascade(&bq1, &bc, &bq2, &bc, a, c, N); });
+        time("biquad_in_place", [] { enaga_biquad_process(&bq1, &bc, c, c, N); });   // out = in, as the docs allow
         for (int i = 0; i < 128; i++) taps[i] = 1.0f / (1 + i);
         static enaga_fir f16, f128;
         enaga_fir_init(&f16, taps, 16, take(enaga_fir_memory(16)));
@@ -234,6 +243,24 @@ public:
         sink = c[0] + l[0] + r[0] + d[0];
         enaga::log("done");
         return true;
+    }
+
+    // On a unit: "B1 name cycles", one line every 20 ms, then "B1 done", for `usb_debug.py log` to collect.
+    void update(uint32_t now) override {
+        if (replayed > result_count || int32_t(now - replay_at) < 20) return;
+        replay_at = now;
+        char text[72], *out = text;
+        append(out, "B1 ");
+        if (replayed == result_count) {
+            append(out, "done");
+        } else {
+            append(out, results[replayed].name);
+            append(out, " ");
+            append(out, results[replayed].cycles);
+        }
+        *out = 0;
+        enaga::log(text);
+        replayed++;
     }
 };
 

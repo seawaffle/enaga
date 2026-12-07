@@ -165,3 +165,55 @@ Only the B4 files touch the card, in a folder of their own, as every session bri
 | B5 shows a service taking more than a few percent | look at that service before adding others |
 | B6 shows EDMA copies much cheaper than `memcpy` for large buffers | an EDMA copy API in step 3 |
 | B1's unit-to-emulator ratio is far from B2's | revisit the emulator's cache costs before trusting its loads |
+
+## Results so far (emulator, 2026-12-07)
+
+B3 runs as `tests/apps/capacity` with `tools/capacity.py`. Two differences from the table above: the file player
+reads its 44.1 kHz file from memory rather than streaming it from the card (the card's share is B4's), and there is
+no metronome (a click is a few cycles). Figures are cycles a 64-frame block, core work only (no cache costs).
+
+**Default build** (library by cl6x, app by GCC), as the SDK ships:
+
+| Size (tracks x voices) | voices | eq | insert | mix | send | master | player | record | total | of 496,000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 x 0 | 2,008 | 42,459 | 3,051 | 12,386 | 6,238 | 7,735 | 43,579 | 1,407 | 118,863 | 24 % |
+| 10 x 2 | 42,576 | 42,459 | 3,051 | 12,764 | 6,238 | 7,735 | 43,608 | 1,381 | 159,812 | 32 % |
+| **10 x 4** | 82,608 | 42,487 | 3,051 | 12,768 | 6,238 | 7,735 | 43,579 | 1,381 | **199,847** | **40 %** |
+| 10 x 8 | 163,267 | 42,459 | 3,051 | 12,771 | 6,238 | 7,735 | 43,579 | 1,381 | 280,483 | 57 % |
+| 10 x 16 | 324,494 | 42,487 | 3,051 | 12,781 | 6,238 | 7,735 | 43,578 | 1,381 | 441,746 | 89 % |
+| 4 x 4 | 33,058 | 21,252 | 3,051 | 5,325 | 6,238 | 7,735 | 43,608 | 1,381 | 121,650 | 25 % |
+| 16 x 4 | 132,227 | 63,666 | 3,051 | 20,211 | 6,238 | 7,735 | 43,579 | 1,381 | 278,088 | 56 % |
+| 16 x 16 | 519,111 | 63,674 | 3,051 | 20,226 | 6,238 | 7,735 | 43,584 | 1,381 | 665,002 | 134 % |
+
+**GCC only** (an SDK set up without the prebuilt library):
+
+| Size | voices | eq | insert | mix | send | master | player | record | total | of 496,000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 x 0 | 2,268 | 51,849 | 13,864 | 21,396 | 21,579 | 30,982 | 109,225 | 5,935 | 257,099 | 52 % |
+| 10 x 2 | 155,261 | 51,849 | 13,544 | 21,816 | 21,579 | 30,955 | 109,255 | 5,935 | 410,196 | 83 % |
+| 10 x 4 | 307,700 | 51,853 | 13,547 | 21,823 | 21,580 | 30,956 | 109,240 | 5,935 | 562,638 | 113 % |
+| 4 x 4 | 123,100 | 31,434 | 13,544 | 8,977 | 21,579 | 30,954 | 109,225 | 5,935 | 344,750 | 70 % |
+
+10 x 8, 10 x 16, 16 x 4 and 16 x 16 ran so far over that Enaga dropped the app (`APP NOT RESPONDING`).
+
+**What they say so far:**
+- **With the library as shipped, the stock-sized workload takes 40 % of the block's core work**, which leaves room for
+  an app's own sound. Voices are the scaling cost: about 2,065 cycles each (int16 stereo, cubic interpolation), so
+  about 160 voices fit beside the rest at 90 %. The unit adds the cache and DDR costs: in session 1 a sample voice
+  cost 2,592 cycles on the unit against about 2,500 on the emulator.
+- **Without cl6x the same workload doesn't fit** (113 %): a voice costs about 7,700 cycles. The prebuilt library is
+  what makes a product-sized app possible, so it must stay in the SDK, and developers whose own code does the
+  heavy work need cl6x (roadmap step 3.4).
+- **The track EQ costs three times what it should.** An in-place biquad (`out` the same buffer as `in`, which the
+  docs allow) takes 1,764 cycles a block against 627 out of place (`tools/bench.py`, `biquad_in_place`): cl6x
+  keeps a fast loop for buffers it can't prove apart, and in place isn't it. Other functions marked "out may be in"
+  (`Svf`, `OnePole`, `Chorus`) probably do the same. A fix in the library (a chunk copied aside, then the fast
+  loop) would make in place as fast as out of place for everyone.
+- **One file through the resampler costs 22 % of the workload** (43,600 cycles for two channels, against 11,466 for
+  64 outputs of one channel in `bench.py`). Part of it is the stand-in feeding 32 inputs at a time, so several
+  `process` calls a block; how a player should feed it, and whether the resampler itself can go faster, are to
+  look at.
+
+**Still to do:** B1 on a unit (the bench app now replays its figures as `B1 name cycles` lines, one every 20 ms,
+for the debug port's log); B3 on a unit; B4 to B6 in the unit session; B7 from the emulator agent
+(`~/smpltrek-debug/emulator-tasks/TASKS-2026-12-07.md`).
