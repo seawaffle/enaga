@@ -87,12 +87,13 @@ struct in_stream {
     volatile u32 tail;
     float level;                               /* USB interrupt only: the ring's level for it, averaged */
     u32 late, underruns;                       /* this stream's, for its end's log line */
+    u32 long_run;                              /* long packets in a row (USB_AUDIO_IN_SIZES) */
     const char *name;                          /* in the log: "USB AUDIO <name> ON" */
     const tusb_desc_endpoint_t *desc;
 };
 static struct in_stream ins[IN_STREAMS] = {
-    {USB_AUDIO_EP_IN & 0x0F, 1, 0, 0, 0, 0, 0.0f, 0, 0, "IN", 0},
-    {USB_AUDIO_EP_ALL & 0x0F, IN_PAIRS, 0, 0, 0, 0, 0.0f, 0, 0, "IN18", 0},
+    {USB_AUDIO_EP_IN & 0x0F, 1, 0, 0, 0, 0, 0.0f, 0, 0, 0, "IN", 0},
+    {USB_AUDIO_EP_ALL & 0x0F, IN_PAIRS, 0, 0, 0, 0, 0.0f, 0, 0, 0, "IN18", 0},
 };
 
 /* Ring levels at a steady phase. Packets come every 1 ms (48 frames) and blocks every 1.33 ms (64 frames), so a ring's
@@ -303,6 +304,17 @@ static void load_in(struct in_stream *s)       /* one packet into a free FIFO ha
         u32 tail = s->tail;
         for (i = 0; i < n; i++, tail++) *fifo = in_ring[(tail % USB_IN_RING) * IN_PAIRS];
         s->tail = tail;
+    }
+    {
+        u32 k = (u32)(s - ins), nominal = high_speed ? 6u : 48u;
+        if (musb->indexed_csr.tx_csrl & MUSB_TXCSRL1_UNDRN) usb_audio_in_missed[k]++;   /* cleared by the write below */
+        if (s->primed && n + 1 >= nominal && n <= nominal + 1) usb_audio_in_sizes[k][n + 1 - nominal]++;
+        if (s->primed && n == nominal + 1) {
+            if (++s->long_run == 2) usb_audio_in_long_runs[k]++;
+            if (s->long_run > usb_audio_in_long_max[k]) usb_audio_in_long_max[k] = s->long_run;
+        } else {
+            s->long_run = 0;
+        }
     }
     musb->indexed_csr.tx_csrl = MUSB_TXCSRL1_TXRDY;
     s->loaded = 1;
@@ -628,3 +640,9 @@ usbd_class_driver_t const *usbd_app_driver_get_cb(uint8_t *count)
  * available, level, smoothed level and the frames since the last block. STATUS USB_AUDIO_IN_DEBUG. */
 u32 usb_audio_in_skipped, usb_audio_in_starved, usb_audio_write_gap_us;
 u32 usb_audio_starved_at[5];
+/* Session 22: recordings had gaps of 7 zero frames, or runs of 5 to 8 times 7, with none of the above moving, and
+ * 7 frames is the bigger packet the level sends at high speed. So, per stream (Main, Multitrack), the packets sent
+ * one frame short, at the nominal size and one frame long; the runs of two or more long packets in a row and the
+ * longest; and underruns the core flagged (UNDRN) that a packet loaded on the transmit interrupt cleared before
+ * the SOF could count them as late. STATUS USB_AUDIO_IN_SIZES. */
+u32 usb_audio_in_sizes[2][3], usb_audio_in_long_runs[2], usb_audio_in_long_max[2], usb_audio_in_missed[2];

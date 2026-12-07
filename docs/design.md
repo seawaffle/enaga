@@ -4267,3 +4267,31 @@ fitted 0.5 cycles a store closes the rest, whose source isn't known. Their candi
 the emulator doesn't model, so the memory app gains `code_compact` and `code_large`: 4,096 dependent steps as a
 short loop and as 48 KiB of straight-line code (L1P is 32 KiB), 5.0 cycles a step each on the emulator. It runs
 in the next session that has room; session 22 was already under way.
+
+### Unit session 22: the USB gaps aren't Enaga's underruns (2026-12-07)
+
+Build `497c6b3`, CAPACITY with Windows recording (`~/smpltrek-debug/session-22`):
+
+| Stretch | Underruns, starved and skipped counters | Gaps in the recording |
+|---|---|---|
+| 10 x 8 (70 %), Main | still | none |
+| 10 x 8, Multitrack | still | 6 of 35 samples |
+| 10 x 12 (90 %, 7 audio overruns), Multitrack | 6 starved | 304 gaps of 49 or 56 samples; the recording 15,360 frames longer than 30 s, about the gaps' zeros |
+| 4 x 4 (30 %), Multitrack | still | 63 runs of exactly 7 zeros |
+
+The longest wait between blocks stayed 2,015 us. So most gaps happen without Enaga's ring running dry; silence is
+added, not put in place of sound; and the lengths are 7 or multiples of 7 (35, 49, 56). 7 frames is the long
+packet the level control sends at high speed. Two candidates:
+- **The long packet:** the computer may drop or zero 7-frame packets. Runs of them come when the ring catches up
+  after a stall.
+- **A late packet:** a packet may be loaded too late for its token. The core flags that as UNDRN, but a packet
+  loaded on the transmit interrupt clears the flag (`tx_csrl = TXRDY`) before the SOF counts it as late, so LATE
+  can't see it.
+
+STATUS gains `USB_AUDIO_IN_SIZES`: per stream the packets one frame short, nominal and one long, runs of two or
+more long ones and the longest, and the UNDRN flags the transmit interrupt's load found (`MISSED`). If the long
+packets' count matches the 7-zero runs, the first candidate holds; if `MISSED` moves with the gaps, the second.
+
+B6: stores that miss L1D and hit L2 cost 4.5 cycles in bursts of 16 and 5.9 in bursts of 256 or 1,024 (1.5 for a
+store hitting L1D; on the emulator 2.3, 1.4 and 1.3), so short bursts are cheaper. The L1D-miss chase in
+smpltrek-re's layout reads 18.0, as session 21's.

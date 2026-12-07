@@ -244,7 +244,15 @@ static int status_line(u32 step)
              add_dec(usb_audio_in_starved); add_text(" GAP_US "); add_dec(usb_audio_write_gap_us); add_text(" LAST ");
              for (u32 k = 0; k < 5; k++) { add_dec(usb_audio_starved_at[k]); if (k < 4) add_text(" "); }
              break;
-    case 26: break;                            /* the end: the command alone */
+    case 26: add_text("USB_AUDIO_IN_SIZES");
+             for (u32 k = 0; k < 2; k++) {
+                 add_text(k ? " MULTI " : " MAIN ");
+                 for (u32 j = 0; j < 3; j++) { add_dec(usb_audio_in_sizes[k][j]); add_text(" "); }
+                 add_text("RUNS "); add_dec(usb_audio_in_long_runs[k]); add_text(" MAX "); add_dec(usb_audio_in_long_max[k]);
+                 add_text(" MISSED "); add_dec(usb_audio_in_missed[k]);
+             }
+             break;
+    case 27: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
