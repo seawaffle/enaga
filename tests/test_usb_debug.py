@@ -305,6 +305,15 @@ class SendApps(Emulated):
         self.transport.run_ms(2100)
         self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
 
+    def test_a_card_app_replaced_before_it_settled_is_not_blamed(self):
+        """Installed and run, then replaced from RAM within its first 2 s (as unit_test.py's send_apps and the next
+        script do): it stopped, it didn't fail, so the record says RUNNING, not STARTING (unit session 19)."""
+        self.assertEqual(self.client.send_app(self.package(), folder="TONE2"), "APP RUNNING")
+        self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nSTARTING\n")
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")
+        self.transport.run_ms(2100)
+        self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
+
     def test_install_in_a_31_character_folder(self):
         """Folders up to 31 characters (kernel.h APPS_FOLDER): installed, started, remembered, and its data folder
         named after it (the battery app saves STOP.TXT there when it stops)."""

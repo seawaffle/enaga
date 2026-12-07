@@ -209,8 +209,8 @@ int apps_scan(char (*names)[APPS_FOLDER], int max)
     return count;
 }
 
-/* The boot record, /ENAGA/LAST.TXT: the last app's folder, then STARTING until it has run APPS_SETTLED_MS, then
- * RUNNING; REFUSED if the load stopped before any of its code ran (unit session 18: an app built for another ABI
+/* The boot record, /ENAGA/LAST.TXT: the last app's folder, then STARTING until it has run APPS_SETTLED_MS (or is
+ * stopped sooner, by a switch or a power-off: it didn't fail), then RUNNING; REFUSED if the load stopped before any of its code ran (unit session 18: an app built for another ABI
  * left STARTING, and the menu blamed it at every boot instead of saying APP ABI MISMATCH). An app that never got to RUNNING failed at start-up and is not loaded at the next boot (design.md
  * "Boot and app switching"). */
 #define RECORD "/ENAGA/LAST.TXT"
@@ -536,6 +536,13 @@ void apps_unload(void)
         app_busy = 0;
         app_current = 0;
     }
+    if (a && app_folder[0] && !settled) {     /* stopped, not failed, before it settled (an app sent over USB soon
+                                                 after it, unit session 19): not blamed at the next boot */
+        settled = 1;
+        record(app_folder, "RUNNING");
+    }
+    app_name[0] = 0;                          /* STATUS's APP: nothing runs now (unit session 19: a refused app
+                                                 left the one before it named) */
     release_app_state();
 }
 

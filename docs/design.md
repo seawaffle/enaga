@@ -4141,3 +4141,24 @@ the known issues carried over; a new `next.md`. The site's developer guides now 
 `send`, `install`, `test`, `release --check`, `unit ...`; `./enaga panel` and `emulate` in the repository), and the
 debug port's page lists `push` and `profile`. hardware.md steps 42-44 are marked done (session 17).
 
+### Unit session 19: the 0.6.0 build, and two fixes (2026-12-07)
+
+The release build (`23dbde7`) on a unit, hardware.md step 45: `unit_test.py` 7 of 7 scripts (95 checks); the synth
+script's notes clean by ear, the first unit run of the eight-step envelope render; STATUS `LOAD 98 249 3` (the 3
+overruns are crash_recovery's, as in session 7); SmplTrek 3.2.174 there and back, Enaga again 4.5 s after the
+second hold. The brief's "outdated TONE" was `\ENAGA\APPS\UNITTEST` (display name TONE), which `send_apps` had just
+reinstalled, so it ran; OUTS, still from before ABI 1, was refused, and the next boot said `APP ABI MISMATCH`
+(session 18's fix, seen on a unit).
+
+Two findings, fixed in `apps_unload`:
+- **`app_name` was never cleared** when an app stopped, so after a refused load `status` said `APP TONE` with
+  `APP_STATUS APP ABI MISMATCH`, and the STATUS page named it too. A drop (a crash) doesn't go through
+  `apps_unload`, so the crash page still names the app that failed.
+- **`<folder> DID NOT START` for an app that didn't fail.** `send_apps` installs and runs UNITTEST, and the next
+  script sends an app from RAM within a second; UNITTEST was unloaded before `APPS_SETTLED_MS`, its record stayed
+  STARTING, and every boot after blamed it (the notice sessions 17 to 19 saw). An app stopped cleanly before
+  settling (`stop()` returned: a switch, a RAM app, USB DRIVE, STOCK FIRMWARE, a power-off) is now recorded
+  RUNNING; one that hangs or crashes before settling is dropped without `apps_unload` and stays STARTING. Tests:
+  test_menu `test_a_refused_app_leaves_no_app_named`, test_usb_debug
+  `test_a_card_app_replaced_before_it_settled_is_not_blamed`, both failing before the fix.
+

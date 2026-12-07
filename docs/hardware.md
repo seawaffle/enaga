@@ -838,4 +838,11 @@ and `synth`, and look at the screenshots.
     settings into the SmplTrek's settings block: ask first). **Done** in unit sessions 17 and 18 (2026-12-05): SmplTrek 3.2.174, Lofi-12 XT 1.5.205,
     CyDrums 2.0.97 and 1.1.84, back each time with no power cycle (session 18, after the cache fix).
 
+45. **The release build** (unit session 19, before a release is published): `unit_test.py` in full, listening to
+    the synth script (notes start and end cleanly); the STATUS page's LOAD line; one STOCK FIRMWARE round with
+    SmplTrek 3.2.174; an app built for an older Enaga chosen from the menu gives `APP ABI MISMATCH`, `status`
+    reads `APP -`, and after a power cycle the menu says `APP ABI MISMATCH` again, not `... DID NOT START`.
+    **Done** for 0.6.0 (2026-12-07, build `23dbde7`): all passed; `APP` still named the app before (fixed since, as
+    was a stale `UNITTEST DID NOT START` after `send_apps`).
+
 Afterwards the official update restores the unit ("Installing and recovery").
