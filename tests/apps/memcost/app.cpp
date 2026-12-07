@@ -24,6 +24,11 @@
 //                    as straight-line code of more than 32 KiB, cycles per step in tenths, the least of 7 runs: what
 //                    the program cache (L1P) costs when the code doesn't fit (smpltrek-re's suggestion of
 //                    2026-12-07: the emulator models only the data caches)
+//   code_compact_warm  code_compact called twice in a row, the second timed: its code already in L1P
+//   code_compact_1k  the same loop for 1,024 steps (cold, after code_large): a cost once a call shows as more a step
+//   branch_packed, branch_spread   4,096 steps as 512 calls of 64 small functions in turn (8 steps each), the
+//                    functions packed together (about 3 KiB) or each on its own 1 KiB (64 KiB, twice L1P): what a
+//                    branch to code L1P doesn't hold costs (smpltrek-re's reply to session 23)
 //   sleep_*, awake_* the processor's cycle counter (TSCL) against the audio blocks (750 a second, from the codec's
 //                    own crystal) and Enaga's milliseconds over 5 s, first with IDLE powering the megamodule down as
 //                    Enaga sets it (PDCCMD's MEGPD), then 5 s with MEGPD clear, after which PDCCMD is put back as it
@@ -50,6 +55,32 @@ __attribute__((noinline)) uint32_t code_large(uint32_t x) {   // 4,096 steps in 
 
 __attribute__((noinline)) uint32_t code_compact(uint32_t x) {  // the same 4,096 steps as a loop of 8 at a time
     for (int i = 0; i < 512; i++) { CODE_STEP8 }
+    return x;
+}
+
+__attribute__((noinline)) uint32_t code_compact_short(uint32_t x) {   // 1,024 steps
+    for (int i = 0; i < 128; i++) { CODE_STEP8 }
+    return x;
+}
+
+// 64 functions of 8 steps each, packed, and the same 64 each aligned to 1 KiB.
+#define PACKED_FN(n) __attribute__((noinline)) uint32_t packed##n(uint32_t x) { CODE_STEP8 return x; }
+#define SPREAD_FN(n) __attribute__((noinline, aligned(1024))) uint32_t spread##n(uint32_t x) { CODE_STEP8 return x; }
+#define FN8(F, a) F(a##0) F(a##1) F(a##2) F(a##3) F(a##4) F(a##5) F(a##6) F(a##7)
+FN8(PACKED_FN, 0) FN8(PACKED_FN, 1) FN8(PACKED_FN, 2) FN8(PACKED_FN, 3)       // all the packed ones first, together
+FN8(PACKED_FN, 4) FN8(PACKED_FN, 5) FN8(PACKED_FN, 6) FN8(PACKED_FN, 7)
+FN8(SPREAD_FN, 0) FN8(SPREAD_FN, 1) FN8(SPREAD_FN, 2) FN8(SPREAD_FN, 3)
+FN8(SPREAD_FN, 4) FN8(SPREAD_FN, 5) FN8(SPREAD_FN, 6) FN8(SPREAD_FN, 7)
+#define BLOCK_PTR8(kind, a) kind##a##0, kind##a##1, kind##a##2, kind##a##3, kind##a##4, kind##a##5, kind##a##6, kind##a##7
+using StepFn = uint32_t (*)(uint32_t);
+StepFn const packed_fns[64] = {BLOCK_PTR8(packed, 0), BLOCK_PTR8(packed, 1), BLOCK_PTR8(packed, 2), BLOCK_PTR8(packed, 3),
+                               BLOCK_PTR8(packed, 4), BLOCK_PTR8(packed, 5), BLOCK_PTR8(packed, 6), BLOCK_PTR8(packed, 7)};
+StepFn const spread_fns[64] = {BLOCK_PTR8(spread, 0), BLOCK_PTR8(spread, 1), BLOCK_PTR8(spread, 2), BLOCK_PTR8(spread, 3),
+                               BLOCK_PTR8(spread, 4), BLOCK_PTR8(spread, 5), BLOCK_PTR8(spread, 6), BLOCK_PTR8(spread, 7)};
+
+__attribute__((noinline)) uint32_t run_blocks(StepFn const *fns, uint32_t x) {   // 8 rounds of the 64: 4,096 steps
+    for (int round = 0; round < 8; round++)
+        for (int i = 0; i < 64; i++) x = fns[i](x);
     return x;
 }
 
@@ -231,9 +262,37 @@ public:
                 if (t1 - t0 < best_compact) best_compact = t1 - t0;
                 if (t2 - t1 < best_large) best_large = t2 - t1;
             }
-            sink = x;
             keep("code_compact", best_compact * 10 / 4096);
             keep("code_large", best_large * 10 / 4096);
+            uint32_t best_warm = ~0u, best_short = ~0u, best_packed = ~0u, best_spread = ~0u;
+            for (int r = 0; r < kRepeats; r++) {
+                x = code_large(x);                               // L1P full of other code
+                x = code_compact(x);
+                uint32_t t0 = tscl();
+                x = code_compact(x);                             // warm
+                uint32_t t1 = tscl();
+                if (t1 - t0 < best_warm) best_warm = t1 - t0;
+                x = code_large(x);
+                t0 = tscl();
+                x = code_compact_short(x);                       // cold, 1,024 steps
+                t1 = tscl();
+                if (t1 - t0 < best_short) best_short = t1 - t0;
+                x = code_large(x);
+                t0 = tscl();
+                x = run_blocks(packed_fns, x);
+                t1 = tscl();
+                if (t1 - t0 < best_packed) best_packed = t1 - t0;
+                x = code_large(x);
+                t0 = tscl();
+                x = run_blocks(spread_fns, x);
+                t1 = tscl();
+                if (t1 - t0 < best_spread) best_spread = t1 - t0;
+            }
+            sink = x;
+            keep("code_compact_warm", best_warm * 10 / 4096);
+            keep("code_compact_1k", best_short * 10 / 1024);
+            keep("branch_packed", best_packed * 10 / 4096);
+            keep("branch_spread", best_spread * 10 / 4096);
         }
         enaga::log("B6 measured");
         return true;

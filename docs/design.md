@@ -4330,3 +4330,11 @@ figure; `code_compact` 5.9. So sequential code shows no program-cache cost, and 
 CAPACITY the emulator's cache estimate leaves (smpltrek-re's reply to session 22). Their write-buffer model (about
 7 entries draining one store every 6 cycles) fits the store bursts but not the workload, so the flat 5.3 a store
 stands.
+
+smpltrek-re's reply to session 23 (`reply/NOTE-2026-12-07-session-23-reply.md`): agreed, the program cache costs
+sequential code nothing. `code_compact` is GCC's loop unrolled four times (32 steps a pass, 128 passes); the
+unit's extra 0.8 cycles a step is either once a call (its 13 fetch packets cold after `code_large`) or about 23 a
+pass (a branch target mid fetch packet). The memory app gains `code_compact_warm` (the second of two calls),
+`code_compact_1k` (1,024 steps), and `branch_packed` / `branch_spread`: 4,096 steps as 512 calls of 64 eight-step
+functions, packed within 8 KB or each on its own 1 KiB over 64 KiB (twice L1P). On the emulator: 5.1, 5.2, 7.5
+and 7.5 cycles a step. For the next session with room.
