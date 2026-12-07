@@ -4162,3 +4162,12 @@ Two findings, fixed in `apps_unload`:
   test_menu `test_a_refused_app_leaves_no_app_named`, test_usb_debug
   `test_a_card_app_replaced_before_it_settled_is_not_blamed`, both failing before the fix.
 
+
+### A roadmap after 0.6.0, and a capacity benchmark plan (2026-12-07)
+
+Asked whether developers have what they need for apps as good as the stock firmware, and whether Enaga gets all it
+can from the hardware: not yet. `docs/roadmap.md` sets out where things stand, six gaps (DSP headroom, card
+throughput, unused chip blocks, unchecked hardware, product services, stability for users) and six steps, the
+first being to measure; `docs/benchmark-plan.md` drafts that measurement (B1-B7: the library on a unit, voices, a
+stock-like full workload, card streams, services, memory and DMA, and the stock engine's own cycles from
+smpltrek-re's emulator, a request to the emulator agent). Items marked (decision) wait for the project owner.
