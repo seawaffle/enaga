@@ -20,6 +20,10 @@
 //                    back a dirty line
 //   store_ddr        a store to each of 2,048 lines (128 B apart) of an untouched region: L2 store misses
 //   copy_1k ... copy_1m  memcpy from DDR to DDR, cycles per KiB (not tenths), sources not in the cache
+//   code_compact, code_large   the same 4,096 dependent steps (a multiply and an add each) run as a short loop and
+//                    as straight-line code of more than 32 KiB, cycles per step in tenths, the least of 7 runs: what
+//                    the program cache (L1P) costs when the code doesn't fit (smpltrek-re's suggestion of
+//                    2026-12-07: the emulator models only the data caches)
 //   sleep_*, awake_* the processor's cycle counter (TSCL) against the audio blocks (750 a second, from the codec's
 //                    own crystal) and Enaga's milliseconds over 5 s, first with IDLE powering the megamodule down as
 //                    Enaga sets it (PDCCMD's MEGPD), then 5 s with MEGPD clear, after which PDCCMD is put back as it
@@ -32,6 +36,22 @@
 #include <enaga/string.h>
 
 namespace {
+
+// One step of the code-size test: a dependent multiply and add, with an empty asm so GCC can't fold steps together.
+#define CODE_STEP x = x * 1664525u + 1013904223u; asm volatile("" : "+r"(x));
+#define CODE_STEP8 CODE_STEP CODE_STEP CODE_STEP CODE_STEP CODE_STEP CODE_STEP CODE_STEP CODE_STEP
+#define CODE_STEP64 CODE_STEP8 CODE_STEP8 CODE_STEP8 CODE_STEP8 CODE_STEP8 CODE_STEP8 CODE_STEP8 CODE_STEP8
+#define CODE_STEP512 CODE_STEP64 CODE_STEP64 CODE_STEP64 CODE_STEP64 CODE_STEP64 CODE_STEP64 CODE_STEP64 CODE_STEP64
+
+__attribute__((noinline)) uint32_t code_large(uint32_t x) {   // 4,096 steps in a row
+    CODE_STEP512 CODE_STEP512 CODE_STEP512 CODE_STEP512 CODE_STEP512 CODE_STEP512 CODE_STEP512 CODE_STEP512
+    return x;
+}
+
+__attribute__((noinline)) uint32_t code_compact(uint32_t x) {  // the same 4,096 steps as a loop of 8 at a time
+    for (int i = 0; i < 512; i++) { CODE_STEP8 }
+    return x;
+}
 
 constexpr uint32_t kRegion = 256u * 1024u;
 constexpr uint32_t kRegions = 40;              // 10 MiB: every run gets regions nothing has touched
@@ -198,6 +218,22 @@ public:
                 if (t < best) best = t;
             }
             keep(names[s], best / (sizes[s] / 1024u));
+        }
+        // The program cache: the same work from a short loop and from code larger than L1P (32 KiB).
+        {
+            uint32_t x = 1, best_compact = ~0u, best_large = ~0u;
+            for (int r = 0; r < kRepeats; r++) {
+                uint32_t t0 = tscl();
+                x = code_compact(x);
+                uint32_t t1 = tscl();
+                x = code_large(x);
+                uint32_t t2 = tscl();
+                if (t1 - t0 < best_compact) best_compact = t1 - t0;
+                if (t2 - t1 < best_large) best_large = t2 - t1;
+            }
+            sink = x;
+            keep("code_compact", best_compact * 10 / 4096);
+            keep("code_large", best_large * 10 / 4096);
         }
         enaga::log("B6 measured");
         return true;

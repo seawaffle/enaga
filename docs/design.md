@@ -4257,3 +4257,13 @@ frames. B3 within 0.8 % of session 20; B6's L1D miss 18.0 cycles, overlapped L2 
 (smpltrek-re's fitted 5.5), DDR misses don't overlap (153 each, dependent or not). docs/api.md gives the new
 limits. test_usb_drive's OUT-packet bound was one short: a write's data stage can also arrive before its receive is
 armed and count twice; the USB IN counters' code moved the timing enough to show it.
+
+### smpltrek-re's reply to session 21; a program-cache reading for later (2026-12-07)
+
+`reply/NOTE-2026-12-07-session-21-reply.md`: session 21's store (6.3 on the unit, 1.0 on the emulator) gives a
+measured 5.3 cycles for a store that misses L1D and hits L2, now in `cache_report.UNIT_COSTS` with the L2 load miss
+at 147. At the measured costs the emulator reads CAPACITY 4.7 to 6.2 % below the unit (it was 11 to 19 %); a
+fitted 0.5 cycles a store closes the rest, whose source isn't known. Their candidate is the program cache, which
+the emulator doesn't model, so the memory app gains `code_compact` and `code_large`: 4,096 dependent steps as a
+short loop and as 48 KiB of straight-line code (L1P is 32 KiB), 5.0 cycles a step each on the emulator. It runs
+in the next session that has room; session 22 was already under way.
