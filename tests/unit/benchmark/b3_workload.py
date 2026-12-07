@@ -19,7 +19,10 @@ def save(u, key, value):
 
 
 def running(u, name):
-    return u.status().get("APP") == name
+    """Whether it still runs: STATUS's APP keeps the name of an app Enaga dropped (unit session 20), APP_STATUS
+    doesn't."""
+    status = u.status()
+    return status.get("APP") == name and status.get("APP_STATUS") == "APP RUNNING"
 
 
 def figures(u, tracks, voices, seconds=8.0):

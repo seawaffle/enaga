@@ -4202,3 +4202,16 @@ with GCC alone), the bench app's B1 replay, and the scripts in `tests/unit/bench
 found two script faults: a size change that raised tracks before lowering voices passed through 16 x 12 and got
 the app dropped (the lowering knob now turns first), and CAPACG dropped at its old 10 x 4 start. hardware.md step
 46. The B4 app takes `SMALL.TXT` in its folder (1 s files, 2 s runs) for an emulator check.
+
+### Unit session 20: the capacity benchmark on a unit (2026-12-07)
+
+All four scripts ran (`~/smpltrek-debug/session-20`); no crash, no reboot. The stock-sized workload takes 48 % of
+the block on the unit (1.33 times the emulator's figure), 10 x 12 90 %; GCC alone 79 % at 4 x 4. Four findings to
+act on, in docs/benchmark-plan.md "Results on a unit": recordings at once lose frames far below the card's speed
+(likely the 8 KiB drain round-robin), USB audio IN underran 12 times in 30 s of recording at 70 % load, the
+resampler is 10 % of the processor for one file, and cold `memcpy` runs at 4.3 cycles a byte. B6's L1D-miss test
+didn't evict its chain (to redo). TSCL stops during the megamodule's sleep (23.4 % awake with MEMCOST), for
+smpltrek-re. docs/api.md's stream paragraphs now give the measured figures: 16 playback streams, two recordings
+for now (the old text said eight). Also seen: STATUS's `APP` keeps a dropped app's name (the crash page wants it),
+so b3_workload now checks `APP_STATUS`; `/ENAGA/DATA/APP` existed (a synth sent from RAM had saved there: every
+app sent from RAM shares that folder).

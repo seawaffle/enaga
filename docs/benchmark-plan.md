@@ -239,3 +239,73 @@ CAPACG (cl6x / GCC library), CARDCAP and MEMCOST, sent from RAM, with the script
 left out: B3's voices give the same figure. B5 is manual: the workload at 10 x 8 with USB audio and pads. B6 also
 takes smpltrek-re's unit reading 1 (the cycle counter across idle sleeps, MEGPD set and clear); its EDMA half
 (copies on TC1, transfer durations) waits for a test that programs a free channel safely.
+
+## Results on a unit (session 20, 2026-12-07)
+
+`~/smpltrek-debug/session-20/FINDINGS-session-20.md` has every figure; Enaga 0.6.0 `23dbde7`, the apps from the
+`roadmap` branch with the in-place fix.
+
+**B3, the stock-sized workload, unit against emulator** (library by cl6x; cycles a block):
+
+| Size | Unit total | % of block | Emulator total | Unit / emulator |
+|---|---|---|---|---|
+| 4 x 4 | 152,247 | 31 % | 113,584 | 1.34 |
+| 10 x 0 | 129,958 | 26 % | 98,504 | 1.32 |
+| **10 x 4** | **239,005** | **48 %** | 179,588 | 1.33 |
+| 10 x 8 | 345,000 | 70 % | 260,210 | 1.33 |
+| 16 x 4 | 327,167 | 66 % | 245,562 | 1.33 |
+| 10 x 12 | 446,945 | 90 % | 340,732 | 1.31 |
+| 16 x 8 | dropped (over the budget) | | 374,620 | |
+| GCC only, 4 x 4 | 392,040 | 79 % (3 overruns at its start) | 342,543 | 1.14 |
+| GCC only, 10 x 2 | 467,364 | 94 % | 407,826 | 1.15 |
+
+By part at 10 x 4 (unit / emulator): voices 108,387 / 82,608 (about 2,500 cycles a voice on the unit, 1.31);
+EQ 24,611 / 22,169 (1.11); insert (chorus) 5,754 / 3,051 (1.9); send (reverb) 18,451 / 6,238 (**3.0**); master
+12,679 / 7,735 (1.6); player 51,778 / 43,579 (1.19); record 2,332 / 1,381.
+
+**B1:** with a warm cache (the least of four calls) the small kernels take on the unit what they take on the
+emulator (biquad 640, SVF 1,394, envelope 326: the same); the ones that walk memory take more: reverb 14,455
+against 6,224, chorus 4,628 against 3,033, resample64 12,818 against 11,466. GCC against cl6x on the unit: 2 to 10
+times slower for most blocks (the crusher 10.4, float_to_int16 8.4, oscillators 4 to 7.7).
+
+**Profiler at 10 x 4:** `(idle)` 39.7 %, `enaga_resample` 10.3 %, `player_run_stereo16` 9.7 %,
+`enaga_sample_player_render_add` 6.1 %, `biquad_run` 3.9 %, `reverb_chunk` 3.6 %, the app's own `audio` 2.7 %.
+
+**B4, card streams:** 16 files playing at once with no underruns (64 KiB or 256 KiB rings); ready in about 11 ms
+a stream (64 KiB), 41 ms (256 KiB). One file written alone, 64 KiB at a time: 2.45 MB/s. **Recordings are the
+limit:** 8 playing with 1 or 2 16-bit recordings lost nothing; 8 playing with 4 16-bit, 8 with 2 24-bit, 4 with
+4 24-bit all lost frames and underran; 4 24-bit recordings alone (1,150 KiB/s) lost 2.7 M of 3.8 M frames. The
+audio never overran. Likely cause, not yet tested: the file service drains each recording 8 KiB at a time
+(`FILES_CHUNK`), taking turns across the files, so the card sees small writes scattered over several files and
+the FAT updates for each new cluster, which SD cards do slowly; one file in 64 KiB pieces doesn't.
+
+**B5, services at 10 x 8 (load 718 quiet):** Multitrack USB recording adds about 15,500 cycles a block (3.1 %); a
+second listener on Main, nothing measurable (Main was already streaming); four pads held, about 1,100 (0.2 %).
+**USB recordings had gaps under this load:** 2 runs of 35 zero samples in 15 s of Main, 10 in 15 s of Multitrack;
+the unit's `USB_AUDIO_IN ... UNDERRUNS` rose by 12, the same count. Earlier sessions recorded without gaps under
+light loads.
+
+**B6:**
+
+| Reading | Unit |
+|---|---|
+| A dependent load hitting L1D | 5.1 cycles |
+| "L1D miss served by L2" | 5.1: **the test didn't evict the chain from L1D**; to redo |
+| A dependent load missing L2 (from DDR) | 152.5 cycles |
+| The same with each eviction writing back a dirty line | 210.3 (a writeback adds about 58) |
+| A store to a line not cached (one every 128 bytes) | 16.1 cycles each |
+| `memcpy` DDR to DDR, source not cached | about 4,400 cycles a KiB (4.3 cycles a byte, about 85 MB/s), at every size from 1 KiB to 1 MiB |
+| TSCL over 5 s, idle power-down on (MEMCOST running) | 435,358 thousand: 23.4 % of 372 MHz. **TSCL stops while asleep** |
+| TSCL over 5 s, power-down off | 1,860,078 thousand: 100.0 % |
+| TIMER64P0 PRD12 | 239,999 |
+
+**What the results say:**
+- **A SmplTrek-class app fits on the unit with the library as shipped:** the stock-sized workload takes 48 % of the
+  block, and 10 tracks of 12 voices with every effect 90 %. About 2,500 cycles a sample voice.
+- **The emulator's loads are about 1.33 times low** for this kind of workload (no cache or DDR costs). Until it
+  charges misses, multiply its figures by about 1.35 for library-heavy apps, more for delay-line effects (the
+  reverb is 3 times).
+- **With GCC alone a product-sized app doesn't fit** (4 x 4 at 79 %), so the prebuilt library stays essential.
+- **To fix first:** concurrent recording (well below the card's speed), USB audio gaps under load, then the
+  resampler (one file through it is 10 % of the processor) and the reverb's memory traffic.
+- **Large copies are slow** (4.3 cycles a byte from DDR): an EDMA copy in the background is worth having.
