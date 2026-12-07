@@ -293,7 +293,7 @@ light loads.
 | "L1D miss served by L2" | 5.1: **the test didn't evict the chain from L1D**; to redo |
 | A dependent load missing L2 (from DDR) | 152.5 cycles |
 | The same with each eviction writing back a dirty line | 210.3 (a writeback adds about 58) |
-| A store to a line not cached (one every 128 bytes) | 16.1 cycles each |
+| A store to a line not cached (one every 128 bytes) | 160.9 cycles each (an L2 store miss; first reported as 16.1, a slip of one place) |
 | `memcpy` DDR to DDR, source not cached | about 4,400 cycles a KiB (4.3 cycles a byte, about 85 MB/s), at every size from 1 KiB to 1 MiB |
 | TSCL over 5 s, idle power-down on (MEMCOST running) | 435,358 thousand: 23.4 % of 372 MHz. **TSCL stops while asleep** |
 | TSCL over 5 s, power-down off | 1,860,078 thousand: 100.0 % |
@@ -309,3 +309,39 @@ light loads.
 - **To fix first:** concurrent recording (well below the card's speed), USB audio gaps under load, then the
   resampler (one file through it is 10 % of the processor) and the reverb's memory traffic.
 - **Large copies are slow** (4.3 cycles a byte from DDR): an EDMA copy in the background is worth having.
+
+## Session 21 (2026-12-07): after the recording fix
+
+Build `1c22868` (recordings in pieces of up to 32 KiB ending on sector boundaries).
+`~/smpltrek-debug/session-21/FINDINGS-session-21.md` has every figure.
+
+**B4:** every run that lost frames in session 20 lost none:
+- 8 playing with 4 16-bit recordings;
+- 8 playing with 2 24-bit;
+- 4 playing with 4 24-bit;
+- 4 24-bit alone (2.7 M frames lost before).
+
+Of the three new runs:
+
+| Run | Result |
+|---|---|
+| 8 playing with 4 24-bit recordings | nothing lost |
+| 8 16-bit recordings alone | nothing lost |
+| 8 playing with 8 16-bit recordings | 19,539 underruns and 1.16 M frames lost: about 1.5 MB/s written beside 1.5 MB/s read |
+
+The audio never overran. Playing alone reads as before. **The limit for the docs:** 8 playing with 4 24-bit
+recordings, or 8 recordings alone. Moving the card to EDMA (E15) is the next lever, if more is wanted.
+
+**B3:** every total within 0.8 % of session 20's: the fix cost the workload nothing.
+
+**B6:**
+
+| Reading | Result |
+|---|---|
+| L1D miss served by L2 | 18.0 cycles (`chase_l2` 180; session 17: 18.0) |
+| Loads from L2 with no dependence | 8.1 cycles each: misses overlap about two at a time |
+| A word store to lines L2 holds and L1D doesn't, 8,192 in a row | 6.3 cycles each: the fitted 5.5 of smpltrek-re's reply, close |
+| Loads from DDR with no dependence | 153.0 cycles each, the same as dependent ones: L2 misses don't overlap |
+
+`sleep_tim12` and `awake_tim12` are TIMER64P0's count within its 10 ms period at the moment read, not a duration.
+They differ between sessions for that reason.

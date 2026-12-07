@@ -4230,3 +4230,30 @@ can now hold the main loop for about 13 ms of card time instead of 3. Whether it
 card-stream app has three more runs (4 24-bit with 8 playing, 8 16-bit alone and with 8 playing). Also the B6 app:
 its L1D-miss chase fixed (session 20's read its own chain into L1D first), and overlapped loads from L2 and DDR and
 sustained stores that hit L2, which smpltrek-re's reply asked for.
+
+### USB recording gaps under load: not reproduced, instrumented (2026-12-07)
+
+Session 20's E: 12 IN underruns in 30 s of recording with the workload at 70 %. On the emulator the same workload
+at 72 % with Main or Multitrack streaming at high speed for 6 s had none, and a model of `load_in`'s controller in
+Python (drift of 0 to ±300 ppm, the block written 100 or 950 us after its start, jitter) had none in 60 s: with
+`frames_since` the controller's level stays put, and a packet can only find too few frames if a block reaches the
+ring about a block period late. So the cause is on the unit's side of what the emulator models. STATUS gains
+`USB_AUDIO_IN_DEBUG`: blocks `usb_audio_write` skipped, packets `load_in` starved, the longest wait between two
+blocks in microseconds (1,345 on the emulator at 72 %), and at the last starved packet its stream, frames
+available, level, smoothed level and frames since the block. Session 21 records Main and Multitrack with the
+workload at 10 x 8 and reads it.
+
+smpltrek-re's reply to session 20 (`reply/NOTE-2026-12-07-session-20-reply.md`): the unit-to-emulator gap fits to
+within 1.3 % at every size with a fitted 5.5 cycles for each store that misses L1D and hits L2 (and 0.5 for every
+store); the reverb's 3.0 ratio is that cost (1,127 such stores a block). The memory app now measures that store by
+burst (16, 256, 1,024 lines) and redoes the L1D-miss chase in their layout (three lines 16 KiB apart per set).
+Session 20's store miss is 160.9 cycles, not 16.1 as first written.
+
+### Unit session 21: the recording fix works (2026-12-07)
+
+Build `1c22868`. Every B4 run that lost frames in session 20 lost none; 8 playing with 4 24-bit recordings and 8
+16-bit recordings alone also lost none; 8 playing with 8 recording underran and lost a third of the recordings'
+frames. B3 within 0.8 % of session 20; B6's L1D miss 18.0 cycles, overlapped L2 loads 8.1, a store hitting L2 6.3
+(smpltrek-re's fitted 5.5), DDR misses don't overlap (153 each, dependent or not). docs/api.md gives the new
+limits. test_usb_drive's OUT-packet bound was one short: a write's data stage can also arrive before its receive is
+armed and count twice; the USB IN counters' code moved the timing enough to show it.

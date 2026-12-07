@@ -220,8 +220,13 @@ void usb_audio_write(const float *out, u32 frames)
     for (k = 0; k < IN_STREAMS; k++)
         if (frames != BLOCK || (ins[k].alt && in_head - ins[k].tail + BLOCK > USB_IN_RING)) {   /* not being taken */
             usb_audio_in_underruns++;
+            usb_audio_in_skipped++;
             return;
         }
+    {
+        u32 now = wall_cycles(), gap = in_head ? (now - in_written) / (TICKS_PER_MS / 1000u) : 0;
+        if (gap > usb_audio_write_gap_us) usb_audio_write_gap_us = gap;
+    }
     f = &in_ring[(in_head % USB_IN_RING) * IN_PAIRS];
     column(f, out);
     if (ins[IN_ALL].alt)
@@ -278,7 +283,11 @@ static void load_in(struct in_stream *s)       /* one packet into a free FIFO ha
         s->level += ((float)level - s->level) * (high_speed ? 1.0f / 256.0f : 1.0f / 32.0f);   /* 32 ms */
         if (s->level > (float)(USB_IN_TARGET + USB_IN_SLACK)) n++;     /* the codec runs fast against the computer */
         else if (s->level < (float)(USB_IN_TARGET - USB_IN_SLACK)) n--;
-        if (avail < n) { s->primed = 0; s->underruns++; usb_audio_in_underruns++; }
+        if (avail < n) {
+            s->primed = 0; s->underruns++; usb_audio_in_underruns++; usb_audio_in_starved++;
+            usb_audio_starved_at[0] = (u32)(s - ins); usb_audio_starved_at[1] = avail; usb_audio_starved_at[2] = level;
+            usb_audio_starved_at[3] = (u32)s->level; usb_audio_starved_at[4] = frames_since(in_written);
+        }
     }
     if (!s->primed) {
         for (i = 0; i < n * s->pairs; i++) *fifo = 0;
@@ -612,3 +621,10 @@ usbd_class_driver_t const *usbd_app_driver_get_cb(uint8_t *count)
     *count = 1;
     return &uac_driver;
 }
+
+/* Where the IN underruns come from (unit session 20: 12 in 30 s of recording at 70 % load, none on the emulator):
+ * blocks usb_audio_write skipped, packets load_in found too few frames for, the longest wait between two blocks
+ * (the audio interrupt's writes, in microseconds), and at the last starved packet the stream, its frames
+ * available, level, smoothed level and the frames since the last block. STATUS USB_AUDIO_IN_DEBUG. */
+u32 usb_audio_in_skipped, usb_audio_in_starved, usb_audio_write_gap_us;
+u32 usb_audio_starved_at[5];

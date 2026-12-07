@@ -525,8 +525,9 @@ A **stream** plays a file into `audio`, or records one from it, through a ring b
 playback ring topped up, and a recording ring drained to the card, in the main loop; in `audio` the app reads or
 writes the ring, which never waits. Measured on a unit (benchmark B4, unit session 20): 16 playback streams of
 16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; a stream is ready about 11 ms after
-`open` with a 64 KiB ring, 40 ms with 256 KiB. Recording is the limit, not playback: 8 playing with 1 or 2 16-bit
-recordings lost nothing, but 4 recordings at once lost frames, even with nothing playing (see `wav::Writer`).
+`open` with a 64 KiB ring, 40 ms with 256 KiB. With recordings (256 KiB rings, unit session 21): 8 playing with 4
+24-bit stereo recordings, or 8 16-bit recordings alone, lost nothing; 8 playing with 8 recording did (see
+`wav::Writer`).
 
 **`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (16) per app, besides
 the 16 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
@@ -587,11 +588,10 @@ file rendered faster than real time (a resampled sample, a bounced pattern). The
 is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When it is full, the frames that do not
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
-one of the app's 16 streams. **Keep to two recordings at once for now.** On a unit (benchmark B4, unit session
-20), two 16-bit stereo recordings with eight files playing lost nothing, but four 16-bit, two 24-bit with eight
-playing, or four 24-bit alone (1,150 KiB/s in all) lost frames, although one file alone writes at about 2,450
-KiB/s: several files written at once are much slower than one. Open streams cost the audio path nothing; frames
-the card can't take in time are counted in `frames_lost()`.
+one of the app's 16 streams. On a unit (benchmark B4, unit session 21), with 256 KiB rings: four 24-bit stereo
+recordings with eight files playing, or eight 16-bit recordings alone, lost nothing; eight 16-bit recordings
+with eight files playing lost about a third of their frames. One file alone writes at about 2,450 KiB/s. Open
+streams cost the audio path nothing; frames the card can't take in time are counted in `frames_lost()`.
 
 ```cpp
 enaga::wav::Format format;                               // stereo at 48 kHz

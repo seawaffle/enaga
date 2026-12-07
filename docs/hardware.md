@@ -851,6 +851,7 @@ and `synth`, and look at the screenshots.
     recording, written to `/ENAGA/DATA/APP` from RAM) and B6 (cache-miss and copy costs, and the cycle counter
     across idle sleeps with and without MEGPD); then the profiler on the workload, and the workload at 10 x 8 with
     USB audio and pads (B5). Expected: every script ends with its `done` line; the figures go to `benchmark.json`.
-    **Done** in unit session 20 (2026-12-07): figures in docs/benchmark-plan.md "Results on a unit".
+    **Done** in unit session 20 (2026-12-07): figures in docs/benchmark-plan.md "Results on a unit". Session 21 repeated B3, B4
+    (16 runs) and B6 on build `1c22868` after the recording fix: docs/benchmark-plan.md "Session 21".
 
 Afterwards the official update restores the unit ("Installing and recovery").

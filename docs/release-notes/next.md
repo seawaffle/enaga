@@ -8,7 +8,7 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 ## For app developers
 
-- **Recordings go to the card in bigger, sector-aligned pieces:** up to 32 KiB (a quarter of the ring), each ending on a sector boundary, instead of 8 KiB pieces that started 44 bytes into a sector behind a WAV header. A unit lost frames with four recordings at once (benchmark, unit session 20); how many fit now is for the next session to show.
+- **Recordings go to the card in bigger, sector-aligned pieces:** up to 32 KiB (a quarter of the ring), each ending on a sector boundary, instead of 8 KiB pieces that started 44 bytes into a sector behind a WAV header. A unit lost frames with four recordings at once (benchmark, unit session 20); now, on a unit, 4 24-bit stereo recordings with 8 files playing, or 8 16-bit recordings alone, lose nothing (before: 4 24-bit recordings alone lost most of their frames).
 - **Filters in place are as fast as out of place.** `Biquad`, `Svf::cascade`, `OnePole` and `DcBlocker` with the output in the input's buffer, which the docs have always allowed, ran up to four times slower than into another buffer under cl6x. They now take about the same (a biquad 743 cycles a block in place, from 1,764; two in series 778, from 3,052). Output is unchanged.
 
 ## Known issues

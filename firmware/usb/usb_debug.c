@@ -240,7 +240,11 @@ static int status_line(u32 step)
     case 23: add_text("BACKSTOP "); add_text(backstop_running ? "ON" : "OFF"); add_text(" KICKS ");
              add_dec(backstop_kicks); break;
     case 24: add_text("AUDIO_LOAD_AVERAGE "); add_dec((audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u)); break;
-    case 25: break;                            /* the end: the command alone */
+    case 25: add_text("USB_AUDIO_IN_DEBUG SKIPPED "); add_dec(usb_audio_in_skipped); add_text(" STARVED ");
+             add_dec(usb_audio_in_starved); add_text(" GAP_US "); add_dec(usb_audio_write_gap_us); add_text(" LAST ");
+             for (u32 k = 0; k < 5; k++) { add_dec(usb_audio_starved_at[k]); if (k < 4) add_text(" "); }
+             break;
+    case 26: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

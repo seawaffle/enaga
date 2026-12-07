@@ -4,14 +4,16 @@
 // Each figure is cycles per access, in tenths (123 = 12.3 cycles), the least of kRepeats runs; the audio interrupt
 // runs meanwhile, so a run it lands in is slower and the least is the clean one.
 //   chase_l1d        a pointer chase over 64 lines in 4 KiB: L1D hits, the loop's own cost
-//   chase_l2         a chase over 512 lines (64 B apart, 32 KiB) just linked by stores (L1D doesn't allocate on a
-//                    write, L2 does), with 64 KiB elsewhere read after to clear L1D: L1D misses served by L2 (session
-//                    20's version read the chain's own lines into L1D first, and timed hits)
-//   load_l2_overlap  the same lines loaded with no dependence between loads (eight in flight): a miss's cost when
-//                    misses overlap
+//   chase_l2         a chase over three lines 16 KiB apart in each of L1D's 256 sets (768 lines, 48 KiB), second
+//                    pass: L1D is two-way, so every load misses it and hits L2 (smpltrek-re's layout; session 20's
+//                    version read the chain into L1D first and timed hits)
+//   load_l2_overlap  512 lines (64 B apart) just written (into L2: L1D doesn't allocate on a write) and cleared from
+//                    L1D, loaded with no dependence between loads (eight in flight): a miss's cost when they overlap
 //   load_ddr_overlap 2,048 lines of an untouched region loaded with no dependence: overlapped L2 misses
-//   store_l2         a store to each word of 32 KiB that L2 holds and L1D doesn't: the sustained cost of a store
-//                    that misses L1D and hits L2 (smpltrek-re's reply of 2026-12-07 asks for these three)
+//   store_l1d_256    a store to each of 256 lines L1D holds: the baseline
+//   store_l2_16, store_l2_256, store_l2_1024   a store to each of 16, 256 or 1,024 lines (64 B apart) that L2 holds
+//                    and L1D doesn't (a 128 KiB block read twice, its first 64 KiB): a store that misses L1D and
+//                    hits L2, by burst length (smpltrek-re's replies of 2026-12-07 ask for these)
 //   chase_ddr        a chase over 2,048 lines (128 B apart) in a 256 KiB region not touched before: L2 misses
 //                    served by DDR (a new region each run)
 //   chase_ddr_dirty  the same right after another 256 KiB region was written line by line: each L2 miss also writes
@@ -92,29 +94,50 @@ public:
         for (int r = 0; r < kRepeats; r++) { uint32_t t = chase(small, 1024); if (t < best) best = t; }
         keep("chase_l1d", best * 10 / 1024);
 
-        // L1D misses served by L2: a fresh 32 KiB chain each run, stored (into L2, not L1D), then 64 KiB of
-        // another region read so L1D holds none of it.
+        // L1D misses served by L2: three lines 16 KiB apart per L1D set, walked set by set.
+        {
+            uint8_t *chain = region();
+            for (uint32_t set = 0; set < 256; set++)
+                for (uint32_t way = 0; way < 3; way++) {
+                    uint32_t next = way < 2 ? set * 64 + (way + 1) * 16384 : ((set + 1) % 256) * 64;
+                    *reinterpret_cast<uint8_t **>(chain + set * 64 + way * 16384) = chain + next;
+                }
+            best = ~0u;
+            for (int r = 0; r < kRepeats; r++) {
+                chase(chain, 768);                            // into L2 (and through L1D, which keeps none of it)
+                uint32_t t = chase(chain, 768);
+                if (t < best) best = t;
+            }
+            keep("chase_l2", best * 10 / 768);
+        }
+
+        // Overlapped loads from L2: 512 lines written (L2 allocates, L1D doesn't), L1D cleared, then loaded.
         best = ~0u;
-        uint32_t best_overlap = ~0u, best_store = ~0u;
         for (int r = 0; r < kRepeats; r++) {
             uint8_t *mid = region();
             link(mid, 512, 64);
             clear_l1d(region());
-            uint32_t t = chase(mid, 512);
+            uint32_t t = loads(mid, 512, 64);
             if (t < best) best = t;
-            clear_l1d(region());                              // the chain is in L2 still, out of L1D again
-            t = loads(mid, 512, 64);
-            if (t < best_overlap) best_overlap = t;
-            clear_l1d(region());
-            volatile uint32_t *words = reinterpret_cast<volatile uint32_t *>(mid);
-            uint32_t t0 = tscl();
-            for (uint32_t i = 0; i < 8192; i++) words[i] = i;
-            t = tscl() - t0;
-            if (t < best_store) best_store = t;
         }
-        keep("chase_l2", best * 10 / 512);
-        keep("load_l2_overlap", best_overlap * 10 / 512);
-        keep("store_l2", best_store * 10 / 8192);
+        keep("load_l2_overlap", best * 10 / 512);
+
+        // Stores: to lines L1D holds, then to lines only L2 holds, in bursts of 16, 256 and 1,024.
+        {
+            uint8_t *block = region();
+            for (int pass = 0; pass < 2; pass++) clear_l1d_from(block, 131072);   // L2 holds it; L1D its last 32 KiB
+            uint8_t *held = block + 131072 - 32768;
+            best = ~0u;
+            for (int r = 0; r < kRepeats; r++) { uint32_t t = stores(held, 256); if (t < best) best = t; }
+            keep("store_l1d_256", best * 10 / 256);
+            static const uint32_t bursts[] = {16, 256, 1024};
+            static const char *const burst_names[] = {"store_l2_16", "store_l2_256", "store_l2_1024"};
+            for (int b = 0; b < 3; b++) {
+                best = ~0u;
+                for (int r = 0; r < kRepeats; r++) { uint32_t t = stores(block, bursts[b]); if (t < best) best = t; }
+                keep(burst_names[b], best * 10 / bursts[b]);
+            }
+        }
 
         // L2 misses: a fresh 256 KiB region each run (L2 is 256 KiB, so nothing of it is cached).
         best = ~0u;
@@ -242,6 +265,21 @@ private:
         uint32_t sum = 0;
         for (uint32_t i = 0; i < 65536; i += 64) sum += other[i];
         sink = sum;
+    }
+
+    static void clear_l1d_from(uint8_t *block, uint32_t bytes) {   // reads a line of each 64 bytes
+        uint32_t sum = 0;
+        for (uint32_t i = 0; i < bytes; i += 64) sum += block[i];
+        sink = sum;
+    }
+
+    // Cycles for a store to each of `count` lines, 64 bytes apart (a store does not bring a line into L1D, so a
+    // repeated run finds the lines where the first did).
+    static uint32_t stores(uint8_t *base, uint32_t count) {
+        volatile uint32_t *p = reinterpret_cast<volatile uint32_t *>(base);
+        uint32_t t0 = tscl();
+        for (uint32_t i = 0; i < count; i++) p[i * 16] = i;
+        return tscl() - t0;
     }
 
     // Cycles for `count` loads, `stride` bytes apart, eight at a time with no dependence between them.
