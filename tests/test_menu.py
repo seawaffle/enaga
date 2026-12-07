@@ -188,6 +188,29 @@ class Menu(unittest.TestCase):
                     image.write_bytes(emu.cpu.sd_read())
                 self.assertEqual(card.get(image, "/ENAGA/LAST.TXT"), b"OLD\nREFUSED\n")
 
+    def test_a_refused_app_leaves_no_app_named(self):
+        """Choosing an app built for another ABI over a running one: the running one stops, the new one is refused,
+        and STATUS names no app (unit session 19: it still named the one before)."""
+        with tempfile.TemporaryDirectory() as d:
+            image = self.card(d, ["TONE"])
+            old = bytearray(build_app.build(APPS["TONE"], paths.BUILD / "apps" / "tone", "TONE")["package"])
+            struct.pack_into("<I", old, 8, 0)                       # abi_version: an app from before ABI 1
+            card.put(image, "/ENAGA/APPS/OLD/APP.ENA", bytes(old))
+            card.put(image, "/ENAGA/LAST.TXT", b"TONE\nRUNNING\n")
+            with self.boot(image) as emu:
+                self.assertEqual(self.state(emu)["name"], "TONE")
+                self.chord(emu)
+                for _ in range(2):                                  # the other app line, whichever order they are in
+                    self.press(emu, OK)
+                    s = self.state(emu)
+                    if s["message"] == "APP ABI MISMATCH":
+                        break
+                    self.chord(emu)
+                    self.press(emu, DOWN)
+                self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "APP ABI MISMATCH"), s)
+                self.assertEqual(s["name"], "", s)
+                self.assertEqual(emu.text("app_name", 24), "")
+
     def test_apps_beyond_the_menus_24_are_counted(self):
         with tempfile.TemporaryDirectory() as d:
             image = Path(d) / "card.img"

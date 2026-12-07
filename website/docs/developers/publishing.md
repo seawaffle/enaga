@@ -22,7 +22,7 @@ What it takes:
 
 ```json
 {
-  "enaga": "0.5.0",
+  "enaga": "0.6.0",
   "apps": [
     {
       "folder": "GRAINCLOUD",
@@ -51,7 +51,7 @@ What it takes:
 - **`path`** (optional): the folder of the app's source in the repository, if it isn't the top.
 - **`thumbnail`** (optional): a PNG in the repository, shown beside the app on the page (at 160 × 160). It must be
   at most 256 KiB, and 16 to 1024 pixels on a side. A screenshot of the app on the unit's screen works well:
-  `usb_debug.py screen` takes one, and so does the [emulator](./emulator.md). Without a thumbnail, the page shows
+  `enaga unit screen` takes one, and so does the [emulator](./emulator.md). Without a thumbnail, the page shows
   the app's menu icon, enlarged.
 - **`build`** (optional): extra compiler flags for some of the app's files, per compiler (`gcc`, `cl6x`): see the
   API reference's [Building and installing an app](https://github.com/seawaffle/enaga/blob/main/docs/api.md#building-and-installing-an-app).
@@ -67,10 +67,10 @@ What it takes:
 
 One repository can publish several apps: list each in `apps`.
 
-Check the file, and the thumbnails it names, with the SDK:
+Check the file, and the thumbnails it names, with the SDK, in the app's folder:
 
 ```sh
-python3 enaga-sdk-v0.5.0/tools/release_app.py --check
+enaga release --check
 ```
 
 ## Releasing
@@ -93,7 +93,7 @@ git push --tags
 Then set the topic once: on the repository's GitHub page, the gear beside **About**, then add `enaga-app` under
 **Topics**.
 
-You can also build and release by hand: `release_app.py` (without `--check`) writes `dist/<FOLDER>.ENA`, and you
+You can also build and release by hand: `enaga release` (without `--check`) writes `dist/<FOLDER>.ENA`, and you
 attach those files to a release yourself. The page reads only the **latest** release: the one GitHub marks as
 Latest, never a pre-release or a draft. So you can try a pre-release out before it goes on the page.
 

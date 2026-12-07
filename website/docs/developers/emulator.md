@@ -19,12 +19,13 @@ export ENAGA_EMULATOR=$PWD/smpltrek-re/emulator
 
 ## Playing an app in a browser
 
-`tools/panel.py` runs an app in the emulator's web panel, with the screen, every control and the sound:
+`./enaga panel` (`tools/panel.py`) runs an app in the emulator's web panel, with the screen, every control and the
+sound:
 
 ```bash
 cd enaga
-python3 -B tools/panel.py ~/my-synth                 # then open http://127.0.0.1:8766 and press Enable audio
-python3 -B tools/panel.py ~/my-synth --file "/SAMPLES/Kick.wav=kick.wav"   # more files on the card
+./enaga panel ~/my-synth                 # then open http://127.0.0.1:8766 and press Enable audio
+./enaga panel ~/my-synth --file "/SAMPLES/Kick.wav=kick.wav"   # more files on the card
 ```
 
 It builds the firmware and your app, puts them on a fresh card image with any `--file` files, and starts the panel.
@@ -33,12 +34,12 @@ app breaks up.
 
 ## Scripted runs
 
-`tools/emulate.py` runs an app for a while, plays scripted key presses and knob turns, and saves the last screen
-(`build/emulate/frame.png`), the audio (`build/emulate/audio.wav`) and a report:
+`./enaga emulate` (`tools/emulate.py`) runs an app for a while, plays scripted key presses and knob turns, and saves
+the last screen (`build/emulate/frame.png`), the audio (`build/emulate/audio.wav`) and a report:
 
 ```bash
-python3 -B tools/emulate.py ~/my-synth --key 32@300000000          # STEP 1 at 300 million cycles
-python3 -B tools/emulate.py ~/my-synth --turn 0:3@350000000 --power-off 450000000   # knob A, then switch off
+./enaga emulate ~/my-synth --key 32@300000000          # STEP 1 at 300 million cycles
+./enaga emulate ~/my-synth --turn 0:3@350000000 --power-off 450000000   # knob A, then switch off
 ```
 
 `--get CARD_PATH` saves a file from the card afterwards, such as one your app wrote in `stop()`.
@@ -49,7 +50,7 @@ the same music a few blocks apart. Give the time in blocks instead, `@b` and the
 start, and the app gets the input just before that block in any build:
 
 ```bash
-python3 -B tools/emulate.py ~/my-synth --key 32@b2300 --turn 0:3@b2400   # STEP 1 at block 2300, knob A at 2400
+./enaga emulate ~/my-synth --key 32@b2300 --turn 0:3@b2400   # STEP 1 at block 2300, knob A at 2400
 ```
 
 The report's `inputs` give each input's `delivered_block`: the block it reached the app for. That is the one asked
@@ -64,7 +65,7 @@ The emulator's loads leave out the caches: a buffer layout that thrashes the uni
 cache model counts the misses the unit would have, by function:
 
 ```bash
-python3 -B tools/emulate.py ~/my-synth --cache 1000000000          # count from a billion cycles on
+./enaga emulate ~/my-synth --cache 1000000000          # count from a billion cycles on
 ```
 
 The table (also `build/emulate/cache.txt`) gives L2 and L1D misses per audio frame. Keep the whole firmware and

@@ -150,7 +150,7 @@ library's sources are unchanged. Then:
 
 ```sh
 ./enaga build examples/tone                     # -> build/apps/tone/APP.ENA (tools/build_app.py)
-./enaga firmware                                # -> build/firmware/<device>/<card name>, ENAGA_0_5_0.bin
+./enaga firmware                                # -> build/firmware/<device>/<card name>, ENAGA_0_6_0.bin
 ```
 
 `./enaga` alone lists every command, grouped (making apps, a unit on USB, working on Enaga), with the script in
@@ -159,7 +159,7 @@ part is for. On Windows: `python enaga ...`.
 
 ## Installing
 
-For developers and testers: 0.5.0 runs on a SmplTrek, but it is early software (docs/design.md "Open items").
+For developers and testers: 0.6.0 runs on a SmplTrek, but it is early software (docs/design.md "Open items").
 The Lofi-12 XT and CyDrums files are **untested**: their update format is checked against official releases,
 but nobody has installed Enaga on one, and what their own bootloaders leave behind is unknown. Only try one if
 you are prepared to restore it with its official update.
