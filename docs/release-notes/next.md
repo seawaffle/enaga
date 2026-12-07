@@ -8,6 +8,8 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 ## For app developers
 
+- **Filters in place are as fast as out of place.** `Biquad`, `Svf::cascade`, `OnePole` and `DcBlocker` with the output in the input's buffer, which the docs have always allowed, ran up to four times slower than into another buffer under cl6x. They now take about the same (a biquad 743 cycles a block in place, from 1,764; two in series 778, from 3,052). Output is unchanged.
+
 ## Known issues
 
 - Carried over from 0.6.0 unless fixed by then.

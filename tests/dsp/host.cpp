@@ -1943,6 +1943,40 @@ static void additions() {
     }
 }
 
+// In place (out == in) gives what out of place does, bit for bit, also past the 64-sample chunk the in-place path
+// copies aside (runtime/dsp/filter.c, IN_PLACE), for every filter the API lets work in place.
+static void in_place() {
+    const int n = 150;
+    std::vector<float> in(n);
+    uint32_t seed = 99;
+    for (auto &x : in) x = enaga_bipolar(enaga_xorshift(&seed)) * 0.7f;
+    auto both = [&](const char *what, auto run) {
+        std::vector<float> out(n), inplace = in;
+        run(in.data(), out.data(), 1);
+        run(inplace.data(), inplace.data(), 2);
+        same(what, out, inplace);
+    };
+    enaga_biquad_coefficients bc;
+    enaga_biquad_design(&bc, ENAGA_BIQUAD_PEAK, 1000.0f, 0.7f, 6.0f, 48000.0f);
+    enaga_biquad bq[3][2] = {};
+    both("biquad in place", [&](const float *i, float *o, int k) { enaga_biquad_process(&bq[k][0], &bc, i, o, n); });
+    both("biquad cascade in place",
+         [&](const float *i, float *o, int k) { enaga_biquad_cascade(&bq[k][0], &bc, &bq[k][1], &bc, i, o, n); });
+    enaga_svf_coefficients sc = {0.8f, 0.2f, 0.05f, 1.0f};
+    for (int output : {ENAGA_SVF_LOW, ENAGA_SVF_BAND, ENAGA_SVF_HIGH}) {
+        enaga_svf sv[3][2] = {};
+        both("svf in place", [&](const float *i, float *o, int k) { enaga_svf_process(&sv[k][0], &sc, output, i, o, n); });
+        both("svf cascade in place",
+             [&](const float *i, float *o, int k) { enaga_svf_cascade(&sv[k][0], &sc, &sv[k][1], &sc, output, i, o, n); });
+    }
+    enaga_one_pole op[3] = {};
+    both("one-pole in place", [&](const float *i, float *o, int k) { enaga_one_pole_process(&op[k], 0.1f, i, o, n); });
+    enaga_dc_blocker dc[3] = {};
+    both("dc blocker in place", [&](const float *i, float *o, int k) { enaga_dc_blocker_process(&dc[k], 0.995f, i, o, n); });
+    check(op[1].y == op[2].y && dc[1].y1 == dc[2].y1 && bq[1][1].y1 == bq[2][1].y1, "state after in place",
+          op[2].y, op[1].y);
+}
+
 int main() {
     dynamics();
     sequencing();
@@ -1962,6 +1996,7 @@ int main() {
     building_blocks();
     synth_blocks();
     additions();
+    in_place();
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }

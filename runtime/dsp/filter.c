@@ -1,6 +1,33 @@
 /* Enaga DSP: filters (include/enaga/dsp.h). Built by cl6x when installed, else GCC. */
 #include <enaga/dsp.h>
 
+/* In place (out == in, which the API allows) a loop over plain pointers is one cl6x can't prove free of overlap,
+ * and it runs the slower of the two versions it makes: an in-place biquad took 1,764 cycles a block against 627
+ * (benchmark, 2026-12-07). So each recurrence below is a loop over restrict pointers, and the in-place call copies
+ * a chunk aside first, which costs far less than the slow loop. */
+#define IN_PLACE_CHUNK 64
+
+static void copy_chunk(float *restrict to, const float *restrict from, int n) {
+    int i;
+    for (i = 0; i < n; i++) to[i] = from[i];
+}
+
+/* Runs RUN(in, out, m) over n samples, through a chunk on the stack when out == in. */
+#define IN_PLACE(in, out, n, RUN)                                                                              \
+    do {                                                                                                       \
+        if ((in) != (out)) { RUN((in), (out), (n)); break; }                                                  \
+        {                                                                                                      \
+            float chunk_[IN_PLACE_CHUNK];                                                                      \
+            int done_ = 0;                                                                                     \
+            while (done_ < (n)) {                                                                              \
+                const int m_ = (n) - done_ < IN_PLACE_CHUNK ? (n) - done_ : IN_PLACE_CHUNK;                    \
+                copy_chunk(chunk_, (out) + done_, m_);                                                         \
+                RUN(chunk_, (out) + done_, m_);                                                                \
+                done_ += m_;                                                                                   \
+            }                                                                                                  \
+        }                                                                                                      \
+    } while (0)
+
 void enaga_svf_coefficients_buffer(const float *restrict g, const float *restrict k,
                                    enaga_svf_coefficients *restrict c, int n) {
     int i;
@@ -34,8 +61,9 @@ void enaga_svf_process(enaga_svf *s, const enaga_svf_coefficients *c, int output
     *s = t;
 }
 
-void enaga_svf_cascade(enaga_svf *s1, const enaga_svf_coefficients *c1, enaga_svf *s2,
-                       const enaga_svf_coefficients *c2, int output, const float *in, float *out, int n) {
+static void svf_cascade_run(enaga_svf *s1, const enaga_svf_coefficients *c1, enaga_svf *s2,
+                            const enaga_svf_coefficients *c2, int output, const float *restrict in,
+                            float *restrict out, int n) {
     const enaga_svf_coefficients k1 = *c1, k2 = *c2;
     enaga_svf t1 = *s1, t2 = *s2;
     float o[3], p[3];
@@ -67,14 +95,27 @@ void enaga_svf_cascade(enaga_svf *s1, const enaga_svf_coefficients *c1, enaga_sv
     *s2 = t2;
 }
 
-void enaga_one_pole_process(enaga_one_pole *p, float a, const float *in, float *out, int n) {
+void enaga_svf_cascade(enaga_svf *s1, const enaga_svf_coefficients *c1, enaga_svf *s2,
+                       const enaga_svf_coefficients *c2, int output, const float *in, float *out, int n) {
+#define RUN(i_, o_, m_) svf_cascade_run(s1, c1, s2, c2, output, i_, o_, m_)
+    IN_PLACE(in, out, n, RUN);
+#undef RUN
+}
+
+static void one_pole_run(enaga_one_pole *p, float a, const float *restrict in, float *restrict out, int n) {
     float y = p->y;
     int i;
     for (i = 0; i < n; i++) out[i] = y += a * (in[i] - y);
     p->y = y;
 }
 
-void enaga_dc_blocker_process(enaga_dc_blocker *d, float r, const float *in, float *out, int n) {
+void enaga_one_pole_process(enaga_one_pole *p, float a, const float *in, float *out, int n) {
+#define RUN(i_, o_, m_) one_pole_run(p, a, i_, o_, m_)
+    IN_PLACE(in, out, n, RUN);
+#undef RUN
+}
+
+static void dc_blocker_run(enaga_dc_blocker *d, float r, const float *restrict in, float *restrict out, int n) {
     float x1 = d->x1, y1 = d->y1;
     int i;
     for (i = 0; i < n; i++) {
@@ -84,6 +125,12 @@ void enaga_dc_blocker_process(enaga_dc_blocker *d, float r, const float *in, flo
     }
     d->x1 = x1;
     d->y1 = y1;
+}
+
+void enaga_dc_blocker_process(enaga_dc_blocker *d, float r, const float *in, float *out, int n) {
+#define RUN(i_, o_, m_) dc_blocker_run(d, r, i_, o_, m_)
+    IN_PLACE(in, out, n, RUN);
+#undef RUN
 }
 
 /* ---- Biquads ---- */
@@ -147,8 +194,8 @@ void enaga_biquad_design(enaga_biquad_coefficients *c, int type, float frequency
     c->a2 = a2 * inv;
 }
 
-void enaga_biquad_process(enaga_biquad *s, const enaga_biquad_coefficients *c, const float *in, float *out,
-                          int n) {
+static void biquad_run(enaga_biquad *s, const enaga_biquad_coefficients *c, const float *restrict in,
+                       float *restrict out, int n) {
     const enaga_biquad_coefficients k = *c;
     enaga_biquad t = *s;
     int i;
@@ -156,14 +203,29 @@ void enaga_biquad_process(enaga_biquad *s, const enaga_biquad_coefficients *c, c
     *s = t;
 }
 
-void enaga_biquad_cascade(enaga_biquad *s1, const enaga_biquad_coefficients *c1, enaga_biquad *s2,
-                          const enaga_biquad_coefficients *c2, const float *in, float *out, int n) {
+void enaga_biquad_process(enaga_biquad *s, const enaga_biquad_coefficients *c, const float *in, float *out,
+                          int n) {
+#define RUN(i_, o_, m_) biquad_run(s, c, i_, o_, m_)
+    IN_PLACE(in, out, n, RUN);
+#undef RUN
+}
+
+static void biquad_cascade_run(enaga_biquad *s1, const enaga_biquad_coefficients *c1, enaga_biquad *s2,
+                               const enaga_biquad_coefficients *c2, const float *restrict in, float *restrict out,
+                               int n) {
     const enaga_biquad_coefficients k1 = *c1, k2 = *c2;
     enaga_biquad t1 = *s1, t2 = *s2;
     int i;
     for (i = 0; i < n; i++) out[i] = enaga_biquad_step(&t2, &k2, enaga_biquad_step(&t1, &k1, in[i]));
     *s1 = t1;
     *s2 = t2;
+}
+
+void enaga_biquad_cascade(enaga_biquad *s1, const enaga_biquad_coefficients *c1, enaga_biquad *s2,
+                          const enaga_biquad_coefficients *c2, const float *in, float *out, int n) {
+#define RUN(i_, o_, m_) biquad_cascade_run(s1, c1, s2, c2, i_, o_, m_)
+    IN_PLACE(in, out, n, RUN);
+#undef RUN
 }
 
 /* ---- FIR ----

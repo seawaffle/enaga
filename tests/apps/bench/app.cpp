@@ -130,22 +130,28 @@ public:
         static enaga_svf_coefficients sc = {0.8f, 0.2f, 0.05f, 1.0f};
         time("svf_process", [] { enaga_svf_process(&s1, &sc, ENAGA_SVF_LOW, a, c, N); });
         time("svf_cascade", [] { enaga_svf_cascade(&s1, &sc, &s2, &sc, ENAGA_SVF_LOW, a, c, N); });
+        time("svf_in_place", [] { enaga_svf_process(&s1, &sc, ENAGA_SVF_LOW, c, c, N); });
+        time("svf_cascade_in_place", [] { enaga_svf_cascade(&s1, &sc, &s2, &sc, ENAGA_SVF_LOW, c, c, N); });
         static enaga_one_pole op;
         time("one_pole", [] { enaga_one_pole_process(&op, 0.1f, a, c, N); });
+        time("one_pole_in_place", [] { enaga_one_pole_process(&op, 0.1f, c, c, N); });
         static enaga_dc_blocker dc;
         time("dc_blocker", [] { enaga_dc_blocker_process(&dc, 0.999f, a, c, N); });
+        time("dc_blocker_in_place", [] { enaga_dc_blocker_process(&dc, 0.999f, c, c, N); });
         static enaga_biquad bq1, bq2;
         static enaga_biquad_coefficients bc;
         time("biquad_design", [] { enaga_biquad_design(&bc, ENAGA_BIQUAD_PEAK, 1000.0f, 0.7f, 6.0f, 48000.0f); });
         time("biquad_process", [] { enaga_biquad_process(&bq1, &bc, a, c, N); });
         time("biquad_cascade", [] { enaga_biquad_cascade(&bq1, &bc, &bq2, &bc, a, c, N); });
         time("biquad_in_place", [] { enaga_biquad_process(&bq1, &bc, c, c, N); });   // out = in, as the docs allow
+        time("biquad_cascade_in_place", [] { enaga_biquad_cascade(&bq1, &bc, &bq2, &bc, c, c, N); });
         for (int i = 0; i < 128; i++) taps[i] = 1.0f / (1 + i);
         static enaga_fir f16, f128;
         enaga_fir_init(&f16, taps, 16, take(enaga_fir_memory(16)));
         enaga_fir_init(&f128, taps, 128, take(enaga_fir_memory(128)));
         time("fir16", [] { enaga_fir_process(&f16, a, c, N); });
         time("fir128", [] { enaga_fir_process(&f128, a, c, N); });
+        time("fir16_in_place", [] { enaga_fir_process(&f16, c, c, N); });
 
         // Delays and effects
         static enaga_delay_line dl;
@@ -166,6 +172,7 @@ public:
         enaga_chorus_init(&ch, take(enaga_chorus_memory(48000.0f)), 48000.0f);
         enaga_chorus_set(&ch, 0.5f, 0.5f);
         time("chorus", [] { enaga_chorus_process(&ch, a, b, l, r, N, 0.5f); });
+        time("chorus_in_place", [] { enaga_chorus_process(&ch, l, r, l, r, N, 0.5f); });
         static enaga_crusher cr;
         enaga_crusher_init(&cr);
         enaga_crusher_set(&cr, 8.0f, 12000.0f, 48000.0f);

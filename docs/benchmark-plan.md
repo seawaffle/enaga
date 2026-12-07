@@ -208,7 +208,7 @@ no metronome (a click is a few cycles). Figures are cycles a 64-frame block, cor
   docs allow) takes 1,764 cycles a block against 627 out of place (`tools/bench.py`, `biquad_in_place`): cl6x
   keeps a fast loop for buffers it can't prove apart, and in place isn't it. Other functions marked "out may be in"
   (`Svf`, `OnePole`, `Chorus`) probably do the same. A fix in the library (a chunk copied aside, then the fast
-  loop) would make in place as fast as out of place for everyone.
+  loop) would make in place as fast as out of place for everyone. **Done** (below).
 - **One file through the resampler costs 22 % of the workload** (43,600 cycles for two channels, against 11,466 for
   64 outputs of one channel in `bench.py`). Part of it is the stand-in feeding 32 inputs at a time, so several
   `process` calls a block; how a player should feed it, and whether the resampler itself can go faster, are to
@@ -217,3 +217,18 @@ no metronome (a click is a few cycles). Figures are cycles a 64-frame block, cor
 **Still to do:** B1 on a unit (the bench app now replays its figures as `B1 name cycles` lines, one every 20 ms,
 for the debug port's log); B3 on a unit; B4 to B6 in the unit session; B7 from the emulator agent
 (`~/smpltrek-debug/emulator-tasks/TASKS-2026-12-07.md`).
+
+**The in-place fix (2026-12-07).** `runtime/dsp/filter.c` now runs each recurrence over `restrict` pointers and, in
+place, copies a chunk of up to 64 samples aside first. `bench.py` measured every function the API lets work in
+place, in place and not (cl6x, cycles a 64-frame block):
+
+| Function | Before: out of place / in place | After: out of place / in place |
+|---|---|---|
+| `biquad_process` | 627 / 1,764 | 640 / 743 |
+| `biquad_cascade` | 660 / 3,052 | 673 / 778 |
+| `one_pole` | 799 / 1,180 | 810 / 913 |
+| `dc_blocker` | 545 / 927 | 556 / 659 |
+| `svf_cascade` | 1,410 / 1,989 | 1,420 / 1,524 |
+| `svf_process`, `fir`, `chorus` | already the same | unchanged |
+
+B3's EQ went from 42,487 to 22,169 cycles, and the 10 x 4 workload from 40.3 % to 36.2 % of the block.

@@ -4182,3 +4182,12 @@ way: an in-place biquad is 2.8 times slower than out of place under cl6x (`bench
 and the resampler costs more as the stand-in feeds it than `bench.py` suggests. Tables and readings in
 docs/benchmark-plan.md, "Results so far". The bench app replays its figures from `update()` for a unit, whose
 log keeps only 32 lines; `bench.py` skips those lines.
+
+### Filters in place, as fast as out of place (2026-12-07)
+
+From the benchmark: cl6x versions a loop over plain pointers, and runs the slow version when `out == in`, which
+the API allows for the biquad, its cascade, the one-pole, the DC blocker and the SVF cascade (up to 4.6 times
+slower). Each now runs a `restrict` loop, and in place copies a chunk of up to 64 samples to the stack first
+(`IN_PLACE` in `runtime/dsp/filter.c`), so in place costs out of place plus about 100 cycles. Same arithmetic, so
+the output is bit for bit as before; tests/dsp/host.cpp `in_place()` checks in place against out of place past
+the chunk. Figures in docs/benchmark-plan.md.
