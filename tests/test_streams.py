@@ -1,6 +1,7 @@
 """Streams on the emulator: tests/apps/streams plays four streams from one WAV file and one from a short one,
 checking every word in audio(), and records /RECORD/TAKE.WAV from audio() for 1.5 s; this reads its RESULTS.TXT
-and the recording back from the card image (tools/card.py).
+and the recording back from the card image (tools/card.py), and counts the single-sector writes the
+recording took.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_streams
 """
@@ -51,6 +52,7 @@ class Streams(unittest.TestCase):
                                          "/ENAGA/APPS/STREAMS/APP.ENA": package})
             with Emulation() as emu:
                 emu.cpu.sd_load(image.read_bytes())
+                _, sd_start = emu.cpu.sd_log(0)
                 log = []
                 for _ in range(60):                                       # up to 6 s of emulated time
                     self.assertIsNone(emu.run(100 * MS)["error"])
@@ -59,6 +61,11 @@ class Streams(unittest.TestCase):
                         break
                 self.assertIn("STREAMS DONE", log, log)
                 self.assertEqual(emu.word("audio_overruns"), 0)
+                # The recording's pieces end on sector boundaries (files.c, FILES_WRITE_CHUNK): the WAV header's
+                # 44 bytes no longer cost a single-sector write (CMD24) per piece. 71 here, from 120 before; the
+                # rest are FAT and directory sectors.
+                single = sum(r["command"] == "CMD24" for r in emu.cpu.sd_log(sd_start)[0])
+                self.assertLess(single, 100)
                 image.write_bytes(emu.cpu.sd_read())
             results = {}
             for line in card.get(image, "/ENAGA/DATA/STREAMS/RESULTS.TXT").decode().splitlines():

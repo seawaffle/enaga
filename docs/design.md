@@ -4215,3 +4215,18 @@ smpltrek-re. docs/api.md's stream paragraphs now give the measured figures: 16 p
 for now (the old text said eight). Also seen: STATUS's `APP` keeps a dropped app's name (the crash page wants it),
 so b3_workload now checks `APP_STATUS`; `/ENAGA/DATA/APP` existed (a synth sent from RAM had saved there: every
 app sent from RAM shares that folder).
+
+### Recordings in bigger, sector-aligned pieces (2026-12-07)
+
+Session 20's B4: four recordings at once lost most of their frames at 1,150 KiB/s in all, where one file written
+64 KiB at a time ran at 2,450. The file service drained each recording 8 KiB a step (`FILES_CHUNK`), and a WAV
+recording's file starts with the header's 44 bytes, so every piece began mid-sector: FatFs wrote the partial
+sector apart, a single-sector write (CMD24) per piece, besides the multi-block write. Now a recording's step takes
+up to `FILES_WRITE_CHUNK` (32 KiB, one cluster on a unit's 4 GB card) or a quarter of the ring, trimmed to end on a
+sector boundary, so after the first piece FatFs writes whole sectors only. Playback keeps 8 KiB steps (16 streams
+had no underruns). On the emulator test_streams' recording took 71 single-sector writes, from 120 (the rest are
+FAT and directory sectors on its small card, now an assertion); the card-stream app's runs 243 from 1,225. A step
+can now hold the main loop for about 13 ms of card time instead of 3. Whether it is enough is for a unit: the
+card-stream app has three more runs (4 24-bit with 8 playing, 8 16-bit alone and with 8 playing). Also the B6 app:
+its L1D-miss chase fixed (session 20's read its own chain into L1D first), and overlapped loads from L2 and DDR and
+sustained stores that hit L2, which smpltrek-re's reply asked for.

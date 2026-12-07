@@ -6,7 +6,7 @@
 //    F15.RAW, written 64 KiB at a time; files already there at that size are kept.
 //    Logs each file's write time: the card's write speed for long files.
 // 2. RUN: each configuration in kRuns in turn: N playback streams (rings of RING bytes) from different files, and K
-//    recordings (wav::Writer, BITS-bit stereo) of the output to R0.WAV ... in the same folder, for kSeconds once
+//    recordings (wav::Writer, BITS-bit stereo; up to 8) of the output to R0.WAV ... in the same folder, for kSeconds once
 //    every stream is ready. Logs three lines a run (the log keeps 39 characters a line): "B4 RUN P<n> R<ring>K
 //    K<k>x<bits>", "B4 RDY <slowest open-to-ready ms> UND <underruns, all streams> LOST <frames the recordings
 //    lost>", "B4 LOAD <average> <max> OVR <overruns>".
@@ -22,14 +22,14 @@ namespace {
 
 constexpr int kFiles = 16;
 constexpr uint32_t kChunk = 64u * 1024u;
-constexpr int kMaxRecord = 4;
+constexpr int kMaxRecord = 8;
 
 struct Run { int play; uint32_t ring; int record; int bits; };
 const Run kRuns[] = {
     {1, 1u << 16, 0, 16}, {2, 1u << 16, 0, 16}, {4, 1u << 16, 0, 16}, {8, 1u << 16, 0, 16},
     {12, 1u << 16, 0, 16}, {16, 1u << 16, 0, 16}, {16, 1u << 18, 0, 16},
     {8, 1u << 18, 1, 16}, {8, 1u << 18, 2, 16}, {8, 1u << 18, 4, 16}, {8, 1u << 18, 2, 24}, {4, 1u << 18, 4, 24},
-    {0, 1u << 18, 4, 24},
+    {0, 1u << 18, 4, 24}, {8, 1u << 18, 4, 24}, {0, 1u << 18, 8, 16}, {8, 1u << 18, 8, 16},
 };
 constexpr int kRunCount = int(sizeof kRuns / sizeof kRuns[0]);
 

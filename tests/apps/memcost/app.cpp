@@ -4,8 +4,14 @@
 // Each figure is cycles per access, in tenths (123 = 12.3 cycles), the least of kRepeats runs; the audio interrupt
 // runs meanwhile, so a run it lands in is slower and the least is the clean one.
 //   chase_l1d        a pointer chase over 64 lines in 4 KiB: L1D hits, the loop's own cost
-//   chase_l2         a chase over 512 lines (64 B apart) in 32 KiB just read twice through a 64 KiB walk: L1D misses
-//                    served by L2
+//   chase_l2         a chase over 512 lines (64 B apart, 32 KiB) just linked by stores (L1D doesn't allocate on a
+//                    write, L2 does), with 64 KiB elsewhere read after to clear L1D: L1D misses served by L2 (session
+//                    20's version read the chain's own lines into L1D first, and timed hits)
+//   load_l2_overlap  the same lines loaded with no dependence between loads (eight in flight): a miss's cost when
+//                    misses overlap
+//   load_ddr_overlap 2,048 lines of an untouched region loaded with no dependence: overlapped L2 misses
+//   store_l2         a store to each word of 32 KiB that L2 holds and L1D doesn't: the sustained cost of a store
+//                    that misses L1D and hits L2 (smpltrek-re's reply of 2026-12-07 asks for these three)
 //   chase_ddr        a chase over 2,048 lines (128 B apart) in a 256 KiB region not touched before: L2 misses
 //                    served by DDR (a new region each run)
 //   chase_ddr_dirty  the same right after another 256 KiB region was written line by line: each L2 miss also writes
@@ -86,16 +92,29 @@ public:
         for (int r = 0; r < kRepeats; r++) { uint32_t t = chase(small, 1024); if (t < best) best = t; }
         keep("chase_l1d", best * 10 / 1024);
 
-        // L1D misses served by L2: a 32 KiB chain in a 64 KiB walk, so the chain is in L2 but not L1D.
-        uint8_t *mid = region();
-        link(mid, 512, 64);
+        // L1D misses served by L2: a fresh 32 KiB chain each run, stored (into L2, not L1D), then 64 KiB of
+        // another region read so L1D holds none of it.
         best = ~0u;
+        uint32_t best_overlap = ~0u, best_store = ~0u;
         for (int r = 0; r < kRepeats; r++) {
-            for (uint32_t i = 0; i < 65536; i += 64) sink = mid[i ^ 32768];   // the other 32 KiB through L1D
+            uint8_t *mid = region();
+            link(mid, 512, 64);
+            clear_l1d(region());
             uint32_t t = chase(mid, 512);
             if (t < best) best = t;
+            clear_l1d(region());                              // the chain is in L2 still, out of L1D again
+            t = loads(mid, 512, 64);
+            if (t < best_overlap) best_overlap = t;
+            clear_l1d(region());
+            volatile uint32_t *words = reinterpret_cast<volatile uint32_t *>(mid);
+            uint32_t t0 = tscl();
+            for (uint32_t i = 0; i < 8192; i++) words[i] = i;
+            t = tscl() - t0;
+            if (t < best_store) best_store = t;
         }
         keep("chase_l2", best * 10 / 512);
+        keep("load_l2_overlap", best_overlap * 10 / 512);
+        keep("store_l2", best_store * 10 / 8192);
 
         // L2 misses: a fresh 256 KiB region each run (L2 is 256 KiB, so nothing of it is cached).
         best = ~0u;
@@ -107,6 +126,15 @@ public:
             if (t < best) best = t;
         }
         keep("chase_ddr", best * 10 / 2048);
+
+        // Overlapped L2 misses: independent loads from a region nothing has touched.
+        best = ~0u;
+        for (int r = 0; r < kRepeats; r++) {
+            uint8_t *cold = region();
+            uint32_t t = loads(cold, 2048, 128);
+            if (t < best) best = t;
+        }
+        keep("load_ddr_overlap", best * 10 / 2048);
 
         // The same with every line L2 evicts dirty.
         best = ~0u;
@@ -209,6 +237,27 @@ private:
 
     volatile uint32_t blocks_ = 0;
     uint32_t sleep_phase_ = 0, phase_ms_ = 0, phase_tscl_ = 0, phase_blocks_ = 0, pdccmd_ = 0;
+
+    static void clear_l1d(uint8_t *other) {                 // reads 64 KiB elsewhere: twice L1D's size
+        uint32_t sum = 0;
+        for (uint32_t i = 0; i < 65536; i += 64) sum += other[i];
+        sink = sum;
+    }
+
+    // Cycles for `count` loads, `stride` bytes apart, eight at a time with no dependence between them.
+    static uint32_t loads(uint8_t *base, uint32_t count, uint32_t stride) {
+        const volatile uint8_t *p = base;
+        uint32_t sum = 0, t0 = tscl();
+        for (uint32_t i = 0; i < count; i += 8) {
+            uint32_t a = p[0], b = p[stride], c = p[2 * stride], d = p[3 * stride];
+            uint32_t e = p[4 * stride], f = p[5 * stride], g = p[6 * stride], h = p[7 * stride];
+            sum += a + b + c + d + e + f + g + h;
+            p += 8 * stride;
+        }
+        uint32_t t = tscl() - t0;
+        sink = sum;
+        return t;
+    }
 
     static void flush_by_walking(uint8_t *other) {          // reads 256 KiB elsewhere: L2's whole size
         uint32_t sum = 0;
