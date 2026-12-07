@@ -14,7 +14,7 @@
 //
 // Controls on a unit: knob A tracks (1-16), knob B voices a track (0-16), STEP 1-8 turn a part off and on. The
 // emulator sets g_tracks, g_voices and g_parts directly. Every 256 blocks the mean cycles of each part and of the
-// whole callback go to g_mean[] and g_total; update() logs them every 3 s.
+// whole callback go to g_mean[] and g_total; update() logs them every 3 s in six lines starting "MIX ".
 #include <enaga/app.hpp>
 #include <enaga/dsp.h>
 #include <enaga/dsp/dynamics.hpp>
@@ -53,7 +53,7 @@ void append(char *&out, uint32_t value) {
 }  // namespace
 
 // Read and set by tools/capacity.py.
-volatile uint32_t g_tracks = 10, g_voices = 4, g_parts = (1u << kParts) - 1;
+volatile uint32_t g_tracks = 4, g_voices = 4, g_parts = (1u << kParts) - 1;   // 4 x 4 fits with GCC alone too
 volatile uint32_t g_mean[kParts], g_total, g_worst, g_windows;
 volatile uint32_t g_ready;
 
@@ -101,20 +101,23 @@ public:
     void update(uint32_t now) override {
         if (int32_t(now - logged_) < 3000) return;
         logged_ = now;
-        char text[160], *out = text;
+        char text[48], *out = text;                        // the log keeps 39 characters a line
         append(out, "MIX T"); append(out, uint32_t(g_tracks)); append(out, " V"); append(out, uint32_t(g_voices));
         append(out, " LOAD "); append(out, enaga::audio_load_average()); append(out, " ");
         append(out, enaga::audio_load_max(true)); append(out, " OVR "); append(out, enaga::audio_overruns());
-        append(out, " TOTAL "); append(out, uint32_t(g_total));
         *out = 0;
         enaga::log(text);
         out = text;
-        for (int p = 0; p < kParts; p++) {
-            append(out, kNames[p]); append(out, " "); append(out, uint32_t(g_mean[p]));
-            if (p + 1 < kParts) append(out, " ");
-        }
+        append(out, "MIX TOTAL "); append(out, uint32_t(g_total)); append(out, " WORST "); append(out, uint32_t(g_worst));
         *out = 0;
         enaga::log(text);
+        for (int p = 0; p < kParts; p += 2) {
+            out = text;
+            append(out, "MIX "); append(out, kNames[p]); append(out, " "); append(out, uint32_t(g_mean[p]));
+            append(out, " "); append(out, kNames[p + 1]); append(out, " "); append(out, uint32_t(g_mean[p + 1]));
+            *out = 0;
+            enaga::log(text);
+        }
     }
 
     void on_encoder(int encoder, int delta) override {

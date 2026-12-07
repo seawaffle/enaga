@@ -232,3 +232,10 @@ place, in place and not (cl6x, cycles a 64-frame block):
 | `svf_process`, `fir`, `chorus` | already the same | unchanged |
 
 B3's EQ went from 42,487 to 22,169 cycles, and the 10 x 4 workload from 40.3 % to 36.2 % of the block.
+
+**The unit session (staged 2026-12-07, session 20).** `tools/benchmark_card.py` builds BENCH / BENCHG, CAPACITY /
+CAPACG (cl6x / GCC library), CARDCAP and MEMCOST, sent from RAM, with the scripts in `tests/unit/benchmark` for
+`unit_test.py` (b1_library, b3_workload, b4_card, b6_memory), all passing on the emulator (`--emulator`). B2 is
+left out: B3's voices give the same figure. B5 is manual: the workload at 10 x 8 with USB audio and pads. B6 also
+takes smpltrek-re's unit reading 1 (the cycle counter across idle sleeps, MEGPD set and clear); its EDMA half
+(copies on TC1, transfer durations) waits for a test that programs a free channel safely.

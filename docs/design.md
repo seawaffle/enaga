@@ -4191,3 +4191,14 @@ slower). Each now runs a `restrict` loop, and in place copies a chunk of up to 6
 (`IN_PLACE` in `runtime/dsp/filter.c`), so in place costs out of place plus about 100 cycles. Same arithmetic, so
 the output is bit for bit as before; tests/dsp/host.cpp `in_place()` checks in place against out of place past
 the chunk. Figures in docs/benchmark-plan.md.
+
+### The benchmark's unit session, staged (2026-12-07)
+
+`tests/apps/cardcap` (B4: 16 files of 6 MB written to the app's own folder, then 13 runs of playback and recording
+streams, three log lines each), `tests/apps/memcost` (B6: pointer chases for L1D, L2 and DDR misses, a dirty
+writeback, store misses, memcpy, and TSCL against audio blocks over 5 s with MEGPD set and 5 s clear, PDCCMD put
+back after and in `stop()`), the capacity app's lines cut to the log's 39 characters and its start at 4 x 4 (fits
+with GCC alone), the bench app's B1 replay, and the scripts in `tests/unit/benchmark`. The dry run on the emulator
+found two script faults: a size change that raised tracks before lowering voices passed through 16 x 12 and got
+the app dropped (the lowering knob now turns first), and CAPACG dropped at its old 10 x 4 start. hardware.md step
+46. The B4 app takes `SMALL.TXT` in its folder (1 s files, 2 s runs) for an emulator check.

@@ -845,4 +845,11 @@ and `synth`, and look at the screenshots.
     **Done** for 0.6.0 (2026-12-07, build `23dbde7`): all passed; `APP` still named the app before (fixed since, as
     was a stale `UNITTEST DID NOT START` after `send_apps`).
 
+46. **The capacity benchmark** (docs/benchmark-plan.md; unit session 20; `tools/benchmark_card.py` stages it, no
+    flashing): `unit_test.py --scripts benchmark` runs B1 (the library's functions, cl6x and GCC builds), B3 (the
+    stock-sized workload at eight sizes, and two with GCC alone), B4 (up to 16 card streams playing and 4
+    recording, written to `/ENAGA/DATA/APP` from RAM) and B6 (cache-miss and copy costs, and the cycle counter
+    across idle sleeps with and without MEGPD); then the profiler on the workload, and the workload at 10 x 8 with
+    USB audio and pads (B5). Expected: every script ends with its `done` line; the figures go to `benchmark.json`.
+
 Afterwards the official update restores the unit ("Installing and recovery").
