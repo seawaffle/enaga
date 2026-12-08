@@ -29,6 +29,15 @@
 //   branch_packed, branch_spread   4,096 steps as 512 calls of 64 small functions in turn (8 steps each), the
 //                    functions packed together (about 3 KiB) or each on its own 1 KiB (64 KiB, twice L1P): what a
 //                    branch to code L1P doesn't hold costs (smpltrek-re's reply to session 23)
+//   call_packed2, call_spread2, call_packed8, call_spread8   the same 512 calls with functions of 2 or 8 fetch
+//                    packets (3 or 19 steps), packed or 1 KiB apart: cycles a call in tenths. A cost a call reads the
+//                    same spread-over-packed for both sizes; a cost a packet, four times as much for 8
+//                    (smpltrek-re's reply to session 24)
+//   call_packed8_warm  call_packed8 run twice in a row, the second timed: its 16 KiB already in L1P (smpltrek-re's
+//                    reply to session 25: is call_packed8's 6 cycles a call over the emulator the cache at all?)
+//   call_l2_hit, call_l2_miss   512 calls round 16 copies of one 4-packet function made at run time, 4 KiB apart
+//                    (L1P misses them, L2 holds them) or 64 KiB apart (one L2 set, four ways: L2 misses them too),
+//                    cycles a call in tenths: what a code fetch from DDR costs
 //   sleep_*, awake_* the processor's cycle counter (TSCL) against the audio blocks (750 a second, from the codec's
 //                    own crystal) and Enaga's milliseconds over 5 s, first with IDLE powering the megamodule down as
 //                    Enaga sets it (PDCCMD's MEGPD), then 5 s with MEGPD clear, after which PDCCMD is put back as it
@@ -71,12 +80,28 @@ FN8(PACKED_FN, 0) FN8(PACKED_FN, 1) FN8(PACKED_FN, 2) FN8(PACKED_FN, 3)       //
 FN8(PACKED_FN, 4) FN8(PACKED_FN, 5) FN8(PACKED_FN, 6) FN8(PACKED_FN, 7)
 FN8(SPREAD_FN, 0) FN8(SPREAD_FN, 1) FN8(SPREAD_FN, 2) FN8(SPREAD_FN, 3)
 FN8(SPREAD_FN, 4) FN8(SPREAD_FN, 5) FN8(SPREAD_FN, 6) FN8(SPREAD_FN, 7)
+// The same with 2 and 8 fetch packets: 16 bytes of constants, 12 a step, 8 for the return.
+#define CODE_STEP3 CODE_STEP CODE_STEP CODE_STEP
+#define CODE_STEP19 CODE_STEP8 CODE_STEP8 CODE_STEP3
+#define PACKED2_FN(n) __attribute__((noinline, aligned(32))) uint32_t pack2_##n(uint32_t x) { CODE_STEP3 return x; }
+#define SPREAD2_FN(n) __attribute__((noinline, aligned(1024))) uint32_t spread2_##n(uint32_t x) { CODE_STEP3 return x; }
+#define PACKED8_FN(n) __attribute__((noinline, aligned(32))) uint32_t pack8_##n(uint32_t x) { CODE_STEP19 return x; }
+#define SPREAD8_FN(n) __attribute__((noinline, aligned(1024))) uint32_t spread8_##n(uint32_t x) { CODE_STEP19 return x; }
+#define FN64(F) FN8(F, 0) FN8(F, 1) FN8(F, 2) FN8(F, 3) FN8(F, 4) FN8(F, 5) FN8(F, 6) FN8(F, 7)
+FN64(PACKED2_FN) FN64(PACKED8_FN) FN64(SPREAD2_FN) FN64(SPREAD8_FN)
 #define BLOCK_PTR8(kind, a) kind##a##0, kind##a##1, kind##a##2, kind##a##3, kind##a##4, kind##a##5, kind##a##6, kind##a##7
 using StepFn = uint32_t (*)(uint32_t);
 StepFn const packed_fns[64] = {BLOCK_PTR8(packed, 0), BLOCK_PTR8(packed, 1), BLOCK_PTR8(packed, 2), BLOCK_PTR8(packed, 3),
                                BLOCK_PTR8(packed, 4), BLOCK_PTR8(packed, 5), BLOCK_PTR8(packed, 6), BLOCK_PTR8(packed, 7)};
 StepFn const spread_fns[64] = {BLOCK_PTR8(spread, 0), BLOCK_PTR8(spread, 1), BLOCK_PTR8(spread, 2), BLOCK_PTR8(spread, 3),
                                BLOCK_PTR8(spread, 4), BLOCK_PTR8(spread, 5), BLOCK_PTR8(spread, 6), BLOCK_PTR8(spread, 7)};
+
+#define PTR64(kind) BLOCK_PTR8(kind, 0), BLOCK_PTR8(kind, 1), BLOCK_PTR8(kind, 2), BLOCK_PTR8(kind, 3), \
+                    BLOCK_PTR8(kind, 4), BLOCK_PTR8(kind, 5), BLOCK_PTR8(kind, 6), BLOCK_PTR8(kind, 7)
+StepFn const pack2_fns[64] = {PTR64(pack2_)};
+StepFn const spread2_fns[64] = {PTR64(spread2_)};
+StepFn const pack8_fns[64] = {PTR64(pack8_)};
+StepFn const spread8_fns[64] = {PTR64(spread8_)};
 
 __attribute__((noinline)) uint32_t run_blocks(StepFn const *fns, uint32_t x) {   // 8 rounds of the 64: 4,096 steps
     for (int round = 0; round < 8; round++)
@@ -103,12 +128,12 @@ void append(char *&out, uint32_t value) {
 }
 
 struct Result { const char *name; uint32_t value; };
-Result results[32];
+Result results[40];
 int result_count, replayed;
 uint32_t replay_at;
 volatile uint32_t sink;
 
-void keep(const char *name, uint32_t value) { if (result_count < 32) results[result_count++] = {name, value}; }
+void keep(const char *name, uint32_t value) { if (result_count < 40) results[result_count++] = {name, value}; }
 
 // Links `count` lines `stride` bytes apart, starting at base, into a chain (each line's first word points to the
 // next; the last back to the first).
@@ -288,11 +313,68 @@ public:
                 t1 = tscl();
                 if (t1 - t0 < best_spread) best_spread = t1 - t0;
             }
-            sink = x;
             keep("code_compact_warm", best_warm * 10 / 4096);
             keep("code_compact_1k", best_short * 10 / 1024);
             keep("branch_packed", best_packed * 10 / 4096);
             keep("branch_spread", best_spread * 10 / 4096);
+
+            // Functions of 2 and 8 fetch packets, cycles a call.
+            StepFn const *const tables[] = {pack2_fns, spread2_fns, pack8_fns, spread8_fns};
+            static const char *const table_names[] = {"call_packed2", "call_spread2", "call_packed8", "call_spread8"};
+            for (int k = 0; k < 4; k++) {
+                uint32_t b = ~0u;
+                for (int r = 0; r < kRepeats; r++) {
+                    x = code_large(x);
+                    uint32_t t0 = tscl();
+                    x = run_blocks(tables[k], x);
+                    uint32_t t = tscl() - t0;
+                    if (t < b) b = t;
+                }
+                keep(table_names[k], b * 10 / 512);
+            }
+            {
+                uint32_t b = ~0u;
+                for (int r = 0; r < kRepeats; r++) {
+                    x = run_blocks(pack8_fns, x);
+                    uint32_t t0 = tscl();
+                    x = run_blocks(pack8_fns, x);                // warm
+                    uint32_t t = tscl() - t0;
+                    if (t < b) b = t;
+                }
+                keep("call_packed8_warm", b * 10 / 512);
+            }
+
+            // Code from DDR: 16 copies of spread00 (120 bytes) 4 KiB apart and 64 KiB apart, in this app's own
+            // memory, written back from L1D and L1P emptied before they run.
+            uint8_t *near_copies = base + 4 * kRegion, *far_copies = base;
+            const uint8_t *code = reinterpret_cast<const uint8_t *>(&spread00);
+            StepFn near_fns[64], far_fns[64];
+            for (int i = 0; i < 16; i++) {
+                memcpy(near_copies + i * 4096, code, 128);
+                memcpy(far_copies + i * 65536, code, 128);
+            }
+            for (int i = 0; i < 64; i++) {
+                near_fns[i] = reinterpret_cast<StepFn>(near_copies + (i % 16) * 4096);
+                far_fns[i] = reinterpret_cast<StepFn>(far_copies + (i % 16) * 65536);
+            }
+            reg(kL1dwbinv) = 1;
+            while (reg(kL1dwbinv) & 1) {}
+            reg(kL1pinv) = 1;
+            while (reg(kL1pinv) & 1) {}
+            StepFn const *const copies[] = {near_fns, far_fns};
+            static const char *const copy_names[] = {"call_l2_hit", "call_l2_miss"};
+            for (int k = 0; k < 2; k++) {
+                uint32_t b = ~0u;
+                for (int r = 0; r < kRepeats; r++) {
+                    x = code_large(x);
+                    uint32_t t0 = tscl();
+                    x = run_blocks(copies[k], x);
+                    uint32_t t = tscl() - t0;
+                    if (t < b) b = t;
+                }
+                keep(copy_names[k], b * 10 / 512);
+            }
+            sink = x;
         }
         enaga::log("B6 measured");
         return true;
@@ -328,6 +410,7 @@ public:
 private:
     static volatile uint32_t &reg(uint32_t address) { return *reinterpret_cast<volatile uint32_t *>(address); }
     static constexpr uint32_t kPdccmd = 0x01810000u, kTim12 = 0x01C20010u, kPrd12 = 0x01C20018u;
+    static constexpr uint32_t kL1dwbinv = 0x01845044u, kL1pinv = 0x01845028u;
 
     // Phase 0: start the 5 s with MEGPD as Enaga set it; 1: its results, then MEGPD clear and the next 5 s;
     // 2: its results, PDCCMD put back.

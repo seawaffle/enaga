@@ -372,3 +372,23 @@ Cycles a step:
 
 The other figures are within the earlier sessions' scatter (`copy_1k` 4,958 against 4,517).
 
+
+## Session 25 (2026-12-07): what a call into uncached code costs
+
+Build `1b5b26b`, memory app as at `498f01a`. `~/smpltrek-debug/session-25/FINDINGS-session-25.md` has every figure.
+Cycles a call, one run:
+
+| Functions called (512 calls of 64) | Emulator | Unit | Unit above the emulator |
+|---|---:|---:|---:|
+| 2 fetch packets, packed / 1 KiB apart | 35.3 / 35.3 | 35.5 / 51.7 | 0.2 / 16.4 |
+| 4 fetch packets, packed / 1 KiB apart (session 24's `branch_*`) | 60.0 / 60.0 | 60.0 / 83.2 | 0 / 23.2 |
+| 8 fetch packets, packed / 1 KiB apart | 115.3 / 115.3 | 121.3 / 138.5 | 6.0 / 23.2 |
+| 16 copies of a 4-packet function, 4 KiB apart (L2 holds them) | 60.3 | 83.6 | 23.3 |
+| the same, 64 KiB apart (L2 misses them too) | 60.3 | 394.4 | 334.1 |
+
+- **A call into code L1P doesn't hold costs about 16 to 23 cycles, whatever the function's size.** It's a cost a
+  call, not a fetch packet's.
+- **A call into code L2 doesn't hold either costs about 311 cycles more:** twice a data load from DDR (147 to 155).
+- **For developers:** keep an audio path's code together, and call through as little code each block as the work
+  needs. A block that calls into many functions L2 has dropped pays about 330 cycles for each, which an
+  inlined or grouped loop doesn't.
