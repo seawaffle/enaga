@@ -483,7 +483,11 @@ direction, and after unplugging and replugging under CHECK it enumerates again a
 ## SD card
 
 **MMCSD0**, pins on PINMUX10; card detect on GP4[0] (low = card present); GP4[1] is driven low. 399 kHz
-for identification, then 23 MHz with a 4-bit bus. SDSC and SDHC cards are handled (`hal/mmcsd.c`).
+for identification, then 23 MHz with a 4-bit bus; then CMD6 switches the card to high speed and the clock goes to
+46.5 MHz, if the card reads its first 32 sectors the same twice at that clock (otherwise, or after any error at
+46.5 MHz, the card is initialised again and stays at 23 MHz). The stock firmware asks for high speed but in practice
+stays at 23.25 MHz, so 46.5 MHz on this board is first tried by Enaga (unit session 26). SDSC and SDHC cards are
+handled (`hal/mmcsd.c`). STATUS `SD_BUS` gives the clock, whether EDMA is in use and the sectors it moved.
 MMCST0 clears on read, and an error (TOUTRD, TOUTRS, CRCWR, CRCRD, CRCRS) can come in the same read as
 the DATDNE, DRRDY or DXRDY being waited for, so a data-phase wait fails when any error bit came with its flag;
 otherwise a write the card rejected looks like a success (found in an early bring-up firmware of the smpltrek-re project, not in its published
@@ -496,6 +500,18 @@ davinci_mmc does the same. The controller holds a write command until its FIFO h
 priming the controller leaves the transfer without DATDNE. After either failure the card answers nothing,
 not even CMD0, until it is taken out; GP4[1] is not its power switch. One sector takes 1-3 ms. Multi-block
 transfers (CMD18, CMD25, then CMD12) use the same sequence with MMCNBLK set; the boot probe checks CMD25.
+
+**Data by EDMA (from 2026-12-07),** the stock firmware's sequence (smpltrek-re `docs/04-hardware-access.md`, "SD
+card"): FIFO reset and direction, PaRAM set 16 (receive, event 16) or 17 (transmit, event 17) armed with ACNT 4,
+BCNT 16 (64 bytes an event), CCNT 8 a sector, AB-synchronised, then the command with DMATRIG and DCLR; for a write
+the EDMA fills the FIFO straight after the command is written, which is what the command waits for. Completion is
+DATDNE and then the channel's TCC in the shadow region's IPR (polled, no interrupt). A read goes straight into a
+buffer only if it starts on an L2 line (128 bytes): the buffer is invalidated before and after, and a buffer that
+shares its first or last line with other data could lose a write the CPU made to that data meanwhile. Other
+multi-sector reads go through a 16 KiB aligned buffer and are copied. Writes come from any word-aligned buffer,
+written back from the caches first. Single-sector reads into unaligned buffers (FatFs's own sectors) are still
+moved by the CPU. If a transfer's EDMA doesn't finish within 10 ms of DATDNE, EDMA is turned off until the next
+start (`SD_BUS ... DMA 0`) and the CPU moves the data.
 
 ## Interrupts and exceptions
 

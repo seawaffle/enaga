@@ -1,7 +1,7 @@
 """Streams on the emulator: tests/apps/streams plays four streams from one WAV file and one from a short one,
 checking every word in audio(), and records /RECORD/TAKE.WAV from audio() for 1.5 s; this reads its RESULTS.TXT
-and the recording back from the card image (tools/card.py), and counts the single-sector writes the
-recording took.
+and the recording back from the card image (tools/card.py), counts the single-sector writes the recording
+took, and checks the data went by EDMA at 46.5 MHz.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_streams
 """
@@ -66,6 +66,11 @@ class Streams(unittest.TestCase):
                 # rest are FAT and directory sectors.
                 single = sum(r["command"] == "CMD24" for r in emu.cpu.sd_log(sd_start)[0])
                 self.assertLess(single, 100)
+                # The data went by EDMA both ways (mmcsd.c), the playback through the aligned buffer (the app's rings
+                # come from its heap, not on a cache line), at 46.5 MHz after the card switched to high speed.
+                self.assertEqual((emu.word("sd_dma"), emu.word("sd_high_speed"), emu.word("sd_clock_khz")), (1, 1, 46500))
+                self.assertGreater(emu.word("sd_dma_reads"), 2000)
+                self.assertGreater(emu.word("sd_dma_writes"), 400)
                 image.write_bytes(emu.cpu.sd_read())
             results = {}
             for line in card.get(image, "/ENAGA/DATA/STREAMS/RESULTS.TXT").decode().splitlines():

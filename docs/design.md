@@ -4400,3 +4400,34 @@ code layout for L1P under "The caches". roadmap.md records step 1 done with the 
 
 The user's decisions: the app interface freezes (1.0) after step 3's card and library work, card first; cl6x stays
 optional, with GCC's cost stated plainly; no compatibility shims for older ABIs before 1.0 (revisited after it).
+
+### The SD card by EDMA, and at high speed (roadmap step 3.1, E15; 2026-12-07)
+
+**Why EDMA:** the CPU copied the card's FIFO in the main loop, 64 bytes at each DRRDY or DXRDY. While the app's audio
+callback runs, the main loop doesn't, so the FIFO sits full (or empty) and the card's clock stops: an app that takes
+80 % of each block left the card a fifth of its time. With EDMA the data keeps moving during the callback; the main
+loop only starts each command and waits for it. Benchmark B4 gains four runs with the callback spinning to 80 % of
+the block to show it.
+
+**What changed (`hal/mmcsd.c`):**
+- Reads and writes by EDMA in the stock firmware's sequence (hardware.md, "SD card"): PaRAM 16 and 17, 64 bytes an
+  event, DMATRIG on the command, completion by DATDNE and the channel's polled TCC.
+- Reads straight into buffers that start on a 128-byte line; other multi-sector reads through a 16 KiB aligned
+  buffer and a copy (an app's stream rings come from its heap, 8-byte aligned). Writes straight from any word-aligned
+  buffer after a write-back.
+- High speed: CMD6 (0x80FFFFF1), and if group 1 switched, the clock to 46.5 MHz (CLKRT 1), kept only if the card's
+  first 32 sectors read the same twice. An error at 46.5 MHz makes the next initialisation (the remount that follows
+  a failure) stay at 23.25 MHz.
+- EDMA that doesn't finish within 10 ms of DATDNE turns itself off for good (STATUS `SD_BUS ... DMA 0`).
+- STATUS gains `SD_BUS KHZ <clock> HIGH_SPEED <0/1> DMA <0/1> DMA_READ <sectors> DMA_WRITTEN <sectors>`; the log
+  says `SD 23 MHZ` once if the card stays at default speed.
+- The speed check reads only 8 sectors twice: it runs at start-up, before interrupts are on, and 32 sectors twice
+  delayed the first audio blocks enough for the emulator to count an overrun (test_usb_audio's heavy callback).
+
+**On the emulator:** its MMCSD model raises the EDMA events and takes CMD6, and refuses a clock above the card's
+mode; every card test passes, and test_streams checks the data went by EDMA at 46.5 MHz. Its card has no access or
+programming time, so the speeds are the unit's to give (unit session 26).
+
+**Risk on the unit:** the stock firmware's own writes go this way, so the sequence is known to suit the controller.
+Unit session 2 found that a write the controller refuses leaves the card silent until it is taken out; if that
+happens, the card is taken out and put back, and the previous build flashed.

@@ -9,7 +9,8 @@
 //    recordings (wav::Writer, BITS-bit stereo; up to 8) of the output to R0.WAV ... in the same folder, for kSeconds once
 //    every stream is ready. Logs three lines a run (the log keeps 39 characters a line): "B4 RUN P<n> R<ring>K
 //    K<k>x<bits>", "B4 RDY <slowest open-to-ready ms> UND <underruns, all streams> LOST <frames the recordings
-//    lost>", "B4 LOAD <average> <max> OVR <overruns>".
+//    lost>", "B4 LOAD <average> <max> OVR <overruns>". The last four runs also spin in audio() to 80 % of the block
+//    (" L800" on their RUN line), as a heavy app's callback would take it.
 // Lines start "B4 "; "B4 done" at the end. Nothing is written outside the app's own folder.
 // With SMALL.TXT in that folder (the emulator's check), files of 1 s and runs of 2 s instead.
 #include <enaga/app.hpp>
@@ -24,14 +25,23 @@ constexpr int kFiles = 16;
 constexpr uint32_t kChunk = 64u * 1024u;
 constexpr int kMaxRecord = 8;
 
-struct Run { int play; uint32_t ring; int record; int bits; };
+struct Run { int play; uint32_t ring; int record; int bits; uint32_t burn = 0; };   // burn: audio() spins to this load, per mille
 const Run kRuns[] = {
     {1, 1u << 16, 0, 16}, {2, 1u << 16, 0, 16}, {4, 1u << 16, 0, 16}, {8, 1u << 16, 0, 16},
     {12, 1u << 16, 0, 16}, {16, 1u << 16, 0, 16}, {16, 1u << 18, 0, 16},
     {8, 1u << 18, 1, 16}, {8, 1u << 18, 2, 16}, {8, 1u << 18, 4, 16}, {8, 1u << 18, 2, 24}, {4, 1u << 18, 4, 24},
     {0, 1u << 18, 4, 24}, {8, 1u << 18, 4, 24}, {0, 1u << 18, 8, 16}, {8, 1u << 18, 8, 16},
+    // With the audio callback taking 80 % of each block, as a heavy app's does: the main loop, which moves the card's
+    // data, then runs only between callbacks.
+    {8, 1u << 18, 0, 16, 800}, {16, 1u << 18, 0, 16, 800}, {8, 1u << 18, 2, 16, 800}, {8, 1u << 18, 4, 24, 800},
 };
 constexpr int kRunCount = int(sizeof kRuns / sizeof kRuns[0]);
+
+inline uint32_t tscl() {
+    uint32_t t;
+    asm volatile("mvc .s2 TSCL, %0" : "=b"(t));
+    return t;
+}
 
 void append(char *&out, const char *text) { while (*text) *out++ = *text++; }
 void append(char *&out, uint32_t value) {
@@ -78,8 +88,11 @@ public:
     }
 
     void audio(const float *, float *out, uint32_t frames) override {
+        const uint32_t entry = tscl();
         for (uint32_t i = 0; i < 2 * frames; i++) out[i] = 0.0f;
         if (!audio_on_) return;
+        if (burn_)
+            while (tscl() - entry < burn_ * 496u) {}           // 496 cycles: a thousandth of the 64-frame block
         const int play = playing_, record = recording_;
         for (int s = 0; s < play; s++) streams_[s].read(scratch_, frames * 4);
         for (int r = 0; r < record; r++) writers_[r].write(out, frames);
@@ -160,6 +173,7 @@ private:
         overruns_at_start_ = enaga::audio_overruns();
         playing_ = r.play;
         recording_ = r.record;
+        burn_ = r.burn;
         audio_on_ = true;
         run_started_ = now_;
         phase_ = running;
@@ -168,6 +182,7 @@ private:
     void finish_run() {
         const Run &r = kRuns[run_];
         audio_on_ = false;
+        burn_ = 0;
         uint32_t load_max = enaga::audio_load_max(true), load_avg = enaga::audio_load_average();
         uint32_t underruns = 0, lost = 0;
         for (int s = 0; s < r.play; s++) underruns += streams_[s].status().underruns - base_underruns_[s];
@@ -179,6 +194,7 @@ private:
         char text[48], *out = text;                        // the log keeps 39 characters a line
         append(out, "B4 RUN P"); append(out, uint32_t(r.play)); append(out, " R"); append(out, r.ring / 1024u);
         append(out, "K K"); append(out, uint32_t(r.record)); append(out, "x"); append(out, uint32_t(r.bits));
+        if (r.burn) { append(out, " L"); append(out, r.burn); }
         *out = 0;
         enaga::log(text);
         out = text;
@@ -230,6 +246,7 @@ private:
     int run_ = 0;
     volatile bool audio_on_ = false;
     volatile int playing_ = 0, recording_ = 0;
+    volatile uint32_t burn_ = 0;
     uint8_t scratch_[ENAGA_BLOCK_FRAMES * 4];
 };
 

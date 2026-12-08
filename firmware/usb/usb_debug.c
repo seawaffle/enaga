@@ -252,7 +252,11 @@ static int status_line(u32 step)
                  add_text(" MISSED "); add_dec(usb_audio_in_missed[k]);
              }
              break;
-    case 27: break;                            /* the end: the command alone */
+    case 27: add_text("SD_BUS KHZ "); add_dec(sd_clock_khz); add_text(" HIGH_SPEED "); add_dec((u32)sd_high_speed);
+             add_text(" DMA "); add_dec((u32)sd_dma); add_text(" DMA_READ "); add_dec(sd_dma_reads);
+             add_text(" DMA_WRITTEN "); add_dec(sd_dma_writes);
+             break;
+    case 28: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
