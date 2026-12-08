@@ -345,3 +345,30 @@ recordings, or 8 recordings alone. Moving the card to EDMA (E15) is the next lev
 
 `sleep_tim12` and `awake_tim12` are TIMER64P0's count within its 10 ms period at the moment read, not a duration.
 They differ between sessions for that reason.
+
+## Session 24 (2026-12-07): the program cache
+
+Build `1b5b26b`, memory app as at `9c97b7e`. `~/smpltrek-debug/session-24/FINDINGS-session-24.md` has every figure.
+Cycles a step:
+
+| Reading | Unit | Emulator |
+|---|---|---|
+| `code_compact` (a loop, after `code_large`) | 5.1 (session 23: 5.9) | 5.1 |
+| `code_compact_warm` (the second of two calls) | 5.1 | 5.1 |
+| `code_compact_1k` (1,024 steps) | 5.2 | 5.2 |
+| `code_large` (48 KiB of straight-line code) | 5.0 | 5.0 |
+| `branch_packed` (512 calls of 64 functions, all within 8 KB) | 7.5 | 7.5 |
+| `branch_spread` (the same, each function on its own 1 KiB over 64 KiB) | **10.4** | 7.5 |
+
+- **Loops and straight-line code cost nothing in the program cache.** Session 23's 5.9 for `code_compact` didn't
+  repeat. The loop's code and address are the same in both builds (`c040c294`), so that reading was the session,
+  not the layout.
+- **Calls into code that L1P no longer holds cost about 23 cycles each:** 2.9 cycles a step over 512 calls. Each
+  function is 120 bytes, 4 fetch packets, so about 6 cycles a fetch packet fetched from L2. The emulator doesn't
+  charge it.
+- **For the workload:** an audio path that calls through more than 32 KiB of code each block pays this on every
+  call whose code was pushed out. It may be part of the 5 to 6 % of CAPACITY the emulator's cache estimate leaves.
+  smpltrek-re can count it, with a program-cache counter in its model.
+
+The other figures are within the earlier sessions' scatter (`copy_1k` 4,958 against 4,517).
+

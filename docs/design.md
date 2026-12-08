@@ -4338,3 +4338,29 @@ pass (a branch target mid fetch packet). The memory app gains `code_compact_warm
 `code_compact_1k` (1,024 steps), and `branch_packed` / `branch_spread`: 4,096 steps as 512 calls of 64 eight-step
 functions, packed within 8 KB or each on its own 1 KiB over 64 KiB (twice L1P). On the emulator: 5.1, 5.2, 7.5
 and 7.5 cycles a step. For the next session with room.
+
+### Unit session 24: the USB gaps are gone; calls past L1P cost (2026-12-07)
+
+Build `1b5b26b`. Session 23's five recording stretches again, with the same app, sizes and order:
+
+| Stretch | Gaps: session 23 | Gaps: session 24 | MISSED: session 23 | MISSED: session 24 |
+|---|---|---|---|---|
+| 30 % load, Multitrack | 183 | 0 | 183 | 0 |
+| 30 % load, Main | 114 | 0 | 114 | 0 |
+| 70 % load, Multitrack | 209 | 0 | 199 | 0 |
+| 90 % load, Multitrack | 192 | 0 | 184 | 0 |
+| 90 % load, Main | 109 | 0 | 108 | 0 |
+
+- No long packet, run or underrun in any stretch; the only odd packets were 5 short ones. The recordings are now
+  30 s long or one callback short, no longer longer than real time.
+- `unit_test.py`: 7 of 7, 95 checks, synth clean.
+- During those scripts, Main counted 1 `MISSED`, 2 underruns and 162 long packets, with `GAP_US` at 105 ms. That
+  fits the crash script's hang with interrupts off, which the watchdog ends; nothing can be sent then.
+- USB DRIVE read `\CyDrums` (263 files, 88.7 MB) at 6.1 MiB/s. Windows wrote each file's access date as it read it
+  (hardware.md, "Mass storage").
+
+B6 (benchmark-plan.md, "Session 24"): `code_compact` read 5.1 cycles a step, as did its warm and short runs, the
+emulator's figure, so session 23's 5.9 didn't repeat. Calls to 64 functions spread over 64 KiB (twice L1P) read 10.4
+against 7.5 packed, about 23 cycles a call, 6 a fetch packet. **So the program cache does cost branching code that
+doesn't fit L1P,** unlike what session 23's sequential reading suggested. The emulator doesn't model it yet.
+
