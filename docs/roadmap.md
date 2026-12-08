@@ -104,8 +104,7 @@ A product app relies on all of them.
 ### 5. Services a full product needs
 
 - **Resume:** an app restarts when the user switches to another app and back.
-- **Shared card layout:** there's no agreed place for samples, recordings and projects, so what one app records
-  another can't easily find.
+- **Shared card layout:** decided (2026-12-08): it stays as 0.6.0 has it (below, step 5).
 - **Help:** there's no place for an app's manual or help that users can reach from the unit or the website.
 
 ### 6. Users
@@ -189,8 +188,9 @@ of streams works on a unit.
 
 ### Step 5: services for products and users
 
-- **Shared card layout:** a convention for samples, recordings and projects (for example `/SAMPLES`,
-  `/RECORDINGS`, an app's own folder for projects), with toolkit support (the file browser opens there).
+- **Shared card layout (decided 2026-12-08, nothing to build):** it stays as 0.6.0 has it. An app's own files,
+  projects included, go in `/ENAGA/DATA/<NAME>`; `/SAMPLES` and `/RECORD` are shared by every app. No shared folders
+  with the stock firmware: a user who wants a sample in Enaga copies it into `/SAMPLES`.
 - **App help:** a short manual in the package or the catalogue, shown on the Apps page and reachable from the
   unit's menu.
 - **Update notices:** the Apps page flags installed apps that have newer builds.

@@ -4553,3 +4553,10 @@ programming time, so the speeds are the unit's to give (unit session 26).
 **Risk on the unit:** the stock firmware's own writes go this way, so the sequence is known to suit the controller.
 Unit session 2 found that a write the controller refuses leaves the card silent until it is taken out; if that
 happens, the card is taken out and put back, and the previous build flashed.
+
+### The card layout stays as it is (roadmap step 5; 2026-12-08)
+
+**Decided (the user):** no new convention. An app keeps its own files, projects included, in `/ENAGA/DATA/<NAME>`;
+`/SAMPLES` and `/RECORD` stay the folders apps share; the write rule doesn't change. Enaga doesn't read or share the
+stock firmware's folders: a user who wants a sample in Enaga copies it into `/SAMPLES`. This keeps Enaga apart from
+the stock firmware's files and keeps the rule simple.
