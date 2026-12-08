@@ -7,8 +7,10 @@
 // or the ticks the test placed (place_tick); the file and stream services answer as if no card were in
 // (ENAGA_FILE_NO_CARD) until the test puts one in (insert_card, card_file): a card in memory, its asynchronous
 // requests completing when the test says (run_files), with failures on demand (fail_card); the panel's lights, the speaker,
-// the input and the menu do nothing; no computer records over USB (usb::outputs() is 0). The text drawing does nothing either: draw() can run, and the canvas's pixels
-// are there to read, but text leaves none.
+// the input and the menu do nothing; no computer records over USB (usb::outputs() is 0) until the test says one does
+// (set_usb_outputs), and then what the app sends to each Out is kept, a block at a time (usb_sent, end_usb_block).
+// The text drawing does nothing either: draw() can run, and the canvas's pixels are there to read, but text leaves
+// none.
 #include <enaga/app.hpp>
 #include <enaga/testing.hpp>
 
@@ -26,6 +28,22 @@ namespace {
 
 std::vector<std::string> g_logged;
 std::vector<std::vector<uint8_t>> g_midi;
+int32_t g_usb_outputs = 0;                                // what usb_outputs answers: 0 until set_usb_outputs
+std::vector<float> g_usb_done[ENAGA_USB_OUTPUTS];         // each Out's ended blocks, interleaved stereo
+std::vector<float> g_usb_block[ENAGA_USB_OUTPUTS];        // and this block's, while sends add to it
+uint32_t g_usb_sent = 0;                                  // the Outs sent to this block: bit k for Out k + 1
+
+// As Enaga's usb_audio_send: Out 1-8, ignored while nothing records; the block's first send to an Out sets it, later
+// ones add to it.
+void usb_send(uint32_t out, const float *stereo, uint32_t frames) {
+    if (out - 1u >= ENAGA_USB_OUTPUTS || !g_usb_outputs || !stereo) return;
+    std::vector<float> &block = g_usb_block[out - 1u];
+    const uint32_t bit = 1u << (out - 1u);
+    if (!(g_usb_sent & bit)) block.clear();
+    if (block.size() < 2 * size_t(frames)) block.resize(2 * size_t(frames), 0.0f);
+    for (size_t i = 0; i < 2 * size_t(frames); i++) block[i] += stereo[i];
+    g_usb_sent |= bit;
+}
 uint32_t g_ms = 0;
 enaga_clock_state_t g_clock = {0, 0, 120.0f, 0, 0.0f};
 uint64_t g_frames = 0;                     // frames since run_clock
@@ -504,8 +522,8 @@ enaga_host_t make() {
     h.clock_state = [](enaga_clock_state_t *state) { *state = g_clock; };
     h.clock_ticks = clock_ticks;
     h.battery = [] { return int32_t(-1); };
-    h.usb_send = [](uint32_t, const float *, uint32_t) {};
-    h.usb_outputs = [] { return int32_t(0); };
+    h.usb_send = usb_send;
+    h.usb_outputs = [] { return g_usb_outputs; };
     h.worker_start = [](void (*job)(void *), void *user) {   // on a PC the job runs to its end here
         if (!job) return int32_t(-1);
         job(user);
@@ -533,6 +551,25 @@ const std::vector<std::vector<uint8_t>> &midi_sent() { return g_midi; }
 void clear_host() {
     g_logged.clear();
     g_midi.clear();
+    for (auto &out : g_usb_done) out.clear();
+    g_usb_sent = 0;
+}
+void set_usb_outputs(int outputs) { g_usb_outputs = int32_t(outputs); }
+void end_usb_block(uint32_t frames) {
+    for (uint32_t k = 0; g_usb_outputs && k < ENAGA_USB_OUTPUTS; k++) {
+        std::vector<float> &block = g_usb_block[k];
+        if (!(g_usb_sent & (1u << k))) block.clear();     // an Out nobody sent to is silent
+        block.resize(2 * size_t(frames), 0.0f);           // a short send padded with silence, a long one cut
+        g_usb_done[k].insert(g_usb_done[k].end(), block.begin(), block.end());
+    }
+    g_usb_sent = 0;
+}
+std::vector<float> usb_sent(int out) {
+    if (out < 1 || out > ENAGA_USB_OUTPUTS) return {};
+    std::vector<float> sent = g_usb_done[out - 1];
+    if (g_usb_sent & (1u << (out - 1)))
+        sent.insert(sent.end(), g_usb_block[out - 1].begin(), g_usb_block[out - 1].end());
+    return sent;
 }
 void set_ms(uint32_t ms) { g_ms = ms; }
 void run_clock(float bpm, uint32_t from_tick) {

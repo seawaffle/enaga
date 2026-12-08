@@ -1,7 +1,7 @@
 """tools/host_test.py, the PC tests for app developers: an app folder's tests built with its sources, the DSP
 library and the stand-in host table, and run. A passing test, a failing one, a crash and one that does not compile
-each give the status and report they should; the stand-in host's log, MIDI, clock, placed ticks and in-memory
-card work; and the sampler
+each give the status and report they should; the stand-in host's log, MIDI, clock, placed ticks, in-memory
+card and USB Outs work; and the sampler
 example's own tests pass (with the sanitizers too). Needs only the PC's g++ and gcc.
 
     python3 -B -m unittest tests.test_host_test
@@ -175,6 +175,54 @@ int main() {
 }
 """
 
+USB = """#include <enaga/testing.hpp>
+#include <enaga/app.hpp>
+using namespace enaga::testing;
+
+// A block's worth of a track sent to its Out, as a Multitrack app's audio() would.
+void block(int n, bool twice_to_out_1) {
+    float one[2 * ENAGA_BLOCK_FRAMES], two[2 * ENAGA_BLOCK_FRAMES];
+    for (int i = 0; i < 2 * n; i++) { one[i] = 0.25f; two[i] = i % 2 ? -0.5f : 0.5f; }
+    if (enaga::usb::outputs()) {
+        enaga::usb::send(1, one, uint32_t(n));
+        if (twice_to_out_1) enaga::usb::send(1, one, uint32_t(n));
+        enaga::usb::send(2, two, uint32_t(n));
+        enaga::usb::send(9, two, uint32_t(n));    // no Out 9: ignored
+    }
+}
+
+int main() {
+    Checks t;
+    t.check("no computer records at first", enaga::usb::outputs() == 0);
+    block(64, false);
+    end_usb_block();
+    t.check("so nothing is kept", usb_sent(1).empty() && usb_sent(2).empty());
+    set_usb_outputs(ENAGA_USB_OUTPUTS);
+    t.check("then one records Multitrack", enaga::usb::outputs() == ENAGA_USB_OUTPUTS);
+    block(64, true);
+    t.check("the block under way is there", usb_sent(1).size() == 128 && usb_sent(1)[0] == 0.5f);
+    t.check("an Out not sent to has nothing yet", usb_sent(3).empty());
+    end_usb_block();
+    t.check("sends to one Out in a block add up", usb_sent(1).size() == 128 && usb_sent(1)[127] == 0.5f);
+    t.check("interleaved stereo", usb_sent(2)[0] == 0.5f && usb_sent(2)[1] == -0.5f);
+    t.check("an Out not sent to is silent", usb_sent(3).size() == 128 && peak(usb_sent(3)) == 0);
+    t.check("no Out 0 or 9", usb_sent(0).empty() && usb_sent(9).empty());
+    Buffer main = render(100, [](float *l, float *, int n) { block(n, false); for (int i = 0; i < n; i++) l[i] = 1; });
+    t.check("render ends each block: the Outs line up with what it returns",
+            usb_sent(1).size() == 128 + 200 && usb_sent(2).size() == 128 + 200 && usb_sent(8).size() == 128 + 200);
+    t.check("a second block's sends start afresh", usb_sent(1)[128] == 0.25f && usb_sent(1).back() == 0.25f);
+    t.check("a short send is padded with silence", [] { block(10, false); end_usb_block(); return true; }()
+            && usb_sent(2).size() == 328 + 128 && usb_sent(2)[328 + 19] == -0.5f && usb_sent(2)[328 + 20] == 0);
+    clear_host();
+    t.check("clear_host forgets them", usb_sent(1).empty() && enaga::usb::outputs() == ENAGA_USB_OUTPUTS);
+    set_usb_outputs(0);
+    block(64, false);
+    end_usb_block();
+    t.check("and with nobody recording, sends are dropped again", usb_sent(1).empty());
+    return t.finish();
+}
+"""
+
 
 def wav_22050():
     import struct
@@ -239,6 +287,15 @@ class HostTest(unittest.TestCase):
                     r = self.run_tool(app, *args)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     self.assertIn("1 of 1 passed", r.stdout)
+
+    def test_usb_outputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            app = self.make_app(d, usb=USB)
+            for args in ([], ["--sanitize"]):
+                with self.subTest(args=args):
+                    r = self.run_tool(app, *args)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn("ok: 14 checks", r.stdout)
 
     def test_the_sampler_examples_tests(self):
         for args in ([], ["--sanitize"]):

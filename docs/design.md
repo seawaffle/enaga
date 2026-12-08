@@ -3844,6 +3844,24 @@ through the app's ring: the ring's timing is Enaga's to test on the emulator. Te
 (`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
 starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
 
+### USB outputs in the stand-in host (2026-12-08)
+
+An app developer asked to test a Multitrack app's Outs on a PC; the stand-in host answered `usb_outputs` 0 and
+dropped every send. `set_usb_outputs(n)` sets what `usb_outputs` answers, and while it is above 0 the sends are
+kept as `usb_audio_send` keeps them: Out 1-8 only, the block's first send to an Out sets it, later ones add.
+
+- **Blocks:** adding up only within a block means the host has to know where a block ends, which it can't see: the
+  test calls the app's code, not Enaga's interrupt. `end_usb_block(frames)` ends one, and `render()` calls it after
+  each block, so tests through `render()` need nothing more. Inferring the end (from `clock_ticks`, or a second send
+  to the same Out) would have been wrong for apps that don't read the clock or send twice on purpose.
+- **Each ended block adds `frames` frames to every Out,** silence where nothing was sent, a short send padded and a
+  long one cut. So every Out has the same length and lines up with `render()`'s output frame for frame, as on the
+  computer, where the 18 channels arrive together.
+- **Not clipped,** unlike Enaga, so a test can measure what would clip, as with `render()`'s output.
+- `usb_sent(out)` includes the block under way, so a test that calls `audio()` once can look without ending it.
+
+Tested by `tests/test_host_test.py` (`USB`), plain and under the sanitizers.
+
 ### Input timed in audio blocks on the emulator (2026-12-04)
 
 The review's E9: an app's two builds rendered the same music shifted in time, chased as a miscompile, because
