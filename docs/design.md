@@ -4364,3 +4364,13 @@ emulator's figure, so session 23's 5.9 didn't repeat. Calls to 64 functions spre
 against 7.5 packed, about 23 cycles a call, 6 a fetch packet. **So the program cache does cost branching code that
 doesn't fit L1P,** unlike what session 23's sequential reading suggested. The emulator doesn't model it yet.
 
+
+smpltrek-re's reply to session 24 (`reply/NOTE-2026-12-07-session-24-reply.md`): their cache model now has L1P. The
+cost goes with the misses out of sequence, those a sequential fetch wouldn't have had coming: about 23 cycles each.
+The packed functions miss L1P as often and cost nothing. CAPACITY makes about 55 such misses a block, about 1,250
+cycles, so the emulator's estimate goes from 5-6 % below the unit to 4.2-4.9 %. Stock's heavy load makes 430 a block
+and its code pushes data out of L2: its estimate goes from 72 % of the block to 75 %, or about 78 % if a code fetch
+that misses L2 costs a data miss's 147. The memory app gains `call_packed2` / `call_spread2` / `call_packed8` /
+`call_spread8` (functions of 2 and 8 fetch packets, cycles a call: a cost a call reads the same for both) and
+`call_l2_hit` / `call_l2_miss` (16 copies of one function made at run time, 4 KiB or 64 KiB apart: code from DDR).
+On the emulator: 35.3, 35.3, 115.3, 115.3, 60.3 and 60.3. Staged as unit session 25 (no flashing).
