@@ -10,6 +10,7 @@
 // The fields are read byte by byte: WAV is packed, and the C674x silently rounds a misaligned word access down.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include <enaga/dsp/sample.hpp>
@@ -487,6 +488,344 @@ private:
     uint8_t carry_bytes_[64] = {};                         // a frame split across chunks (64 bytes at most)
     float *table_ = nullptr;
     enaga_resampler resampler_[2] = {};
+};
+
+// Plays a WAV file of any length from the card in audio(), at any rate and pitch, through a stream: for a long
+// backing track, a song, a field recording. Any format parse() knows (a file with more than two channels plays its
+// first two). The rate conversion is SamplePlayer's (4-point cubic interpolation, run on the frames as they come),
+// so a stereo file costs about as much as one SamplePlayer voice plus the format conversion.
+//
+//     enaga::wav::StreamPlayer song_;
+//     song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);          // main context; ring_ from the heap
+//     ...in update(): if (!playing_ && song_.ready()) playing_ = true;   // ready() starts it
+//     ...in audio(): song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
+//
+// open() reads the header in the background and then opens the stream; ready() (main context) is true once the
+// ring is full, and playback starts then: until it, render gives silence and reads nothing, so the start never
+// stutters. Call it from update() until it says so, and again after seek(). Size the ring for the card's slowest
+// moments, as for Writer (256 KiB holds 1.4 s of 16-bit stereo at 48 kHz).
+//
+// If the ring runs dry (the card too slow), the player waits where it is: the rest of the block is silent,
+// underruns() counts it, and the file goes on from the same frame when data comes, so nothing is skipped. A rate
+// above max_rate is taken as max_rate. Main context for open, ready, state, seek and close; audio for render and
+// render_add (one context: not both at once). The player must outlive its open, as a member of the app does.
+class StreamPlayer {
+public:
+    static constexpr float max_rate = 4.0f;          // source frames per output frame (2 octaves up at 48 kHz)
+    enum State : int32_t { closed = 0, opening, filling, playing, ended };   // or a negative error
+
+    StreamPlayer() = default;
+    StreamPlayer(const StreamPlayer &) = delete;
+    StreamPlayer &operator=(const StreamPlayer &) = delete;
+    ~StreamPlayer() { close(); }
+
+    // Starts opening path: ENAGA_FILE_OK, then the header is read in the background and the stream opened (state()
+    // goes opening, filling, then playing at ready()); or an error at once. The ring (a power of two, at least
+    // ENAGA_STREAM_RING_MIN) belongs to Enaga until close(). state() is negative if the file proves not a WAV
+    // (not_wav, also for a rate outside Loader's) or can't be streamed.
+    int32_t open(const char *path, void *ring, uint32_t ring_bytes) {
+        close();
+        if (state_ == cancelling) return ENAGA_FILE_BUSY;
+        uint32_t i = 0;
+        for (; path[i] && i < ENAGA_FILE_PATH_MAX; i++) path_[i] = path[i];
+        if (path[i]) return ENAGA_FILE_BAD_PATH;
+        path_[i] = 0;
+        int32_t r = file_.open(path, ENAGA_FILE_READ);
+        if (r < 0) return r;
+        int32_t size = file_.size();
+        if (size < 0) {
+            file_.close();
+            return size;
+        }
+        file_size_ = uint32_t(size);
+        ring_ = ring;
+        ring_bytes_ = ring_bytes;
+        return read_header(file_size_ < Loader::chunk_bytes ? file_size_ : Loader::chunk_bytes);
+    }
+
+    // Main context: true once the ring has filled after open() or seek(), and from then on; playback starts the
+    // first time it says so.
+    bool ready() {
+        if (state_ == filling && stream_.ready()) {
+            restart();
+            std::atomic_signal_fence(std::memory_order_seq_cst);   // the window is reset before audio sees armed_
+            armed_ = 1;
+            state_ = playing;
+        }
+        return state_ == playing || state_ == ended;
+    }
+
+    // Main context: closed, opening, filling, playing, ended (played to its end), or a negative error (the open's,
+    // or the stream's: the card went or failed).
+    int32_t state() {
+        if (state_ == playing && finished_) state_ = ended;
+        if ((state_ == filling || state_ == playing) && stream_.status().state < 0) return stream_.status().state;
+        return state_ == cancelling ? int32_t(closed) : int32_t(state_);
+    }
+
+    // Main context: plays from frame `frame` of the file (past the end: at the end), once ready() is true again;
+    // silent until then. ENAGA_FILE_OK, ENAGA_FILE_BAD_HANDLE before the header is read, or the stream's error.
+    int32_t seek(uint32_t frame) {
+        if (state_ != filling && state_ != playing && state_ != ended) return ENAGA_FILE_BAD_HANDLE;
+        disarm();
+        const uint32_t fb = format_.frame_bytes(), frames = data_total_ / fb;
+        start_frame_ = frame < frames ? frame : frames;
+        finished_ = 0;
+        position_ = start_frame_;
+        int32_t r = stream_.open(path_, format_.data_offset + start_frame_ * fb, ring_, ring_bytes_);
+        state_ = r < 0 ? State(r) : filling;
+        return r;
+    }
+
+    // Main context: stops and closes; the ring is the app's again (unless the header was still being read: then
+    // when that read is cancelled, in the main loop).
+    void close() {
+        disarm();
+        stream_.close();
+        if (state_ == opening) {                           // the header read has the buffer until its callback
+            file_.close();
+            state_ = cancelling;
+            return;
+        }
+        if (state_ != cancelling) state_ = closed;
+    }
+
+    // Audio context: up to n frames, advancing `rate` source frames per output frame (rate_for), into left and
+    // right as SamplePlayer::render does (a mono file into left only); silence where there is nothing to play
+    // (before ready(), a dry ring, after the end). The frames played.
+    int render(float *left, float *right, int n, float rate) { return run(left, right, n, rate, false, 0, 0); }
+    // The same, added into left and right (a mono file into both) with gains gliding from the last call's.
+    int render_add(float *left, float *right, int n, float rate, float gain_l, float gain_r) {
+        return run(left, right, n, rate, true, gain_l, gain_r);
+    }
+
+    // The rate that plays the file `semitones` up at out_rate (0: as recorded).
+    float rate_for(float semitones, float out_rate = 48000.0f) const {
+        return enaga_semitones(semitones) * float(format_.rate) * enaga_reciprocal(out_rate);
+    }
+    // Any context, once the header is read (state filling or later).
+    const Format &format() const { return format_; }
+    uint32_t frames() const { return format_.frame_bytes() ? data_total_ / format_.frame_bytes() : 0; }
+    // Frames of the file played so far (counted from its start, seek included), and blocks a dry ring cut short.
+    uint32_t position() const { return position_; }
+    uint32_t underruns() const { return underruns_; }
+    // Audio context too: true once the file has played to its end.
+    bool finished() const { return finished_ != 0; }
+
+private:
+    enum : int32_t { cancelling = 5 };
+    static constexpr int block = 64;                                   // frames rendered per step
+    static constexpr int window = int(block * max_rate) + 8;           // frames held: a step's taps and history
+    static constexpr uint32_t stage_bytes = 2048;                      // read from the ring per step
+    static constexpr uint32_t frame_max = 64;                          // bytes of the widest frame taken
+    static constexpr uint32_t multi = 64;                              // frames a step, more than 2 channels
+
+    int32_t read_header(uint32_t bytes) {
+        header_ = new (std::nothrow) uint8_t[bytes ? bytes : 1];
+        if (!header_) {
+            file_.close();
+            return no_memory;
+        }
+        header_bytes_ = bytes;
+        state_ = opening;
+        int32_t r = file_.read<&StreamPlayer::header_read>(header_, bytes, this);
+        if (r < 0) {
+            file_.close();
+            free_header();
+            state_ = closed;
+        }
+        return r < 0 ? r : int32_t(ENAGA_FILE_OK);
+    }
+
+    void header_read(int32_t result) {
+        if (state_ == cancelling) {
+            free_header();
+            state_ = closed;
+            return;
+        }
+        if (result < 0) return fail(result);
+        uint32_t got = uint32_t(result);
+        format_ = Format();
+        bool parsed = parse(header_, got, format_);
+        if (!parsed && got == header_bytes_ && file_size_ > got && header_bytes_ < (1u << 20) && got >= 12 &&
+            detail::tag(header_, "RIFF") && detail::tag(header_ + 8, "WAVE")) {
+            free_header();                                 // the data starts further in: read up to 1 MiB
+            if (file_.seek(0) < 0) return fail(ENAGA_FILE_CARD_ERROR);
+            int32_t r = read_header(file_size_ < (1u << 20) ? file_size_ : (1u << 20));
+            if (r < 0) fail(r);
+            return;
+        }
+        free_header();
+        file_.close();
+        const uint32_t fb = format_.frame_bytes();
+        if (!parsed || !fb || fb > frame_max || format_.rate < Loader::min_rate || format_.rate > Loader::max_rate ||
+            format_.data_offset >= file_size_)
+            return fail(not_wav);
+        uint32_t available = file_size_ - format_.data_offset;
+        data_total_ = format_.data_bytes && format_.data_bytes < available ? format_.data_bytes : available;
+        data_total_ -= data_total_ % fb;
+        if (!data_total_) return fail(not_wav);
+        pcm_ = enaga_pcm_format(format_.encoding, format_.bits);
+        channels_ = format_.channels < 2 ? 1 : 2;
+        start_frame_ = 0;
+        int32_t r = stream_.open(path_, format_.data_offset, ring_, ring_bytes_);
+        if (r < 0) return fail(r);
+        state_ = filling;
+    }
+
+    void fail(int32_t error) {
+        file_.close();
+        free_header();
+        state_ = State(error);
+    }
+    void free_header() {
+        delete[] header_;
+        header_ = nullptr;
+    }
+
+    void disarm() {
+        armed_ = 0;                                        // audio stops touching the window before we do
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+
+    // The window back to the start: one frame of silence before the first (the interpolation's history).
+    void restart() {
+        for (int i = 0; i < 2 * 2; i++) window_[i] = 0.0f;
+        have_ = 1;
+        end_ = 0;
+        carry_ = 0;
+        left_ = data_total_ - start_frame_ * format_.frame_bytes();
+        padded_ = 0;
+        finished_ = left_ == 0;
+        position_ = start_frame_;
+        sample_ = {window_, 1, channels_, format_.rate, nullptr};
+        enaga_sample_player_start(&player_, &sample_, 0, 0, 0);
+        player_.position = int64_t(1) << 32;
+    }
+
+    // Fills the window to `want` frames from the ring, as far as it has them; at the file's end, two frames of
+    // silence after the last (its taps), once.
+    void fill(int want) {
+        const uint32_t fb = format_.frame_bytes(), step = format_.bits / 8u;
+        while (have_ < want && left_) {
+            uint32_t room = uint32_t(want - have_) * fb - carry_;
+            if (room > stage_bytes - carry_) room = (stage_bytes - carry_) / fb * fb;
+            if (room > left_) room = left_;
+            if (format_.channels > 2 && room > multi * fb) room = multi * fb;
+            uint32_t got = stream_.read(stage_ + carry_, room);
+            left_ -= got;
+            uint32_t bytes = carry_ + got, frames = bytes / fb;
+            float *to = window_ + have_ * int(channels_);
+            if (format_.channels <= 2) {
+                enaga_pcm_to_float(stage_, pcm_, 1, to, int(frames * channels_));
+            } else {                                       // more channels: the first two, interleaved
+                float l[multi], r[multi];
+                enaga_pcm_to_float(stage_, pcm_, format_.channels, l, int(frames));
+                enaga_pcm_to_float(stage_ + step, pcm_, format_.channels, r, int(frames));
+                for (uint32_t i = 0; i < frames; i++) { to[2 * i] = l[i]; to[2 * i + 1] = r[i]; }
+            }
+            have_ += int(frames);
+            carry_ = bytes - frames * fb;                  // a frame split by the ring waits for its other bytes
+            for (uint32_t i = 0; i < carry_; i++) stage_[i] = stage_[frames * fb + i];
+            if (got < room) break;                         // the ring has no more for now
+        }
+        if (!left_ && !padded_) {
+            end_ = have_;
+            for (int i = 0; i < 2 * int(channels_); i++) window_[have_ * int(channels_) + i] = 0.0f;
+            have_ += 2;
+            padded_ = 1;
+        }
+    }
+
+    int run(float *left, float *right, int n, float rate, bool add, float gain_l, float gain_r) {
+        int made = 0;
+        if (!armed_) {
+            if (!add) clear(left, right, 0, n);
+            return 0;
+        }
+        rate = enaga_clamp(rate, 0.0f, max_rate);
+        for (int done = 0; done < n;) {
+            int count = n - done < block ? n - done : block;
+            int k = step(left + done, right ? right + done : nullptr, count, rate, add, gain_l, gain_r);
+            if (!add) clear(left + done, right ? right + done : nullptr, k, count);
+            made += k;
+            done += count;
+            if (k < count) {
+                if (!finished_) underruns_ = underruns_ + 1;
+                break;
+            }
+        }
+        if (!add && made < n) clear(left, right, made, n);
+        return made;
+    }
+
+    // One step of up to `block` frames: the frames played (fewer if the ring ran dry or the file ended).
+    int step(float *left, float *right, int n, float rate, bool add, float gain_l, float gain_r) {
+        if (finished_) return 0;
+        const uint32_t whole = uint32_t(rate);
+        const int64_t step = int64_t(whole) << 32 | int64_t(uint32_t((rate - float(whole)) * 2147483648.0f) << 1);
+        fill(int(((player_.position + int64_t(n) * step) >> 32) + 3));
+        // The frames whose taps the window holds: positions below `limit` (and below the file's end, if in).
+        int limit = have_ - 2;
+        if (padded_ && end_ < limit) limit = end_;
+        int64_t room = (int64_t(limit) << 32) - player_.position;
+        int k = 0;
+        if (room > 0) {
+            if (step == 0) k = n;
+            else {
+                double fit = double(room) / double(step);  // frames i with position + i step < limit
+                k = fit >= double(n) ? n : int(fit);
+                if (k < n && player_.position + int64_t(k) * step < (int64_t(limit) << 32)) k++;
+            }
+        }
+        if (k > 0) {
+            sample_.frames = uint32_t(have_);
+            player_.end = uint32_t(have_);
+            player_.active = 1;
+            if (add) enaga_sample_player_render_add(&player_, left, right, k, rate, gain_l, gain_r);
+            else enaga_sample_player_render(&player_, left, right, k, rate);
+        }
+        // Drop the frames behind the position, keeping one before it.
+        int x = int(player_.position >> 32), drop = x - 1;
+        if (drop > 0) {
+            const int c = int(channels_);
+            for (int i = 0; i < (have_ - drop) * c; i++) window_[i] = window_[i + drop * c];
+            have_ -= drop;
+            if (padded_) end_ -= drop;
+            player_.position -= int64_t(drop) << 32;
+            position_ = position_ + uint32_t(drop);
+        }
+        if (padded_ && player_.position >= (int64_t(end_) << 32)) finished_ = 1;
+        return k;
+    }
+
+    void clear(float *left, float *right, int from, int to) {
+        for (int i = from; i < to; i++) left[i] = 0.0f;
+        if (right && channels_ == 2)
+            for (int i = from; i < to; i++) right[i] = 0.0f;
+    }
+
+    files::File file_;
+    files::Stream stream_;
+    char path_[ENAGA_FILE_PATH_MAX + 1] = {};
+    void *ring_ = nullptr;
+    uint32_t ring_bytes_ = 0;
+    uint8_t *header_ = nullptr;
+    uint32_t header_bytes_ = 0, file_size_ = 0;
+    int32_t state_ = closed;
+    Format format_;
+    int pcm_ = 0;
+    uint32_t channels_ = 1, data_total_ = 0, start_frame_ = 0;
+
+    // Audio context's while armed_ (main context's only while not).
+    volatile int32_t armed_ = 0, finished_ = 0;
+    volatile uint32_t position_ = 0, underruns_ = 0;
+    uint32_t left_ = 0, carry_ = 0;                    // bytes of the file still to read; of a split frame
+    int have_ = 0, end_ = 0, padded_ = 0;              // frames in the window; where the file's last one ends
+    enaga_sample sample_{};
+    enaga_sample_player player_{};
+    float window_[2 * window] = {};
+    uint8_t stage_[stage_bytes + frame_max] = {};
 };
 
 }  // namespace enaga::wav

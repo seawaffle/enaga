@@ -565,7 +565,7 @@ void end_usb_block(uint32_t frames) {
     g_usb_sent = 0;
 }
 std::vector<float> usb_sent(int out) {
-    if (out < 1 || out > ENAGA_USB_OUTPUTS) return {};
+    if (out < 1 || out > int(ENAGA_USB_OUTPUTS)) return {};
     std::vector<float> sent = g_usb_done[out - 1];
     if (g_usb_sent & (1u << (out - 1)))
         sent.insert(sent.end(), g_usb_block[out - 1].begin(), g_usb_block[out - 1].end());
