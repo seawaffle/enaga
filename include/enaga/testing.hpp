@@ -44,6 +44,9 @@ using Buffer = std::vector<float>;
 
 constexpr float rate = float(ENAGA_SAMPLE_RATE);
 
+// Ends the block for the stand-in host's USB Outs (set_usb_outputs, below); render() calls it after each block.
+void end_usb_block(uint32_t frames = ENAGA_BLOCK_FRAMES);
+
 namespace detail {
 // Output a line at a time, so what a test printed before a crash is not lost in the buffer.
 inline const bool line_buffered = (std::setvbuf(stdout, nullptr, _IOLBF, 0), true);
@@ -94,7 +97,8 @@ inline size_t frames(double seconds) { return size_t(seconds * rate + 0.5); }
 // ---- Running code in blocks, as audio() does -------------------------------------------------------------------
 
 // `frames` frames from f(left, right, n), called a block of `block` frames at a time (the last may be shorter),
-// each block's buffers cleared first: stereo interleaved out. For an engine's render or render_add.
+// each block's buffers cleared first: stereo interleaved out. For an engine's render or render_add. Each block
+// ends with end_usb_block(n), so what f sends to the USB Outs lines up with what it returns.
 template <class F> Buffer render(size_t frames, F f, int block = ENAGA_BLOCK_FRAMES) {
     Buffer out(2 * frames);
     std::vector<float> l(static_cast<size_t>(block)), r(static_cast<size_t>(block));
@@ -104,6 +108,7 @@ template <class F> Buffer render(size_t frames, F f, int block = ENAGA_BLOCK_FRA
         std::fill(l.begin(), l.end(), 0.0f);
         std::fill(r.begin(), r.end(), 0.0f);
         f(l.data(), r.data(), n);
+        end_usb_block(uint32_t(n));
         for (int i = 0; i < n; i++) {
             out[2 * (at + size_t(i))] = l[size_t(i)];
             out[2 * (at + size_t(i)) + 1] = r[size_t(i)];
@@ -279,10 +284,20 @@ inline bool read_wav(const std::string &path, Buffer &samples, int &channels, ui
 
 // ---- The stand-in host (runtime/host/host.cpp) ------------------------------------------------------------------
 
-// Lines the code logged (enaga::log) and MIDI messages it sent (<enaga/midi.hpp>), since the start or clear_host().
+// Lines the code logged (enaga::log), MIDI messages it sent (<enaga/midi.hpp>) and what it sent to the USB Outs,
+// since the start or clear_host().
 const std::vector<std::string> &logged();
 const std::vector<std::vector<uint8_t>> &midi_sent();
 void clear_host();
+// USB outputs: none at first, as when no computer records Multitrack (enaga::usb::outputs() is 0 and sends are
+// dropped). set_usb_outputs(ENAGA_USB_OUTPUTS) is a computer recording it: outputs() answers that, and what the app
+// sends is kept. As on Enaga, the sends to an Out in one block add up and an Out with none is silent, so the host
+// needs to know where a block ends: render() says so after each block, and a test calling the app's audio() itself
+// calls end_usb_block() after each. Each ended block adds `frames` frames to every Out, silence where nothing was
+// sent. usb_sent(out) gives Out `out` (1-8) as interleaved stereo, the block under way included; not clipped
+// (Enaga clips at +-1.0), so peak() shows what would be.
+void set_usb_outputs(int outputs);
+std::vector<float> usb_sent(int out);
 // What enaga::ms() returns.
 void set_ms(uint32_t ms);
 // Runs the clock at `bpm` from `from_tick`: each enaga::clock::ticks call (once per audio() block, as apps make

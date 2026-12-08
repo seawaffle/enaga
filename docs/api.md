@@ -319,6 +319,7 @@ can record Multitrack, whose first pair is Main again. While nothing records Mul
 go nowhere. At full speed (USB SPEED FULL, or a computer port that is not
 high speed) the computer records Main alone, as a stereo device, and `outputs()` is 0. The computer's audio to the unit stays stereo either way (`ENAGA_INPUT_USB`).
 On older firmware `send` does nothing and `outputs()` is 0.
+In PC tests, `set_usb_outputs` and `usb_sent` stand in for the computer (Testing on a PC, the stand-in host).
 
 ## Input
 
@@ -1663,7 +1664,16 @@ so return it from `main`. Each check returns whether it passed.
 **The stand-in host.** What `enaga::host()` reaches in a test:
 - `enaga::log` prints the line and keeps it: `logged()`.
 - MIDI sent is kept: `midi_sent()`, each message's bytes.
-- `clear_host()` forgets both.
+- **USB outputs.** None at first, as when no computer records Multitrack: `enaga::usb::outputs()` is 0 and sends
+  are dropped. `set_usb_outputs(ENAGA_USB_OUTPUTS)` is a computer recording it: `outputs()` answers 8, and what the
+  app sends is kept. `usb_sent(out)` gives Out `out` (1-8) as interleaved stereo, the block under way included.
+  - As on Enaga, the sends to an Out in one block add up and an Out nothing is sent to is silent, so the host needs
+    to know where each block ends. `render()` tells it after each block. A test that calls the app's `audio()`
+    itself calls `end_usb_block()` after each call.
+  - Each block ended adds its frames to every Out, silence where nothing was sent, so the Outs line up with each
+    other and with what `render()` returns.
+  - Not clipped, where Enaga clips at ±1.0, so `peak()` shows what would clip.
+- `clear_host()` forgets the log, the MIDI and the USB Outs.
 - `set_ms(ms)` sets what `enaga::ms()` returns.
 - `run_clock(bpm, from_tick)` runs the clock, and each `enaga::clock::ticks` call takes the next block's ticks (call
   it once per block, as `audio()` does). `stop_clock()` stops it. The app's own `enaga::clock::start`, `stop`,
