@@ -109,6 +109,8 @@ int  usb_audio_out_streaming(void);
 int  usb_audio_in_streaming(void);
 extern u32 usb_audio_out_packets, usb_audio_out_overruns, usb_audio_out_underruns;
 extern u32 usb_audio_in_packets, usb_audio_in_late, usb_audio_in_underruns;
+extern u32 usb_audio_in_skipped, usb_audio_in_starved, usb_audio_write_gap_us, usb_audio_starved_at[5];
+extern u32 usb_audio_in_sizes[2][3], usb_audio_in_long_runs[2], usb_audio_in_long_max[2], usb_audio_in_missed[2];
 extern float usb_audio_out_ratio;
 void usb_drive_share(int on);                 /* USB DRIVE: the SD card shown to the computer, or not */
 int  usb_drive_sharing(void);

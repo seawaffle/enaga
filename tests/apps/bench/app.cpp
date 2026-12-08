@@ -25,6 +25,13 @@ void append(char *&out, uint32_t value) {
     do { digits[n++] = char('0' + value % 10); value /= 10; } while (value);
     while (n) *out++ = digits[--n];
 }
+// Every figure, kept for update() to log again on a unit: init() logs them all at once, and the debug port's log
+// keeps only its last 32 lines (benchmark B1, docs/benchmark-plan.md). The emulator's harness reads init()'s.
+struct Result { const char *name; uint32_t cycles; };
+Result results[160];
+int result_count, replayed;
+uint32_t replay_at;
+
 void report(const char *name, uint32_t cycles) {
     char text[64], *out = text;
     append(out, name);
@@ -32,6 +39,7 @@ void report(const char *name, uint32_t cycles) {
     append(out, cycles);
     *out = 0;
     enaga::log(text);
+    if (result_count < int(sizeof results / sizeof results[0])) results[result_count++] = {name, cycles};
 }
 
 template <class F> void time(const char *name, F f) {
@@ -122,21 +130,28 @@ public:
         static enaga_svf_coefficients sc = {0.8f, 0.2f, 0.05f, 1.0f};
         time("svf_process", [] { enaga_svf_process(&s1, &sc, ENAGA_SVF_LOW, a, c, N); });
         time("svf_cascade", [] { enaga_svf_cascade(&s1, &sc, &s2, &sc, ENAGA_SVF_LOW, a, c, N); });
+        time("svf_in_place", [] { enaga_svf_process(&s1, &sc, ENAGA_SVF_LOW, c, c, N); });
+        time("svf_cascade_in_place", [] { enaga_svf_cascade(&s1, &sc, &s2, &sc, ENAGA_SVF_LOW, c, c, N); });
         static enaga_one_pole op;
         time("one_pole", [] { enaga_one_pole_process(&op, 0.1f, a, c, N); });
+        time("one_pole_in_place", [] { enaga_one_pole_process(&op, 0.1f, c, c, N); });
         static enaga_dc_blocker dc;
         time("dc_blocker", [] { enaga_dc_blocker_process(&dc, 0.999f, a, c, N); });
+        time("dc_blocker_in_place", [] { enaga_dc_blocker_process(&dc, 0.999f, c, c, N); });
         static enaga_biquad bq1, bq2;
         static enaga_biquad_coefficients bc;
         time("biquad_design", [] { enaga_biquad_design(&bc, ENAGA_BIQUAD_PEAK, 1000.0f, 0.7f, 6.0f, 48000.0f); });
         time("biquad_process", [] { enaga_biquad_process(&bq1, &bc, a, c, N); });
         time("biquad_cascade", [] { enaga_biquad_cascade(&bq1, &bc, &bq2, &bc, a, c, N); });
+        time("biquad_in_place", [] { enaga_biquad_process(&bq1, &bc, c, c, N); });   // out = in, as the docs allow
+        time("biquad_cascade_in_place", [] { enaga_biquad_cascade(&bq1, &bc, &bq2, &bc, c, c, N); });
         for (int i = 0; i < 128; i++) taps[i] = 1.0f / (1 + i);
         static enaga_fir f16, f128;
         enaga_fir_init(&f16, taps, 16, take(enaga_fir_memory(16)));
         enaga_fir_init(&f128, taps, 128, take(enaga_fir_memory(128)));
         time("fir16", [] { enaga_fir_process(&f16, a, c, N); });
         time("fir128", [] { enaga_fir_process(&f128, a, c, N); });
+        time("fir16_in_place", [] { enaga_fir_process(&f16, c, c, N); });
 
         // Delays and effects
         static enaga_delay_line dl;
@@ -157,6 +172,7 @@ public:
         enaga_chorus_init(&ch, take(enaga_chorus_memory(48000.0f)), 48000.0f);
         enaga_chorus_set(&ch, 0.5f, 0.5f);
         time("chorus", [] { enaga_chorus_process(&ch, a, b, l, r, N, 0.5f); });
+        time("chorus_in_place", [] { enaga_chorus_process(&ch, l, r, l, r, N, 0.5f); });
         static enaga_crusher cr;
         enaga_crusher_init(&cr);
         enaga_crusher_set(&cr, 8.0f, 12000.0f, 48000.0f);
@@ -234,6 +250,24 @@ public:
         sink = c[0] + l[0] + r[0] + d[0];
         enaga::log("done");
         return true;
+    }
+
+    // On a unit: "B1 name cycles", one line every 20 ms, then "B1 done", for `usb_debug.py log` to collect.
+    void update(uint32_t now) override {
+        if (replayed > result_count || int32_t(now - replay_at) < 20) return;
+        replay_at = now;
+        char text[72], *out = text;
+        append(out, "B1 ");
+        if (replayed == result_count) {
+            append(out, "done");
+        } else {
+            append(out, results[replayed].name);
+            append(out, " ");
+            append(out, results[replayed].cycles);
+        }
+        *out = 0;
+        enaga::log(text);
+        replayed++;
     }
 };
 

@@ -6,7 +6,12 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 ## For users
 
+- **Recording the unit on a computer while a heavy app plays no longer has gaps** (high speed, Main or Multitrack). A short burst of silence came about six times a second, longer the heavier the app: USB was held off for as long as the app's sound took whenever its interrupt came while Enaga's USB code was in a critical section.
+
 ## For app developers
+
+- **Recordings go to the card in bigger, sector-aligned pieces:** up to 32 KiB (a quarter of the ring), each ending on a sector boundary, instead of 8 KiB pieces that started 44 bytes into a sector behind a WAV header. A unit lost frames with four recordings at once (benchmark, unit session 20); now, on a unit, 4 24-bit stereo recordings with 8 files playing, or 8 16-bit recordings alone, lose nothing (before: 4 24-bit recordings alone lost most of their frames).
+- **Filters in place are as fast as out of place.** `Biquad`, `Svf::cascade`, `OnePole` and `DcBlocker` with the output in the input's buffer, which the docs have always allowed, ran up to four times slower than into another buffer under cl6x. They now take about the same (a biquad 743 cycles a block in place, from 1,764; two in series 778, from 3,052). Output is unchanged.
 
 ## Known issues
 

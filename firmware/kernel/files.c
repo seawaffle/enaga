@@ -17,6 +17,12 @@
  * half-finished FatFs state is reused (data not yet written by then is lost). */
 #define FILES_QUEUE      16
 #define FILES_CHUNK      8192u
+/* Recordings go to the card in bigger pieces, each ending on a sector boundary: unit session 20 lost frames with
+ * four recordings at 1,150 KiB/s in all, where one file written 64 KiB at a time ran at 2,450. 8 KiB writes that
+ * began 44 bytes into a sector (a WAV header's room) cost the card a single-sector write each as well, and small
+ * writes taking turns across files are what SD cards do slowest. */
+#define FILES_WRITE_CHUNK 32768u
+#define SECTOR_BYTES     512u
 #define FILES_SLICE_MS   2u
 #define FILES_DETECT_MS  200u
 
@@ -834,8 +840,13 @@ int32_t files_stream_status(int32_t id, enaga_stream_status_t *status)
 }
 
 /* The work a stream wants now: playback, room for a chunk (a quarter of the ring, at most FILES_CHUNK); a
- * recording, a chunk waiting (or, when closing, anything). As a share of the ring, so the neediest goes first. */
-static u32 stream_chunk(const stream_t *s) { u32 q = (s->mask + 1) / 4; return q < FILES_CHUNK ? q : FILES_CHUNK; }
+ * recording, a chunk waiting (a quarter of the ring, at most FILES_WRITE_CHUNK; or, when closing, anything). As a
+ * share of the ring, so the neediest goes first. */
+static u32 stream_chunk(const stream_t *s)
+{
+    u32 q = (s->mask + 1) / 4, most = s->writing ? FILES_WRITE_CHUNK : FILES_CHUNK;
+    return q < most ? q : most;
+}
 
 static u32 stream_need(const stream_t *s)    /* 0 = nothing to do; else higher is needier, 1 to 1025 */
 {
@@ -855,7 +866,9 @@ static void stream_step(stream_t *s, int flush)
     if (s->writing) {
         at = s->out & s->mask;
         want = used < size - at ? used : size - at;
-        if (!flush && want > FILES_CHUNK) want = FILES_CHUNK;
+        if (!flush && want > stream_chunk(s)) want = stream_chunk(s);
+        if (!flush && want > SECTOR_BYTES)        /* end on a sector boundary: FatFs then writes whole sectors */
+            want -= ((u32)f_tell(&s->fil) + want) % SECTOR_BYTES;
         if (!want) return;
         f = f_write(&s->fil, s->ring + at, want, &got);
         s->out += got;

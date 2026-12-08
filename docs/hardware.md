@@ -426,7 +426,9 @@ full-speed USB MIDI, audio and mass storage device with TinyUSB (`firmware/third
   (medium changed) and the card. START STOP UNIT with START clear (eject) ends the page; so does OK on the page,
   once the computer has written nothing for 2 s (OK again ends it at once). The size comes from the
   card's CSD (CMD9, read during `sd_init`; CSD 1.0 and 2.0), which the emulator's SDSC card exercises; an SDHC card
-  is first read on the unit.
+  is first read on the unit. Copying files **from** the drive still writes to the card: Windows sets each file's
+  last-access date as it reads it (FAT keeps the date only, so once a day per file). Session 24 counted 263
+  eight-sector writes for 263 files read, and read about 6.1 MiB/s over the 263 files (6.9 for the drive's checks).
 - **Bring-up:** as the original firmware (smpltrek-re HW-12):
   1. CFGCHIP2 = 0x0972: 24 MHz reference, PHY clock from AUXCLK, PHY PLL on, VBUS and session comparators on.
   2. PSC1 module 1 on.
@@ -844,5 +846,15 @@ and `synth`, and look at the screenshots.
     reads `APP -`, and after a power cycle the menu says `APP ABI MISMATCH` again, not `... DID NOT START`.
     **Done** for 0.6.0 (2026-12-07, build `23dbde7`): all passed; `APP` still named the app before (fixed since, as
     was a stale `UNITTEST DID NOT START` after `send_apps`).
+
+46. **The capacity benchmark** (docs/benchmark-plan.md; unit session 20; `tools/benchmark_card.py` stages it, no
+    flashing): `unit_test.py --scripts benchmark` runs B1 (the library's functions, cl6x and GCC builds), B3 (the
+    stock-sized workload at eight sizes, and two with GCC alone), B4 (up to 16 card streams playing and 4
+    recording, written to `/ENAGA/DATA/APP` from RAM) and B6 (cache-miss and copy costs, and the cycle counter
+    across idle sleeps with and without MEGPD); then the profiler on the workload, and the workload at 10 x 8 with
+    USB audio and pads (B5). Expected: every script ends with its `done` line; the figures go to `benchmark.json`.
+    **Done** in unit session 20 (2026-12-07): figures in docs/benchmark-plan.md "Results on a unit". Session 21 repeated B3, B4
+    (16 runs) and B6 on build `1c22868` after the recording fix: docs/benchmark-plan.md "Session 21". Session 24 (build `1b5b26b`)
+    ran B6 with the program-cache readings: docs/benchmark-plan.md "Session 24".
 
 Afterwards the official update restores the unit ("Installing and recovery").

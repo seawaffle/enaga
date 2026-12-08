@@ -4162,3 +4162,205 @@ Two findings, fixed in `apps_unload`:
   test_menu `test_a_refused_app_leaves_no_app_named`, test_usb_debug
   `test_a_card_app_replaced_before_it_settled_is_not_blamed`, both failing before the fix.
 
+
+### A roadmap after 0.6.0, and a capacity benchmark plan (2026-12-07)
+
+Asked whether developers have what they need for apps as good as the stock firmware, and whether Enaga gets all it
+can from the hardware: not yet. `docs/roadmap.md` sets out where things stand, six gaps (DSP headroom, card
+throughput, unused chip blocks, unchecked hardware, product services, stability for users) and six steps, the
+first being to measure; `docs/benchmark-plan.md` drafts that measurement (B1-B7: the library on a unit, voices, a
+stock-like full workload, card streams, services, memory and DMA, and the stock engine's own cycles from
+smpltrek-re's emulator, a request to the emulator agent). Items marked (decision) wait for the project owner.
+
+### Capacity benchmark: first results on the emulator (2026-12-07)
+
+`tests/apps/capacity` and `tools/capacity.py` (benchmark B3): the stock engine's block rebuilt from the library,
+each part timed. With the library as shipped (cl6x), 10 tracks of 4 voices with 30 EQ biquads, chorus, reverb,
+compressor, limiter, a resampled file and recording take 199,847 cycles, 40 % of the block's core work; voices are
+about 2,065 cycles each. With GCC alone the same is 113 % and the larger sizes get the app dropped. Found on the
+way: an in-place biquad is 2.8 times slower than out of place under cl6x (`bench.py` now has `biquad_in_place`),
+and the resampler costs more as the stand-in feeds it than `bench.py` suggests. Tables and readings in
+docs/benchmark-plan.md, "Results so far". The bench app replays its figures from `update()` for a unit, whose
+log keeps only 32 lines; `bench.py` skips those lines.
+
+### Filters in place, as fast as out of place (2026-12-07)
+
+From the benchmark: cl6x versions a loop over plain pointers, and runs the slow version when `out == in`, which
+the API allows for the biquad, its cascade, the one-pole, the DC blocker and the SVF cascade (up to 4.6 times
+slower). Each now runs a `restrict` loop, and in place copies a chunk of up to 64 samples to the stack first
+(`IN_PLACE` in `runtime/dsp/filter.c`), so in place costs out of place plus about 100 cycles. Same arithmetic, so
+the output is bit for bit as before; tests/dsp/host.cpp `in_place()` checks in place against out of place past
+the chunk. Figures in docs/benchmark-plan.md.
+
+### The benchmark's unit session, staged (2026-12-07)
+
+`tests/apps/cardcap` (B4: 16 files of 6 MB written to the app's own folder, then 13 runs of playback and recording
+streams, three log lines each), `tests/apps/memcost` (B6: pointer chases for L1D, L2 and DDR misses, a dirty
+writeback, store misses, memcpy, and TSCL against audio blocks over 5 s with MEGPD set and 5 s clear, PDCCMD put
+back after and in `stop()`), the capacity app's lines cut to the log's 39 characters and its start at 4 x 4 (fits
+with GCC alone), the bench app's B1 replay, and the scripts in `tests/unit/benchmark`. The dry run on the emulator
+found two script faults: a size change that raised tracks before lowering voices passed through 16 x 12 and got
+the app dropped (the lowering knob now turns first), and CAPACG dropped at its old 10 x 4 start. hardware.md step
+46. The B4 app takes `SMALL.TXT` in its folder (1 s files, 2 s runs) for an emulator check.
+
+### Unit session 20: the capacity benchmark on a unit (2026-12-07)
+
+All four scripts ran (`~/smpltrek-debug/session-20`); no crash, no reboot. The stock-sized workload takes 48 % of
+the block on the unit (1.33 times the emulator's figure), 10 x 12 90 %; GCC alone 79 % at 4 x 4. Four findings to
+act on, in docs/benchmark-plan.md "Results on a unit": recordings at once lose frames far below the card's speed
+(likely the 8 KiB drain round-robin), USB audio IN underran 12 times in 30 s of recording at 70 % load, the
+resampler is 10 % of the processor for one file, and cold `memcpy` runs at 4.3 cycles a byte. B6's L1D-miss test
+didn't evict its chain (to redo). TSCL stops during the megamodule's sleep (23.4 % awake with MEMCOST), for
+smpltrek-re. docs/api.md's stream paragraphs now give the measured figures: 16 playback streams, two recordings
+for now (the old text said eight). Also seen: STATUS's `APP` keeps a dropped app's name (the crash page wants it),
+so b3_workload now checks `APP_STATUS`; `/ENAGA/DATA/APP` existed (a synth sent from RAM had saved there: every
+app sent from RAM shares that folder).
+
+### Recordings in bigger, sector-aligned pieces (2026-12-07)
+
+Session 20's B4: four recordings at once lost most of their frames at 1,150 KiB/s in all, where one file written
+64 KiB at a time ran at 2,450. The file service drained each recording 8 KiB a step (`FILES_CHUNK`), and a WAV
+recording's file starts with the header's 44 bytes, so every piece began mid-sector: FatFs wrote the partial
+sector apart, a single-sector write (CMD24) per piece, besides the multi-block write. Now a recording's step takes
+up to `FILES_WRITE_CHUNK` (32 KiB, one cluster on a unit's 4 GB card) or a quarter of the ring, trimmed to end on a
+sector boundary, so after the first piece FatFs writes whole sectors only. Playback keeps 8 KiB steps (16 streams
+had no underruns). On the emulator test_streams' recording took 71 single-sector writes, from 120 (the rest are
+FAT and directory sectors on its small card, now an assertion); the card-stream app's runs 243 from 1,225. A step
+can now hold the main loop for about 13 ms of card time instead of 3. Whether it is enough is for a unit: the
+card-stream app has three more runs (4 24-bit with 8 playing, 8 16-bit alone and with 8 playing). Also the B6 app:
+its L1D-miss chase fixed (session 20's read its own chain into L1D first), and overlapped loads from L2 and DDR and
+sustained stores that hit L2, which smpltrek-re's reply asked for.
+
+### USB recording gaps under load: not reproduced, instrumented (2026-12-07)
+
+Session 20's E: 12 IN underruns in 30 s of recording with the workload at 70 %. On the emulator the same workload
+at 72 % with Main or Multitrack streaming at high speed for 6 s had none, and a model of `load_in`'s controller in
+Python (drift of 0 to ±300 ppm, the block written 100 or 950 us after its start, jitter) had none in 60 s: with
+`frames_since` the controller's level stays put, and a packet can only find too few frames if a block reaches the
+ring about a block period late. So the cause is on the unit's side of what the emulator models. STATUS gains
+`USB_AUDIO_IN_DEBUG`: blocks `usb_audio_write` skipped, packets `load_in` starved, the longest wait between two
+blocks in microseconds (1,345 on the emulator at 72 %), and at the last starved packet its stream, frames
+available, level, smoothed level and frames since the block. Session 21 records Main and Multitrack with the
+workload at 10 x 8 and reads it.
+
+smpltrek-re's reply to session 20 (`reply/NOTE-2026-12-07-session-20-reply.md`): the unit-to-emulator gap fits to
+within 1.3 % at every size with a fitted 5.5 cycles for each store that misses L1D and hits L2 (and 0.5 for every
+store); the reverb's 3.0 ratio is that cost (1,127 such stores a block). The memory app now measures that store by
+burst (16, 256, 1,024 lines) and redoes the L1D-miss chase in their layout (three lines 16 KiB apart per set).
+Session 20's store miss is 160.9 cycles, not 16.1 as first written.
+
+### Unit session 21: the recording fix works (2026-12-07)
+
+Build `1c22868`. Every B4 run that lost frames in session 20 lost none; 8 playing with 4 24-bit recordings and 8
+16-bit recordings alone also lost none; 8 playing with 8 recording underran and lost a third of the recordings'
+frames. B3 within 0.8 % of session 20; B6's L1D miss 18.0 cycles, overlapped L2 loads 8.1, a store hitting L2 6.3
+(smpltrek-re's fitted 5.5), DDR misses don't overlap (153 each, dependent or not). docs/api.md gives the new
+limits. test_usb_drive's OUT-packet bound was one short: a write's data stage can also arrive before its receive is
+armed and count twice; the USB IN counters' code moved the timing enough to show it.
+
+### smpltrek-re's reply to session 21; a program-cache reading for later (2026-12-07)
+
+`reply/NOTE-2026-12-07-session-21-reply.md`: session 21's store (6.3 on the unit, 1.0 on the emulator) gives a
+measured 5.3 cycles for a store that misses L1D and hits L2, now in `cache_report.UNIT_COSTS` with the L2 load miss
+at 147. At the measured costs the emulator reads CAPACITY 4.7 to 6.2 % below the unit (it was 11 to 19 %); a
+fitted 0.5 cycles a store closes the rest, whose source isn't known. Their candidate is the program cache, which
+the emulator doesn't model, so the memory app gains `code_compact` and `code_large`: 4,096 dependent steps as a
+short loop and as 48 KiB of straight-line code (L1P is 32 KiB), 5.0 cycles a step each on the emulator. It runs
+in the next session that has room; session 22 was already under way.
+
+### Unit session 22: the USB gaps aren't Enaga's underruns (2026-12-07)
+
+Build `497c6b3`, CAPACITY with Windows recording (`~/smpltrek-debug/session-22`):
+
+| Stretch | Underruns, starved and skipped counters | Gaps in the recording |
+|---|---|---|
+| 10 x 8 (70 %), Main | still | none |
+| 10 x 8, Multitrack | still | 6 of 35 samples |
+| 10 x 12 (90 %, 7 audio overruns), Multitrack | 6 starved | 304 gaps of 49 or 56 samples; the recording 15,360 frames longer than 30 s, about the gaps' zeros |
+| 4 x 4 (30 %), Multitrack | still | 63 runs of exactly 7 zeros |
+
+The longest wait between blocks stayed 2,015 us. So most gaps happen without Enaga's ring running dry; silence is
+added, not put in place of sound; and the lengths are 7 or multiples of 7 (35, 49, 56). 7 frames is the long
+packet the level control sends at high speed. Two candidates:
+- **The long packet:** the computer may drop or zero 7-frame packets. Runs of them come when the ring catches up
+  after a stall.
+- **A late packet:** a packet may be loaded too late for its token. The core flags that as UNDRN, but a packet
+  loaded on the transmit interrupt clears the flag (`tx_csrl = TXRDY`) before the SOF counts it as late, so LATE
+  can't see it.
+
+STATUS gains `USB_AUDIO_IN_SIZES`: per stream the packets one frame short, nominal and one long, runs of two or
+more long ones and the longest, and the UNDRN flags the transmit interrupt's load found (`MISSED`). If the long
+packets' count matches the 7-zero runs, the first candidate holds; if `MISSED` moves with the gaps, the second.
+
+B6: stores that miss L1D and hit L2 cost 4.5 cycles in bursts of 16 and 5.9 in bursts of 256 or 1,024 (1.5 for a
+store hitting L1D; on the emulator 2.3, 1.4 and 1.3), so short bursts are cheaper. The L1D-miss chase in
+smpltrek-re's layout reads 18.0, as session 21's.
+
+### Unit session 23: the USB gaps are late packets; the cause (2026-12-07)
+
+Build `fa056d3`. `USB_AUDIO_IN_SIZES MISSED` matched the recordings' gaps one for one:
+
+| Stretch | Gaps | MISSED |
+|---|---|---|
+| 30 % load, Multitrack | 183 | 183 |
+| 30 % load, Main | 114 | 114 |
+| 70 % load, Multitrack | 203 | 199 |
+| 90 % load, Multitrack | 185 | 184 |
+| 90 % load, Main | 107 | 108 |
+
+The long packets didn't: there were 6 to 52 times as many.
+- **What a gap is:** microframes with no packet, about 1 at 30 % load, 5 at 70 % and 7 at 90 %. The computer puts
+  7 frames of silence in each, and the ring catches up afterwards with long packets. So the recordings grow
+  longer than real time.
+- **How often:** about six a second at every load, so not every block.
+- **The cause:** TinyUSB's critical sections (its event queue in `tud_task`, `dcd_edpt_xfer` and the rest)
+  disable "the USB interrupt" by masking the core's sources at the wrapper (`INTMSKCLRR`). When the audio interrupt
+  came inside one, the whole app callback ran with USB masked at the source. The callback's nesting (`irq_nest_begin`
+  with `IRQ_USB0`) couldn't help, and the IN FIFO ran dry for as long as the callback lasted.
+- **The fix:** in `musb_enaga.h`, `musb_dcd_int_disable` also turns GIE off and `musb_dcd_int_enable` restores it.
+  Nested disables keep the outer's GIE; one in a handler leaves GIE off. An audio interrupt then waits the few
+  microseconds of the critical section instead of landing in it. `MISSED` stays in STATUS, so the next session can
+  confirm the gaps are gone.
+
+The emulator didn't show the gaps: its host makes no MIDI traffic, so TinyUSB rarely sits in a critical section.
+Driving the debug port through it to make some was too slow to reach the condition.
+
+Session 23's B6: `code_large` (48 KiB of straight-line code, more than L1P) 5.0 cycles a step, the emulator's
+figure; `code_compact` 5.9. So sequential code shows no program-cache cost, and L1P isn't the 5 to 6 % of
+CAPACITY the emulator's cache estimate leaves (smpltrek-re's reply to session 22). Their write-buffer model (about
+7 entries draining one store every 6 cycles) fits the store bursts but not the workload, so the flat 5.3 a store
+stands.
+
+smpltrek-re's reply to session 23 (`reply/NOTE-2026-12-07-session-23-reply.md`): agreed, the program cache costs
+sequential code nothing. `code_compact` is GCC's loop unrolled four times (32 steps a pass, 128 passes); the
+unit's extra 0.8 cycles a step is either once a call (its 13 fetch packets cold after `code_large`) or about 23 a
+pass (a branch target mid fetch packet). The memory app gains `code_compact_warm` (the second of two calls),
+`code_compact_1k` (1,024 steps), and `branch_packed` / `branch_spread`: 4,096 steps as 512 calls of 64 eight-step
+functions, packed within 8 KB or each on its own 1 KiB over 64 KiB (twice L1P). On the emulator: 5.1, 5.2, 7.5
+and 7.5 cycles a step. For the next session with room.
+
+### Unit session 24: the USB gaps are gone; calls past L1P cost (2026-12-07)
+
+Build `1b5b26b`. Session 23's five recording stretches again, with the same app, sizes and order:
+
+| Stretch | Gaps: session 23 | Gaps: session 24 | MISSED: session 23 | MISSED: session 24 |
+|---|---|---|---|---|
+| 30 % load, Multitrack | 183 | 0 | 183 | 0 |
+| 30 % load, Main | 114 | 0 | 114 | 0 |
+| 70 % load, Multitrack | 209 | 0 | 199 | 0 |
+| 90 % load, Multitrack | 192 | 0 | 184 | 0 |
+| 90 % load, Main | 109 | 0 | 108 | 0 |
+
+- No long packet, run or underrun in any stretch; the only odd packets were 5 short ones. The recordings are now
+  30 s long or one callback short, no longer longer than real time.
+- `unit_test.py`: 7 of 7, 95 checks, synth clean.
+- During those scripts, Main counted 1 `MISSED`, 2 underruns and 162 long packets, with `GAP_US` at 105 ms. That
+  fits the crash script's hang with interrupts off, which the watchdog ends; nothing can be sent then.
+- USB DRIVE read `\CyDrums` (263 files, 88.7 MB) at 6.1 MiB/s. Windows wrote each file's access date as it read it
+  (hardware.md, "Mass storage").
+
+B6 (benchmark-plan.md, "Session 24"): `code_compact` read 5.1 cycles a step, as did its warm and short runs, the
+emulator's figure, so session 23's 5.9 didn't repeat. Calls to 64 functions spread over 64 KiB (twice L1P) read 10.4
+against 7.5 packed, about 23 cycles a call, 6 a fetch packet. **So the program cache does cost branching code that
+doesn't fit L1P,** unlike what session 23's sequential reading suggested. The emulator doesn't model it yet.
+

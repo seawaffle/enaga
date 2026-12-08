@@ -68,6 +68,8 @@ int enaga_usb_phy_start(void)                  /* the original firmware's order 
     return 0;
 }
 
+volatile unsigned enaga_musb_masked, enaga_musb_gie;   /* musb_enaga.h: TinyUSB's critical sections */
+
 /* ---- MIDI out queue ---- */
 
 #define TX_RING 2048u

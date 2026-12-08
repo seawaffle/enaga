@@ -253,8 +253,11 @@ class UsbDrive(unittest.TestCase):
         empty, queued = self.words("enaga_musb_in_empty", 3)[2], self.words("enaga_musb_in_queued", 3)[2]
         backlog, alone = self.words("enaga_musb_out_backlog", 3)[2], self.words("enaga_musb_out_alone", 3)[2]
         self.assertGreaterEqual(empty + queued, reads - 16)        # each packet loaded by an interrupt, not the first
-        self.assertTrue(0 <= out_packets - (backlog + alone) <= self.tag)   # each OUT packet read (a command arriving
-        # before its receive is armed counts twice in out_packets: at most once a command)
+        # Each OUT packet read; a packet arriving before its receive is armed counts twice in out_packets (once when
+        # it arrives, once when drained): a command's, or the write's data stage's, so at most once a command plus
+        # once for the write (the bound was the commands alone until a change elsewhere moved the timing so that
+        # the write's data arrived early too, 2026-12-07).
+        self.assertTrue(0 <= out_packets - (backlog + alone) <= self.tag + 1)
         self.assertGreater(self.emu.word("usb_isr_count"), 0)
         print(f"\nemulator: IN empty {empty} queued {queued}, OUT backlog {backlog} alone {alone}, "
               f"ISR {self.emu.word('usb_isr_count')} x avg {self.emu.word('usb_isr_us') / max(1, self.emu.word('usb_isr_count')):.1f} us, "
