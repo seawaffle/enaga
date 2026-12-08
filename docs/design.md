@@ -4374,3 +4374,12 @@ that misses L2 costs a data miss's 147. The memory app gains `call_packed2` / `c
 `call_spread8` (functions of 2 and 8 fetch packets, cycles a call: a cost a call reads the same for both) and
 `call_l2_hit` / `call_l2_miss` (16 copies of one function made at run time, 4 KiB or 64 KiB apart: code from DDR).
 On the emulator: 35.3, 35.3, 115.3, 115.3, 60.3 and 60.3. Staged as unit session 25 (no flashing).
+
+### Unit session 25: calls into uncached code (2026-12-07)
+
+Build `1b5b26b`, no flash; the unit had been restarted since session 24. Memory app only (benchmark-plan.md,
+"Session 25"). Calls into code L1P doesn't hold cost 16.4, 23.2 and 23.2 cycles above the emulator at 2, 4 and 8
+fetch packets: a cost a call, as smpltrek-re's rule has it. Code L2 doesn't hold costs 334 cycles a call, about 311
+beyond L1P's: twice a data miss. `call_packed8` reads 6 cycles a call above the emulator although its code fits L1P,
+which may be a cost to long runs of sequential misses. Note to smpltrek-re: `NOTE-2026-12-07-session-25.md`, with a
+check before charging 311 to each of stock's 192 L2-missing code fetches a block.
