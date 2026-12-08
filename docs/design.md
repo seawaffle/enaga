@@ -3844,6 +3844,110 @@ through the app's ring: the ring's timing is Enaga's to test on the emulator. Te
 (`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
 starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
 
+### Update notices on the Apps page (2026-12-08)
+
+Roadmap step 5: the Apps page didn't say when an installed app had a newer build. It now asks the unit which apps
+are installed and marks each listed one as up to date or as having a newer build, with **Update** in place of
+**Install**.
+
+- **What identifies a build:** the package header's payload CRC-32 (`crc32`, at offset 28). It's in every package
+  already, the unit reads it from a 64-byte header with no checksumming of its own, and it changes whenever the code
+  does. `app_version` was the other candidate, but `build_app.py` sets 1 unless told, and nothing ties it to the
+  release tag the catalogue lists. A package rebuilt from the same source by another toolchain gets another CRC and
+  reads as newer, which is acceptable for a notice.
+- **The debug port's `APPS` (13, protocol 9):** `"<crc> <folder>/<name>"` a message, then an empty one, like STATUS.
+  The folders are scanned when the request comes (`apps_scan`, up to 48) and each header read as its line goes
+  (`apps_package`), in the main loop, as FILE_INFO does. `usb_debug.py apps` and `DebugClient.apps()` read it.
+- **The catalogue** gives each build its `crc32`, read from the package it copies (`tools/catalogue.py`).
+- **The page:** on connecting to protocol 9 or later it asks once, compares by folder (without regard to case, as
+  FAT does) against the build for the unit's Enaga, notes "Installed on the unit, and up to date" or "a newer build
+  is here", says how many have newer builds, and after an Install records the new CRC. Older firmware: no notes.
+- **Tests:** `test_usb_debug.py` (`APPS` names TONE3 with its CRC; HELLO says 9), `test_screen_page.py` (the page's
+  client parses it), `test_catalogue.py` (the index's `crc32`).
+
+### Refusals that name the app (2026-12-08)
+
+Roadmap step 5. When an app on the card wouldn't start, the menu said the loader's words (`APP ABI MISMATCH`,
+`APP CRC ERROR`, `APP INIT FAILED`), which name no app and tell a user nothing to do. `apps.c` now builds the
+message from the app's folder, as the menu lists it, and what to do: `NAME NEEDS AN UPDATE` (the package's ABI is
+older than Enaga's), `NAME NEEDS NEWER ENAGA` (newer), `REINSTALL NAME` (truncated, a bad header, a CRC that fails,
+an entry that fails), `NAME TOO LARGE`, `NAME FAILED TO START` (`init()` returned false), `NAME MISSING`.
+
+- **The folder, not the package's display name:** it's what the menu's list shows, so the user can find the line.
+- **Long names run off the screen's 21 characters,** as `NAME DID NOT START` always has; wrapping would push the
+  menu's list down for one line of text. Folder names are short in practice.
+- **Apps sent from the computer keep the loader's words** (`APP INIT FAILED`, `APP CRC ERROR`): they have no
+  folder, and the computer side, which knows which app it sent, shows the refusal itself (the debug port's 7F
+  answers are unchanged).
+- Tests: `test_menu.py` (`OLD NEEDS AN UPDATE` at boot and when chosen; `NEW NEEDS NEWER ENAGA`, `REINSTALL CUT`) and
+  `test_lifecycle.py` (`BAD FAILED TO START`). The users' guide has a table of them (menu page), and the FAQ entry is
+  reworded.
+
+### The library widens: EQ, flanger, phaser, tremolo, saturator (2026-12-08)
+
+Roadmap step 3.2's first set, the ones a stock-style effects rack needs most. Each is a cl6x-built block function
+(`runtime/dsp/effects.c`) with a C++ class, except the EQ, which is C++ over the existing biquad cascade.
+
+- **`Eq`:** four cookbook biquads a channel as two `enaga_biquad_cascade` calls, the fastest form the library has
+  (674 cycles a pair). Its own C function would only have repeated the cascade. A band at 0 dB is very nearly the
+  identity (within 5e-5), so a flat EQ costs its cycles but does nothing audible.
+- **`Flanger`:** the chorus's chunked form, but feedback needs each chunk's writes to come from reads of earlier
+  chunks, so chunks are 16 samples and the delay never falls under 18 samples (0.4 ms at 48 kHz). The reads take
+  one sample off the delay, since a read before its sample's write is already a sample old: the impulse test
+  caught that the first version came out one sample late (the chorus has the same lag, which nothing depends on).
+- **`Phaser`:** first-order all-passes in transposed form, coefficients from tan(pi f / rate) at control points
+  every 16 samples, stepped in between. The control points count across calls, and their steps are kept in the
+  state, so the output is the same whatever the block size (the tests check blocks of 17 against 64, bit for bit).
+  Feedback from the chain's output means each sample must pass every stage before the next sample starts, so the
+  loop can't be turned inside out. What helped was taking the branch and the loop over stages out of the sample
+  loop: one copy of the sample loop for each stage count, the stages written out by macro, so cl6x pipelines the
+  sample loop (8,426 to 5,714 cycles at 4 stages, emulator).
+- **`Tremolo`:** one loop; spread 0.5 is the auto-pan, whose channel gains add to 2 - depth at every sample.
+  `shape` scales the sine and clamps it, which squares it off with no branch.
+- **`Saturator`:** tanh with a bias; makeup scales so full scale stays full scale; a 10 Hz DC blocker takes out what
+  the bias shifts. One loop with the blocker's recurrence in it didn't pipeline (10,401 cycles); two passes, the
+  curve then the blocker, take 4,091. No oversampling: that would cost a filter pair a channel; the docs say so.
+- **Costs (emulator, cl6x):** EQ 2,900, flanger 4,241, phaser 5,714 (4 stages) / 7,674 (8), tremolo 1,422, saturator
+  4,091, each stereo a block; in `tests/apps/bench`, so B1 times them on the unit next session.
+- **Tests** (`tests/dsp/host.cpp`, `new_effects`): the EQ's response against its biquads' product at five
+  frequencies; the saturator's level, symmetry, DC and dry mix; the tremolo's crest, trough, auto-pan sum and
+  square shape; the phaser's all-pass level, a notch where two stages meet, bounded at full feedback; the flanger's
+  impulse and echo; every effect the same in blocks of 17 and 64 and in place.
+
+### A streamed long-file player: `wav::StreamPlayer` (2026-12-08)
+
+Roadmap step 3.1's second half. The benchmark's stock-sized app streamed its 44.1 kHz file through two
+`Resampler`s, 51,778 cycles a block of its 239,005 at 10 x 4: the resampler is a load-time design (128 taps an
+output). Apps needed a player for long files that converts the rate cheaply.
+
+- **The conversion is `SamplePlayer`'s,** run on a sliding window of the file: the cl6x-built 4-point cubic, the
+  same frame for frame (the PC test checks it bit for bit against `SamplePlayer` over the whole file, at six rates).
+  A window of `64 x max_rate + 8` frames holds a step's taps; each step reads from the ring what the next 64
+  outputs need, renders, and drops the frames behind the position but one (the history tap). The player's
+  `enaga_sample` points at the window and its `frames`/`end` are set to what the window holds each step, so
+  `player_run`'s fast path covers every frame. A new C function would have duplicated that code; the struct's
+  fields are public and documented, so the C++ class drives them.
+- **The frames a step may play** are those whose taps the window holds (positions below `have - 2`, and below the
+  file's end once it's in), counted with a double division: the C674x has double hardware, and a 64-bit integer
+  division is a library call.
+- **A dry ring waits rather than skips:** the step plays what the window holds and the rest of the block is
+  silent. Inserting silence into the window would have shifted the file; skipping would lose it. So a slow card
+  shows as a gap, and `underruns()` counts blocks cut short.
+- **Started from the main context:** `ready()` arms the player once the stream is full. Audio reads before then
+  would count underruns and stutter. Main-context calls that change the window (`seek`, `close`) clear `armed_`
+  first, behind a signal fence: the audio interrupt can preempt the main context but not the reverse, so once the
+  store is done no render touches the window.
+- **The header is read in the background** (`File::read`, like `Loader`), so `open` costs the main loop nothing; a
+  file of more than two channels plays its first two, split frames from the ring wait in a carry as in `Writer`.
+- **Cost:** 3,500 cycles a block for 16-bit stereo 44.1 kHz to 48 kHz (`tests/apps/player`, emulator, 7 at once):
+  the interpolation, the format conversion and the ramp, with the C++ glue small. B4 gets three runs through it for
+  the unit's figure (8 players; with 4 recordings; with the callback at 80 %); its files gained a 44.1 kHz WAV
+  header in their first 44 bytes, so their size and the raw runs are unchanged.
+- **Tests:** `tests/test_stream_player.py`: on a PC (`tests/host/stream_player.cpp`: exact at its own rate, the
+  same as `SamplePlayer` at six rates, a dry ring, seek, the end, mono, four channels, errors, closed while
+  opening), plain and under the sanitizers; on the emulator (`tests/apps/player`: a 24-bit file through a 16 KiB
+  ring checked sample for sample, its 6-byte frames split by the ring; seven converted files timed; a seek).
+
 ### USB outputs in the stand-in host (2026-12-08)
 
 An app developer asked to test a Multitrack app's Outs on a PC; the stand-in host answered `usb_outputs` 0 and

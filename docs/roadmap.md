@@ -166,8 +166,12 @@ so that they add to a frozen interface.
 In this order (card first: decided 2026-12-07):
 1. **Card throughput:** the SD card on EDMA and high-speed mode (E15), and a streamed long-file player in the
    library.
+   **Built, to be measured on a unit** (2026-12-08, session 26): the card by EDMA at 46.5 MHz (`firmware/hal/mmcsd.c`),
+   and `wav::StreamPlayer` (about 0.7 % of the block for a stereo file converted to 48 kHz, emulator).
 2. **A wider library** first: EQ blocks, saturation and tape, phaser, flanger, auto-wah, tremolo, pan, multiband
    compression, pitch-shift and time-stretch, and an FFT. Each built with cl6x and measured with the benchmark.
+   **First set built** (2026-12-08): EQ, flanger, phaser, tremolo and auto-pan, saturator (emulator figures; B1 on
+   the unit next session). Still to come: tape, auto-wah, multiband compression, pitch-shift and time-stretch, FFT.
 3. **Background copies on EDMA for apps:** TC1 or EDMA3_1 for memory-to-memory and card-to-memory moves.
 4. **(decided 2026-12-07)** cl6x stays optional. GCC alone is a supported set-up, and the docs state its cost
    plainly (api.md, "What fits in a block").
