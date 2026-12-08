@@ -4383,3 +4383,11 @@ fetch packets: a cost a call, as smpltrek-re's rule has it. Code L2 doesn't hold
 beyond L1P's: twice a data miss. `call_packed8` reads 6 cycles a call above the emulator although its code fits L1P,
 which may be a cost to long runs of sequential misses. Note to smpltrek-re: `NOTE-2026-12-07-session-25.md`, with a
 check before charging 311 to each of stock's 192 L2-missing code fetches a block.
+
+smpltrek-re's reply to session 25 (`reply/NOTE-2026-12-07-session-25-reply.md`): agreed, one charge a miss out of
+sequence (23; the 2-packet functions read 16.4), and a code fetch out of sequence that misses L2 is now charged 311
+more. Its model counts exactly one of each a call in `call_l2_miss`. CAPACITY makes 0.5 to 7 of those a block and now
+reads 3.7 to 4.7 % below the unit at `UNIT_COSTS`. Stock's heavy load has 88 such misses a block (104 more in sequence,
+not charged): its estimate is 77.7 % of its 128-frame block (80.4 % fitted), and fits the block either way.
+`call_packed8`'s 6 cycles a call isn't in the model's counts; a warm reading (no `code_large` before it) would tell
+whether it's the cache.
