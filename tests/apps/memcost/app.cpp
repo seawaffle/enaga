@@ -33,6 +33,8 @@
 //                    packets (3 or 19 steps), packed or 1 KiB apart: cycles a call in tenths. A cost a call reads the
 //                    same spread-over-packed for both sizes; a cost a packet, four times as much for 8
 //                    (smpltrek-re's reply to session 24)
+//   call_packed8_warm  call_packed8 run twice in a row, the second timed: its 16 KiB already in L1P (smpltrek-re's
+//                    reply to session 25: is call_packed8's 6 cycles a call over the emulator the cache at all?)
 //   call_l2_hit, call_l2_miss   512 calls round 16 copies of one 4-packet function made at run time, 4 KiB apart
 //                    (L1P misses them, L2 holds them) or 64 KiB apart (one L2 set, four ways: L2 misses them too),
 //                    cycles a call in tenths: what a code fetch from DDR costs
@@ -329,6 +331,17 @@ public:
                     if (t < b) b = t;
                 }
                 keep(table_names[k], b * 10 / 512);
+            }
+            {
+                uint32_t b = ~0u;
+                for (int r = 0; r < kRepeats; r++) {
+                    x = run_blocks(pack8_fns, x);
+                    uint32_t t0 = tscl();
+                    x = run_blocks(pack8_fns, x);                // warm
+                    uint32_t t = tscl() - t0;
+                    if (t < b) b = t;
+                }
+                keep("call_packed8_warm", b * 10 / 512);
             }
 
             // Code from DDR: 16 copies of spread00 (120 bytes) 4 KiB apart and 64 KiB apart, in this app's own
