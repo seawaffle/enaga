@@ -131,26 +131,46 @@ A capacity benchmark on the emulator and in one unit session:
 **Exit:** a "What fits in a block" table in docs/api.md for developers, and a ranked list of the limits behind the
 next steps.
 
+**Done** (2026-12-07, unit sessions 20 to 25): docs/api.md, "What fits in a block"; every figure in
+docs/benchmark-plan.md. A stock-sized app fits with the library as shipped: 10 tracks of 4 voices with every effect
+takes 48 % of the block, 10 of 12 takes 90 %. smpltrek-re estimates the stock engine's heavy project at 78 to 80 %
+of its block.
+
+**The limits, ranked:**
+1. **Developers' own DSP built by GCC** runs 2 to 10 times slower than cl6x's build. The library is always cl6x's,
+   so this hits only an app's own loops. Developers are told the cost and how to avoid it (api.md).
+2. **Card recording beside playback:** 16 files play at once, but 8 playing with 8 recording loses frames; 8 with
+   4 24-bit recordings works (about 1.5 MB/s written beside 1.5 MB/s read fails). Step 3.1.
+3. **The library is thin** next to the stock engine's 36 or so effects. Step 3.2.
+4. **No cheap streaming rate conversion.** The `Resampler` is for load time (5 % of the block for a stereo stream);
+   a streamed long-file player needs a cheaper one. Step 3.1.
+5. **Large copies are slow:** 4.3 cycles a byte DDR to DDR. Step 3.3.
+6. **Memory-bound effects** cost more on the unit than their arithmetic suggests (the reverb 2.3 times its
+   emulator figure warm, 3 times in the workload). Code spread over more than L1P costs 23 cycles a call. Both
+   are in api.md's advice.
+
 ### Step 2: a stable app interface (1.0)
 
 Freeze the ABI with a compatibility promise. Apps built for 1.0 keep running on every later 1.x, and Enaga adds to
 the interface without changing what's there. This is phase E6's API review, done before the larger features below
 so that they add to a frozen interface.
-- **(decision)** Freeze now and add features as 1.x, or after steps 3-4?
-- **(decision)** Should Enaga also carry shims for apps built for one older ABI?
+- **(decided 2026-12-07)** Freeze after step 3's card and library work, so that they add to the interface before
+  it's frozen. So step 3 comes before this step.
+- **(decided 2026-12-07)** No shims for older ABIs before 1.0; whether to carry any is decided after 1.0. The 1.x
+  promise (only additions) keeps 1.0 apps running without them.
 
 **Exit:** `ENAGA_ABI_VERSION` 1.0, and a policy written in docs/api.md and on the website.
 
 ### Step 3: remove the limits the benchmark finds
 
-Probably in this order, but the measurements set it:
+In this order (card first: decided 2026-12-07):
 1. **Card throughput:** the SD card on EDMA and high-speed mode (E15), and a streamed long-file player in the
    library.
 2. **A wider library** first: EQ blocks, saturation and tape, phaser, flanger, auto-wah, tremolo, pan, multiband
    compression, pitch-shift and time-stretch, and an FFT. Each built with cl6x and measured with the benchmark.
 3. **Background copies on EDMA for apps:** TC1 or EDMA3_1 for memory-to-memory and card-to-memory moves.
-4. **(decision)** cl6x for developers: keep it optional, or make it the expected set-up (the SDK installs it when
-   the developer accepts TI's licence)?
+4. **(decided 2026-12-07)** cl6x stays optional. GCC alone is a supported set-up, and the docs state its cost
+   plainly (api.md, "What fits in a block").
 
 **Exit:** the benchmark's composite workload fits with headroom with app code built by GCC, and a stated number
 of streams works on a unit.

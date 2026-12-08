@@ -4391,3 +4391,12 @@ reads 3.7 to 4.7 % below the unit at `UNIT_COSTS`. Stock's heavy load has 88 suc
 not charged): its estimate is 77.7 % of its 128-frame block (80.4 % fitted), and fits the block either way.
 `call_packed8`'s 6 cycles a call isn't in the model's counts; a warm reading (no `code_large` before it) would tell
 whether it's the cache.
+
+### Roadmap step 1 closed; decisions on steps 2 and 3 (2026-12-07)
+
+docs/api.md gains "What fits in a block": unit figures for each library block function (cl6x, and the same loop by
+GCC), per-sample calls in a GCC loop, the stock-sized workload at each size and by part, the card and USB costs, and
+code layout for L1P under "The caches". roadmap.md records step 1 done with the limits ranked.
+
+The user's decisions: the app interface freezes (1.0) after step 3's card and library work, card first; cl6x stays
+optional, with GCC's cost stated plainly; no compatibility shims for older ABIs before 1.0 (revisited after it).
