@@ -32,7 +32,8 @@ What it takes:
       "description": "What it does and how to play it.",
       "path": ".",
       "thumbnail": "docs/screen.png",
-      "licence": "MIT"
+      "licence": "MIT",
+      "documentation": "https://someone.github.io/grain-cloud/"
     }
   ]
 }
@@ -64,6 +65,9 @@ What it takes:
   overwritten: to ship a changed file, give it a new path. **Try it** writes no files, so an app that can't start
   without them should say so on its screen.
 - **`licence`** (optional): if you don't give one, the page shows the licence GitHub detects in the repository.
+- **`documentation`** (optional): a link to your app's manual or guide for users, such as a page in your
+  repository or your own site. It must start with `https://`. The page shows it as **documentation** beside the
+  source link. Anything users need on the unit itself, the app shows on its own screens.
 
 One repository can publish several apps: list each in `apps`.
 

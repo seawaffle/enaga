@@ -238,6 +238,7 @@ def collect(gh, blocked=None, say=print):
             apps.append({
                 "name": app["name"], "folder": folder, "kind": app["kind"],
                 "summary": app["summary"], "description": app["description"],
+                "documentation": app.get("documentation", ""),
                 "author": "The Enaga project" if own else repo["owner"]["login"],
                 "author_url": repo["owner"].get("html_url", ""),
                 "licence": "" if licence == "NOASSERTION" else licence,

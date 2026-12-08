@@ -15,6 +15,8 @@ enaga-app.json, at the top of the app's repository (website/docs/developers/publ
         "path": "app",                      optional: the folder of its source in the repository (default ".")
         "thumbnail": "docs/screen.png",     optional: a PNG in the repository, up to 256 KiB and 1024 pixels a side
         "licence": "MIT",                   optional: else the licence GitHub finds in the repository
+        "documentation": "https://...",     optional: the app's manual or guide for users, an https:// link (up to
+                                            300 characters); the Apps page links to it
         "build": {"cl6x": {"dsp/reverb.ti.c": ["--opt_for_speed=5"]}},
                                             optional: extra compiler flags (tools/build_app.py), per compiler
                                             (gcc, cl6x), for "*" (every file it builds) or files by their path
@@ -37,7 +39,8 @@ KINDS = ("instrument", "tool", "game", "example")
 FOLDER = re.compile(r"[A-Z0-9_-]{1,31}")      # firmware/include/kernel.h APPS_FOLDER: 32 bytes with the NUL
 NAME = re.compile(r"[ -~]{1,23}")             # include/enaga/abi.h ENAGA_NAME_BYTES: 24 with the NUL
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-APP_FIELDS = {"folder", "name", "kind", "summary", "description", "path", "thumbnail", "licence", "build", "files"}
+APP_FIELDS = {"folder", "name", "kind", "summary", "description", "path", "thumbnail", "licence", "documentation", "build",
+              "files"}
 FILES_MAX = 64                                # data files an app may list
 FILE_MAX = 16 * 1024 * 1024                   # bytes in one, and in all of an app's together:
 DATA_MAX = 32 * 1024 * 1024
@@ -45,6 +48,8 @@ DATA_PATH_MAX = 200                           # firmware/kernel/card_files.c: th
 FAT_BAD = set('\\:*?"<>|')
 COMPILERS = ("gcc", "cl6x")
 SUMMARY_MAX, DESCRIPTION_MAX = 120, 1000
+DOCUMENTATION_MAX = 300
+LINK = re.compile(r"https://[^\s/?#]+\.[^\s/?#]+(?:[/?#]\S*)?")   # https, a host with a dot, no spaces
 THUMBNAIL_MAX, THUMBNAIL_SIDE = 256 * 1024, 1024
 PACKAGE_MAX = 16 * 1024 * 1024
 
@@ -112,6 +117,10 @@ def check_manifest(manifest):
                  f"{where}.thumbnail: a .png file inside the repository")
         if "licence" in app:
             need(isinstance(app["licence"], str) and 0 < len(app["licence"]) <= 64, f"{where}.licence: 1 to 64 characters")
+        if "documentation" in app:
+            link = app["documentation"]
+            need(isinstance(link, str) and len(link) <= DOCUMENTATION_MAX and LINK.fullmatch(link) is not None,
+                 f"{where}.documentation: an https:// link, up to {DOCUMENTATION_MAX} characters")
         if "build" in app:
             build = app["build"]
             need(isinstance(build, dict) and set(build) <= set(COMPILERS), f"{where}.build: an object of gcc and cl6x")

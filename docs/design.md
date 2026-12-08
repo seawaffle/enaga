@@ -4560,3 +4560,11 @@ happens, the card is taken out and put back, and the previous build flashed.
 `/SAMPLES` and `/RECORD` stay the folders apps share; the write rule doesn't change. Enaga doesn't read or share the
 stock firmware's folders: a user who wants a sample in Enaga copies it into `/SAMPLES`. This keeps Enaga apart from
 the stock firmware's files and keeps the rule simple.
+
+### App help is a link on the Apps page (roadmap step 5; 2026-12-08)
+
+**Decided (the user):** an optional `documentation` field in an app's manifest (`enaga-app.json`), an `https://`
+link of up to 300 characters, which the catalogue copies and the Apps page shows on the app's card. No help in the
+package and nothing in Enaga's menu: an app that needs to explain itself on the unit does it on its own screens.
+`tools/enaga_app.py` refuses other schemes, spaces and hosts without a dot, so a manifest can't put a `javascript:`
+link on the page.

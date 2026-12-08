@@ -64,6 +64,7 @@
     author.textContent = app.author;
     if (app.author_url) author.href = app.author_url; else author.removeAttribute("href");
     q(".source").href = app.source;
+    if (app.documentation) { q(".docs").hidden = false; q(".docs a").href = app.documentation; }
     q(".version").textContent = app.version;
     q(".licence").textContent = app.licence ? app.licence + " licence" : "no licence given";
     q(".unreviewed").hidden = !!app.own;

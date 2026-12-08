@@ -97,7 +97,8 @@ def run(gh, blocked=None):
 
 class Manifest(unittest.TestCase):
     def test_a_good_manifest_passes(self):
-        m = enaga_app.check_manifest(manifest({"path": "app", "thumbnail": "docs/screen.png", "licence": "MIT"}))
+        m = enaga_app.check_manifest(manifest({"path": "app", "thumbnail": "docs/screen.png", "licence": "MIT",
+                                                   "documentation": "https://example.org/grains#manual"}))
         self.assertEqual(m["enaga"], (0, 5, 0))
         self.assertEqual(m["apps"][0]["path"], "app")
         self.assertEqual(enaga_app.check_manifest(manifest())["apps"][0]["path"], ".")
@@ -123,6 +124,11 @@ class Manifest(unittest.TestCase):
         bad(lambda m: m["apps"][0].update(path="/abs"))
         bad(lambda m: m["apps"][0].update(thumbnail="screen.jpg"))
         bad(lambda m: m["apps"][0].update(colour="red"))
+        bad(lambda m: m["apps"][0].update(documentation="http://example.org/manual"))    # https only
+        bad(lambda m: m["apps"][0].update(documentation="javascript:alert(1)"))
+        bad(lambda m: m["apps"][0].update(documentation="https://example.org/a b"))
+        bad(lambda m: m["apps"][0].update(documentation="https://localhost"))
+        bad(lambda m: m["apps"][0].update(documentation="https://example.org/" + "x" * 300))
         bad(lambda m: m["apps"][0].pop("description"))
         bad(lambda m: m["apps"].append(dict(APP)))                     # the same folder twice
         bad(lambda m: m["apps"][0].update(files=[{"path": "../x", "asset": "x"}]))
@@ -172,6 +178,14 @@ class Listing(unittest.TestCase):
         self.assertEqual(app["builds"]["0.5.0"]["crc32"], f"{int.from_bytes(package()[28:32], 'little'):08x}")
         self.assertEqual(files[app["screen"]], PNG)
         self.assertEqual(app["download"], "dl://someone/grains/GRAINCLOUD.ENA")
+        self.assertEqual(app["documentation"], "")
+
+    def test_a_documentation_link_is_listed(self):
+        gh = FakeGitHub((("v0.5.0", 0),))
+        gh.add("someone/grains", manifest({"documentation": "https://someone.github.io/grains/"}),
+               {"GRAINCLOUD.ENA": package()})
+        app, = run(gh)[0]["apps"]
+        self.assertEqual(app["documentation"], "https://someone.github.io/grains/")
 
     def test_the_icon_stands_in_for_a_missing_thumbnail(self):
         gh = FakeGitHub()
