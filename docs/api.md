@@ -83,7 +83,8 @@ generic icon. `examples/tone/icon.txt`:
 (the first rows of a sine wave).
 
 Apps are compiled with `-Wall -Wextra -Werror`: warnings stop the build. Files named `*.ti.c` are built with TI's
-cl6x when it is installed ("Writing inner loops for cl6x" below).
+cl6x when it is installed ("Writing inner loops for cl6x" below). Without it they build with GCC, and their loops run 2 to 10
+times slower ("What fits in a block").
 
 **Extra flags** for some files go in the app's entry in `enaga-app.json` (in its folder or the repository's top),
 per compiler, for `"*"` (every file that compiler builds) or files by their path from the app's folder:
@@ -255,7 +256,8 @@ full level.
 | `uint32_t enaga::audio_load_max(bool reset = false)` | the highest since the app started or since the last `audio_load_max(true)`, which starts a new window: a guard can read it each `update` and reset it |
 | `uint32_t enaga::audio_overruns()` | blocks since the app started that ran past their budget or weren't refilled in time: each one is heard as a click |
 
-Enaga itself takes about 3 % of the budget.
+Enaga itself takes about 3 % of the budget. What the library's functions and a whole app take is under "What fits
+in a block" in the DSP library.
 
 ### The input: `enaga::system::input(source, level)`
 
@@ -1424,6 +1426,81 @@ C: `enaga_compressor` (`enaga_compressor_init`, `enaga_compressor_set`, `enaga_c
 `enaga_limiter_process`) and `enaga_crusher` (`enaga_crusher_init`, `enaga_crusher_set`,
 `enaga_crusher_process`).
 
+### What fits in a block
+
+A block is 64 frames, 1.33 ms: **496,000 cycles** at 372 MHz. `enaga::audio_load()` gives the share an app's
+`audio` took, and Enaga itself takes about 3 %. The figures below were measured on a unit (benchmark B1 and B3,
+`docs/benchmark-plan.md`, unit sessions 20 and 21, Enaga 0.6.0).
+
+**Library functions,** cycles a call for one 64-frame block, the code and data already in the cache. In a real
+app the caches are colder and effects that walk delay lines cost more (the reverb took 18,451 in the workload
+below). The last column is what the same loop costs built by GCC, which is what your own loops in `.cpp` files
+get:
+
+| Block function | cl6x (the library) | Of the block | The same loop built by GCC |
+|---|---:|---:|---:|
+| `enaga_mix` (64 samples) | 161 | under 0.1 % | 386 |
+| `Biquad::process`, one channel | 640 | 0.1 % | 1,507 |
+| two biquads in series (`enaga_biquad_cascade`) | 674 | 0.1 % | 2,629 |
+| `Svf::process`, one channel | 1,394 | 0.3 % | 1,443 |
+| `OnePole::process` | 810 | 0.2 % | 859 |
+| `Fir`, 16 taps / 128 taps | 1,090 / 6,467 |  | 2,911 / 17,500 |
+| `Oscillator` saw / sine / wavetable, added | 488 / 658 / 292 |  | 2,247 / 5,036 / 1,191 |
+| `Envelope::render` | 326 | under 0.1 % | 343 |
+| `SamplePlayer::render_add`, a stereo sample at a pitch (a voice) | 2,019 | 0.4 % | 7,274 |
+| `DelayLine::read` with linear interpolation | 361 | under 0.1 % | 1,210 |
+| `StereoDelay` | 4,433 | 0.9 % | 7,903 |
+| `Chorus`, stereo | 4,628 | 0.9 % | 15,088 |
+| `Reverb`, stereo | 14,455 | 2.9 % | 31,927 |
+| `Compressor`, stereo | 3,913 | 0.8 % | 17,699 |
+| `Limiter`, stereo | 6,331 | 1.3 % | 16,138 |
+| `Bitcrusher`, stereo | 567 | 0.1 % | 5,891 |
+| `enaga_tanh_buffer` (saturation) | 1,788 | 0.4 % | 11,380 |
+| `Resampler`, 64 outputs of one channel | 12,818 | 2.6 % | 32,917 |
+| `enaga_float_to_int16` | 305 | under 0.1 % | 2,570 |
+
+- **The library is always cl6x's build**, whether or not you have cl6x installed. Its block functions are the
+  fast path for every app.
+- **Your own loops built by GCC run 2 to 10 times slower** than the same loop built by cl6x. GCC 13 pipelines no
+  loop that multiplies floats. For an app's own heavy DSP, either build it from library block functions, or write it
+  in a `*.ti.c` file and install cl6x ("Writing inner loops for cl6x"). Without cl6x, `*.ti.c` files build with GCC
+  and work, at GCC's speed.
+- **The `Resampler` is for converting a sample when it's loaded.** Each output takes 128 multiply-adds, so a stereo
+  44.1 kHz stream through it in `audio` costs about 26,000 cycles a block (5 %). To play a sample at another rate
+  in `audio`, use `SamplePlayer`'s interpolation: about 1,500 cycles a block in stereo.
+
+**Per-sample calls in a GCC loop,** cycles for 64 of them: `enaga_sin` 4,929, `enaga_tanh` 12,039,
+`enaga_biquad_step` 871, `enaga_envelope_step` 1,368, a float division 1,330. The C library's `std::sin`,
+`std::exp` and `std::pow` take 14,033, 17,545 and 48,527: use Enaga's math functions ("Math").
+
+**A whole app the size of the stock SmplTrek engine,** built from the library (`tests/apps/capacity`):
+- tracks of looping int16 stereo sample voices;
+- a peaking EQ on each channel of every track and of 5 more stereo channels;
+- a chorus insert on one track, and a reverb send;
+- a compressor and a limiter on the master;
+- a 44.1 kHz stereo file through two `Resampler`s;
+- the mix converted to int16 for recording.
+
+| Tracks x voices a track | Cycles a block | Of the block |
+|---|---:|---:|
+| 4 x 4 | 152,247 | 31 % |
+| 10 x 0 | 129,958 | 26 % |
+| 10 x 4 | 239,005 | 48 % |
+| 10 x 8 | 345,000 | 70 % |
+| 16 x 4 | 327,167 | 66 % |
+| 10 x 12 | 446,945 | 90 % |
+| 16 x 8 | over the budget | |
+
+- **A voice costs about 2,500 cycles** in the app, so 10 tracks of 4 voices leaves half the block for an app's own
+  sound.
+- **The same app with every part built by GCC** (no prebuilt library) takes 79 % at 4 x 4.
+- **At 10 x 4, by part:** voices 108,387, the file player 51,778 (mostly the resampler), the EQ 24,611, the reverb
+  18,451, mixing 15,012, the master 12,679, the chorus 5,754, recording 2,332.
+
+**Around the audio:**
+- **Card streams:** 16 playing at once; 8 playing beside 4 24-bit stereo recordings ("Streams").
+- **USB audio:** Multitrack recording on a computer adds about 3 % of the block; four pads held, about 0.2 %.
+
 ### The caches
 
 The processor reads DDR through two data caches, and an app's buffers decide how well they work:
@@ -1445,6 +1522,10 @@ goes for L1D at 16 KiB (one way of it), at a lower price.
   another start in different sets. The gap stays free for smaller allocations.
 - **Within one block it's up to you.** Rings carved out of one allocation at power-of-two offsets line up again:
   allocate each on its own, or offset each by an odd number of 128-byte lines (1,056 floats is 33 lines).
+- **Code has a cache too (L1P).** Code run in sequence costs nothing extra, even past 32 KiB. A call into a function
+  L1P no longer holds costs about 23 cycles, and about 330 if L2 doesn't hold it either (unit sessions 24 and 25).
+  So keep an audio path's code together: a few larger functions called in turn, rather than calls spread over a lot
+  of code each block.
 - Enaga's `Reverb` and `StereoDelay` stay well inside the budget below (measured with the synth example: about
   0.1 L2 misses an audio frame each).
 

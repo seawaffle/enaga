@@ -2,7 +2,7 @@ Draft notes for the release after 0.6.0, kept as changes land (docs/design.md, "
 At the release, rename this file to the tag (`v0.x.y.md`), which `release.yml` publishes, write its opening, and start
 a new `next.md`. GitHub shows a release's line breaks as written: the published file has one line per paragraph.
 
-**What has been tested on a unit.** Nothing in this list yet.
+**What has been tested on a unit.** The USB recording fix (unit session 24), the recordings in bigger pieces (session 21) and the filters in place (session 20).
 
 ## For users
 
@@ -12,6 +12,7 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 - **Recordings go to the card in bigger, sector-aligned pieces:** up to 32 KiB (a quarter of the ring), each ending on a sector boundary, instead of 8 KiB pieces that started 44 bytes into a sector behind a WAV header. A unit lost frames with four recordings at once (benchmark, unit session 20); now, on a unit, 4 24-bit stereo recordings with 8 files playing, or 8 16-bit recordings alone, lose nothing (before: 4 24-bit recordings alone lost most of their frames).
 - **Filters in place are as fast as out of place.** `Biquad`, `Svf::cascade`, `OnePole` and `DcBlocker` with the output in the input's buffer, which the docs have always allowed, ran up to four times slower than into another buffer under cl6x. They now take about the same (a biquad 743 cycles a block in place, from 1,764; two in series 778, from 3,052). Output is unchanged.
+- **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.
 
 ## Known issues
 
