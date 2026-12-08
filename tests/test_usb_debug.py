@@ -61,7 +61,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 9")
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
@@ -161,7 +161,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 8")           # and the port still answers
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 9")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -329,6 +329,17 @@ class SendApps(Emulated):
         self.transport.run_ms(500)
         self.assertEqual(self.emu.card_file(f"/ENAGA/DATA/{folder}/STOP.TXT"), b"STOPPED")
 
+    def test_the_apps_installed(self):
+        """APPS (protocol 9): each installed folder with its package's name and payload CRC, which the Apps page
+        compares with its own build's to say an app has a newer one."""
+        package = self.package()
+        self.client.send_app(package, folder="TONE3", run=False)
+        apps = {a["folder"]: a for a in self.client.apps()}
+        self.assertEqual(apps["TONE3"], {"folder": "TONE3", "name": "TONE",
+                                         "crc": f"{int.from_bytes(package[28:32], 'little'):08x}"})
+        self.assertTrue(all(a["crc"] and len(a["crc"]) == 8 for a in apps.values()), apps)
+        self.assertEqual(self.client.hello().split()[-1], "9")
+
     def test_install_only(self):
         package = self.package()
         self.assertIsNone(self.client.send_app(package, folder="TONE3", run=False))
@@ -351,6 +362,12 @@ class SendApps(Emulated):
             self.client.ask(usb_debug.APP_DATA, usb_debug.number(65, 5) + usb_debug.pack8(b"\0"))
             self.client.answer(usb_debug.APP_DATA, lambda got: got)
         self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")   # and after all that, one that works
+
+    def test_an_installed_app_that_refuses_to_start(self):
+        """Installed and run, it starts from the card, so its refusal names its folder, as the menu says it: send_app
+        must see that as a refusal, not wait for it to run."""
+        with self.assertRaisesRegex(RuntimeError, "NOPE FAILED TO START"):
+            self.client.send_app(self.package("refuse", "REFUSE"), folder="NOPE")
 
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")

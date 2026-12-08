@@ -231,7 +231,10 @@ def collect(gh, blocked=None, say=print):
                 files[copy] = got
                 data_files.append({"path": path, "file": copy, "size": len(got), "sha256": sha})
             licence = app.get("licence") or ((repo.get("license") or {}).get("spdx_id") or "")
-            build = {"file": file, "size": len(package), "sha256": digest}
+            # crc32: the package header's payload CRC (offset 28), which the unit reports for an installed app (the
+            # debug port's APPS): the Apps page compares the two to say an installed app has a newer build.
+            build = {"file": file, "size": len(package), "sha256": digest,
+                     "crc32": f"{int.from_bytes(package[28:32], 'little'):08x}"}
             apps.append({
                 "name": app["name"], "folder": folder, "kind": app["kind"],
                 "summary": app["summary"], "description": app["description"],

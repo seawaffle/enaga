@@ -59,6 +59,22 @@ class ScreenPage(Emulated):
         self.assertEqual(self.drive({"SEND_APP": str(package)})["sent"], "APP RUNNING")
         self.assertEqual(self.emu.report()["log"][-2:], ["tone ready", "TONE"])
 
+    def test_the_page_client_sees_an_installed_app_refuse(self):
+        """Installed and run, an app starts from the card, and a refusal names its folder ("NOPE FAILED TO START"):
+        the Apps page must report it at once, not wait 15 s for the app to run."""
+        package = paths.BUILD / "apps" / "screen-page-refuse" / "REFUSE.ENA"
+        package.parent.mkdir(parents=True, exist_ok=True)
+        package.write_bytes(build_app.build(HERE / "apps" / "refuse", package.parent, "REFUSE")["package"])
+        result = self.drive({"SEND_APP": str(package), "SEND_FOLDER": "NOPE"})
+        self.assertEqual(result.get("refused"), "NOPE FAILED TO START", result)   # not "... not running after 15 s"
+
+    def test_the_page_client_lists_the_apps_installed(self):
+        apps = self.drive({"LIST_APPS": "1"})["apps"]
+        self.assertTrue(apps, apps)
+        for a in apps:
+            self.assertEqual(sorted(a), ["crc", "folder", "name"])
+            self.assertRegex(a["crc"], r"^[0-9a-f]{8}$")
+
     def test_the_page_client_sends_a_data_file(self):
         data = bytes(range(256)) * 5 + b"end"
         local = paths.BUILD / "screen-page-file.bin"

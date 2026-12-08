@@ -99,7 +99,7 @@ ENAGA_APP(T)
 """)
         files = {"/ENAGA/APPS/BAD/APP.ENA": bad, "/ENAGA/APPS/GOOD/APP.ENA": good, "/ENAGA/LAST.TXT": b"BAD\nRUNNING\n"}
         with self.emulate(files) as emu:
-            self.assertEqual(emu.report()["app_status"], "APP INIT FAILED")
+            self.assertEqual(emu.report()["app_status"], "BAD FAILED TO START")
             self.assertEqual(self.byte(emu, "input_source"), 3)          # the input back to stereo line
             self.press(emu, DOWN)
             self.press(emu, OK)

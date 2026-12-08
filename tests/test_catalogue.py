@@ -169,6 +169,7 @@ class Listing(unittest.TestCase):
         self.assertEqual((app["author"], app["licence"], app["source"]),
                          ("someone", "MIT", "https://github.com/someone/grains/tree/v1.0.0"))
         self.assertEqual(files[app["builds"]["0.5.0"]["file"]], package())
+        self.assertEqual(app["builds"]["0.5.0"]["crc32"], f"{int.from_bytes(package()[28:32], 'little'):08x}")
         self.assertEqual(files[app["screen"]], PNG)
         self.assertEqual(app["download"], "dl://someone/grains/GRAINCLOUD.ENA")
 

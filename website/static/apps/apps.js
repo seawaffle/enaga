@@ -2,11 +2,14 @@
 /* The Apps page: builds/index.json (tools/catalogue.py: apps their authors publish on GitHub, not reviewed) as a
  * list. For the chosen release of Enaga, an app it runs on can be downloaded from its author's release, or sent to
  * the unit (shared/unit.js) to try or install from the page's copy, checked against the index's size and SHA-256
- * first. Sending apps needs debug protocol 7 (Enaga after 0.4.0). */
+ * first. Sending apps needs debug protocol 7 (Enaga after 0.4.0). Connected to an Enaga with debug protocol 9, the
+ * page asks which apps are installed (APPS: each one's folder and its package's CRC) and marks each listed app as
+ * installed and up to date, or as having a newer build here (its CRC differs from the build for that Enaga). */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   let index = null, filter = "", busy = false;
+  let installed = null;                        /* folder -> package CRC on the unit (null: not known) */
   const rows = [];
 
   function say(text) { $("message").textContent = text || ""; }
@@ -101,7 +104,38 @@
       const sendable = !busy && !!build;
       li.querySelector(".install").disabled = !sendable;
       li.querySelector(".try").disabled = !sendable;
+      const note = li.querySelector(".installed"), there = installed && installed[app.folder.toUpperCase()];
+      const ours = there !== undefined && there !== null ? there : null, unitBuild = unit.client && app.builds[unit.version];
+      note.hidden = !installed || there === undefined;
+      note.classList.toggle("newer", !!(ours && unitBuild && unitBuild.crc32 && ours !== unitBuild.crc32));
+      li.querySelector(".install").textContent = note.classList.contains("newer") ? "Update" : "Install";
+      if (!note.hidden) {
+        if (!unitBuild) note.textContent = "Installed on the unit as " + app.folder + ".";
+        else if (ours === null || !unitBuild.crc32) note.textContent = "Installed on the unit as " + app.folder + ".";
+        else if (ours === unitBuild.crc32) note.textContent = "Installed on the unit, and up to date.";
+        else note.textContent = "Installed on the unit, and a newer build is here (" + app.version + "). Update installs it.";
+      }
     }
+  }
+
+  /* which apps the unit has (debug protocol 9), for the notes above */
+  async function checkInstalled() {
+    installed = null;
+    if (!unit.client || unit.protocol < 9) { update(); return; }
+    try {
+      const list = await unit.client.apps();
+      installed = {};
+      for (const a of list) installed[a.folder.toUpperCase()] = a.crc;
+    } catch (e) { installed = null; }
+    if (installed && index) {
+      const newer = rows.filter(({ app }) => {
+        const b = app.builds[unit.version], c = installed[app.folder.toUpperCase()];
+        return b && b.crc32 && c && c !== b.crc32;
+      }).length;
+      if (newer) say(newer === 1 ? "One app on the unit has a newer build here: it's marked below." :
+                     newer + " apps on the unit have newer builds here: they're marked below.");
+    }
+    update();
   }
 
   $("release").onchange = update;
@@ -121,8 +155,11 @@
     if (index && index.releases.includes(unit.version)) { $("release").value = unit.version; update(); }
     if (unit.protocol < 7) say("The Enaga on this unit (" + unit.version + ") can't receive apps over USB. Download them and copy them to the card, or install a newer release of Enaga.");
     else if (index && !index.releases.includes(unit.version)) say("This page lists apps for Enaga " + index.releases.join(", ") + ", not " + unit.version + ". Install a newer release of Enaga, or get apps for yours from their authors' pages.");
+    else checkInstalled();
   }
   function offline(why) {
+    installed = null;
+    update();
     $("unitState").textContent = "Not connected.";
     $("connect").hidden = false;
     $("disconnect").hidden = true;
@@ -181,6 +218,7 @@
         progress: (sent, total) => { fill.style.width = (100 * sent / total) + "%"; } });
       state.textContent = install ? "Installed as /ENAGA/APPS/" + app.folder + ", and running." :
                                     "Running on the unit until it's switched off.";
+      if (install && installed) installed[app.folder.toUpperCase()] = build.crc32 || null;
     } catch (e) {
       state.textContent = app.name + " didn't start: " + window.EnagaUnit.plain(e);
     }

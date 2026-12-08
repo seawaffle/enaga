@@ -12,7 +12,7 @@
   const HEADER = [0xF0, 0x7D, 0x45];
   const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10,
     APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, FILE_INFO: 15, FILE_BEGIN: 16, FILE_DATA: 17, FILE_END: 18,
-    ERROR: 0x7F };
+    APPS: 19, ERROR: 0x7F };
   const APP_HEADER = 64, APP_CHUNK = 256;      /* enaga_package_header_t's bytes; APP_DATA's most */
   const SIZE = 128;                            /* the display: 128 x 128, greys 0-15 */
   const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000,
@@ -128,12 +128,18 @@
       while (this.now() < end) {
         const st = await this.status();
         if (st.APP_STATUS === "APP RUNNING" && st.APP === name) return st.APP_STATUS;
-        if (/^(APP |BAD |NOT )/.test(st.APP_STATUS || "") && !/^APP (RUNNING|RECEIVED|INSTALLED)$/.test(st.APP_STATUS))
-          throw new Error(st.APP_STATUS);
+        const said = st.APP_STATUS || "";
+        let refused = /^(APP |BAD |NOT )/.test(said) && !/^APP (RUNNING|RECEIVED|INSTALLED)$/.test(said);
+        if (folder)                            /* started from the card: refusals name its folder ("TONE NEEDS AN UPDATE") */
+          refused = refused || said === "REINSTALL " + folder || said.startsWith(folder + " ");
+        if (refused) throw new Error(said);
         await new Promise((r) => setTimeout(r, 200));
       }
       throw new Error(name + " not running after 15 s");
     }
+    /* The apps installed: [{ folder, name, crc }], crc the package's payload CRC-32 as 8 hex digits (which build it
+     * is), or null if the folder holds no package. Debug protocol 9. */
+    apps() { return this._ask(CMD.APPS, [], true); }
     /* Whether a file is on the card under /ENAGA/DATA/<folder>/: { there, size }. */
     async fileInfo(path) {
       const data = await this._ask(CMD.FILE_INFO, ascii(path), true);
@@ -173,6 +179,13 @@
           for (const line of r.lines) { const i = line.indexOf(" "); if (i > 0) st[line.slice(0, i)] = line.slice(i + 1); }
           this._finish(null, st);
         }
+      } else if (command === CMD.APPS) {
+        if (data.length) r.lines.push(text(data));
+        else this._finish(null, r.lines.map((line) => {
+          const space = line.indexOf(" "), rest = line.slice(space + 1), slash = rest.indexOf("/");
+          const crc = line.slice(0, space);
+          return { folder: rest.slice(0, slash), name: rest.slice(slash + 1), crc: crc === "-" ? null : crc };
+        }));
       } else if (command === CMD.SCREEN) {
         const row = data[0];
         if (row >= SIZE || data.length < 1 + SIZE) return;

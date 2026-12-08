@@ -129,25 +129,51 @@ static const char *load_error(int status)
 
 static int start_loaded(const enaga_package_header_t *h);
 
+/* A refusal the user can act on, naming the app (its folder, as the menu lists it): before + who + after, in
+ * app_status, which the menu shows (design.md "Refusals that name the app"). Long names run off the screen's 21
+ * characters, as "... DID NOT START" does. */
+static void refuse(const char *before, const char *who, const char *after)
+{
+    unsigned n = 0, i;
+    for (i = 0; before[i] && n + 1 < sizeof app_status; i++) app_status[n++] = before[i];
+    for (i = 0; who[i] && n + 1 < sizeof app_status; i++) app_status[n++] = who[i];
+    for (i = 0; after[i] && n + 1 < sizeof app_status; i++) app_status[n++] = after[i];
+    app_status[n] = 0;
+}
+
+/* The package check's refusal of an app on the card, in words for the user: what to do about it. */
+static void refuse_package(const char *who, int status, const enaga_package_header_t *h)
+{
+    switch (status) {
+    case ENAGA_LOAD_ABI:
+        if (h->abi_version > ENAGA_ABI_VERSION) refuse("", who, " NEEDS NEWER ENAGA");
+        else refuse("", who, " NEEDS AN UPDATE");
+        break;
+    case ENAGA_LOAD_WINDOW: refuse("", who, " TOO LARGE"); break;
+    default: refuse("REINSTALL ", who, ""); break;            /* truncated, damaged, not an app */
+    }
+}
+
 /* 0 = running; -2 = refused before any of its code ran (no file, a short or foreign header, the wrong ABI): the boot
- * record must not blame it as a start-up failure; -1 = it failed in its CRC, constructors or init(). */
-static int load_path(const char *path)
+ * record must not blame it as a start-up failure; -1 = it failed in its CRC, constructors or init(). `who` names it
+ * in a refusal. */
+static int load_path(const char *path, const char *who)
 {
     FIL file;
     UINT got;
     enaga_package_header_t header;
     int status;
     u32 done;
-    if (f_open(&file, path, FA_READ) != FR_OK) { set_status("APP OPEN FAILED"); return -2; }
+    if (f_open(&file, path, FA_READ) != FR_OK) { refuse("", who, " MISSING"); return -2; }
     if (f_read(&file, &header, sizeof header, &got) != FR_OK || got != sizeof header) {
-        f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -2;
+        f_close(&file); refuse_package(who, ENAGA_LOAD_TRUNCATED, &header); return -2;
     }
     status = enaga_package_check(&header, (u32)f_size(&file));
-    if (status != ENAGA_LOAD_OK) { f_close(&file); set_status(load_error(status)); return -2; }
+    if (status != ENAGA_LOAD_OK) { f_close(&file); refuse_package(who, status, &header); return -2; }
     for (done = 0; done < header.load_size; done += got) {   /* straight into the app window */
         u32 chunk = header.load_size - done > 0x8000u ? 0x8000u : header.load_size - done;
         if (f_read(&file, (u8 *)header.load_address + done, chunk, &got) != FR_OK || got != chunk) {
-            f_close(&file); set_status(load_error(ENAGA_LOAD_TRUNCATED)); return -2;
+            f_close(&file); refuse_package(who, ENAGA_LOAD_TRUNCATED, &header); return -2;
         }
         watchdog_feed();
     }
@@ -177,7 +203,9 @@ static int start_loaded(const enaga_package_header_t *h)
     app_busy = 0;
     if (status != ENAGA_LOAD_OK || init_failed) {   /* files, input, clock and LEDs the app took while starting */
         release_app_state();
-        set_status(init_failed ? "APP INIT FAILED" : load_error(status));
+        if (!app_folder[0]) set_status(init_failed ? "APP INIT FAILED" : load_error(status));   /* from the computer */
+        else if (init_failed) refuse("", app_folder, " FAILED TO START");
+        else refuse_package(app_folder, status, &header);
         return -1;
     }
     app_current = loaded;
@@ -285,6 +313,26 @@ int apps_title(const char *folder, char title[ENAGA_NAME_BYTES], u8 icon[ENAGA_I
     return 0;
 }
 
+/* The package in /ENAGA/APPS/<folder>: its payload's CRC-32 (the header's, so which build it is) and its name; 0, or
+ * -1 if it has no package header there. For the debug port's APPS (the Apps page's update notices). */
+int apps_package(const char *folder, u32 *crc, char title[ENAGA_NAME_BYTES])
+{
+    static FIL f;
+    char path[APPS_FOLDER + 24];
+    enaga_package_header_t header;
+    UINT got;
+    unsigned i;
+    package_path(path, folder);
+    if (f_open(&f, path, FA_READ) != FR_OK) return -1;
+    if (f_read(&f, &header, sizeof header, &got) != FR_OK) got = 0;
+    f_close(&f);
+    if (got != sizeof header || header.magic != ENAGA_PACKAGE_MAGIC) return -1;
+    *crc = header.crc32;
+    for (i = 0; i + 1 < ENAGA_NAME_BYTES && header.name[i]; i++) title[i] = header.name[i];
+    title[i] = 0;
+    return 0;
+}
+
 static int installed(const char *folder)
 {
     char path[APPS_FOLDER + 24];
@@ -302,14 +350,14 @@ int apps_start(const char *folder)
     char path[APPS_FOLDER + 24];
     if (!files_mounted()) return -1;
     package_path(path, folder);
-    if (f_stat(path, 0) != FR_OK) { set_status("APP OPEN FAILED"); return -1; }
+    if (f_stat(path, 0) != FR_OK) { refuse("", folder, " MISSING"); return -1; }
     copy_text(apps_next, sizeof apps_next, folder);
     if (app_current) apps_unload();
     apps_next[0] = 0;
     copy_text(app_folder, sizeof app_folder, folder);
     settled = 0;
     record(folder, "STARTING");
-    switch (load_path(path)) {
+    switch (load_path(path, folder)) {
     case 0: break;
     case -2: record(folder, "REFUSED");       /* never ran: the next boot tries it again and the menu says why */
              /* fall through */
