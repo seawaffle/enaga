@@ -291,6 +291,77 @@ void enaga_chorus_set(enaga_chorus *c, float sweep_hz, float depth);
 void enaga_chorus_process(enaga_chorus *c, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
                           float mix);
 
+/* ---- Flanger: two short lines swept by a sine, with feedback, the channels a quarter turn apart ---- */
+
+typedef struct {
+    enaga_delay_line left, right;
+    uint32_t phase, step;           /* the sweep: a 32-bit fraction of a turn, and its step per sample */
+    float centre, depth, feedback, rate;   /* centre and depth in samples */
+} enaga_flanger;
+
+/* The floats of memory enaga_flanger_init needs (zeroed) at this sample rate. */
+uint32_t enaga_flanger_memory(float rate);
+void enaga_flanger_init(enaga_flanger *f, float *memory, float rate);
+/* sweep_hz: the sweep's rate (0-20); delay_ms: the delay the sweep centres on (0.5-10); depth 0-1: how far it
+ * swings, up to the whole centre (the delay never goes under 0.4 ms); feedback -0.95 to 0.95. */
+void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_ms, float depth, float feedback);
+/* Adds mix x the flanged in_l / in_r to out_l / out_r (with out holding the dry signal, mix 1 makes the notches
+ * deepest). out may be in. */
+void enaga_flanger_process(enaga_flanger *f, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
+                           float mix);
+
+/* ---- Phaser: first-order all-passes swept together by a sine, with feedback, the channels a quarter turn apart ---- */
+
+#define ENAGA_PHASER_STAGES 12
+
+typedef struct {
+    float state_l[ENAGA_PHASER_STAGES], state_r[ENAGA_PHASER_STAGES];
+    float last_l, last_r;           /* the chain's last outputs, for the feedback */
+    float coef_l, coef_r;           /* the all-pass coefficient now, stepping towards the next control point */
+    float delta_l, delta_r;         /* and its step per sample */
+    uint32_t phase, step;           /* the sweep, as the chorus's */
+    float low, octaves, feedback, rate;    /* low: the sweep's lowest frequency over the rate */
+    int32_t stages, countdown;      /* countdown: samples to the next control point */
+} enaga_phaser;
+
+void enaga_phaser_init(enaga_phaser *p, float rate);
+/* sweep_hz: the sweep's rate (0-20); low_hz to high_hz: the range the all-passes sweep (20 Hz to 0.45 of the rate);
+ * feedback -0.9 to 0.9; stages 2-12, even (each pair makes a notch). */
+void enaga_phaser_set(enaga_phaser *p, float sweep_hz, float low_hz, float high_hz, float feedback, int stages);
+/* Adds mix x the all-passed in_l / in_r to out_l / out_r (with out holding the dry signal, mix 1 makes the notches
+ * deepest). out may be in. */
+void enaga_phaser_process(enaga_phaser *p, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
+                          float mix);
+
+/* ---- Tremolo and auto-pan: the level swept by a sine, squared off as asked, the channels `spread` apart ---- */
+
+typedef struct {
+    uint32_t phase, step, spread;   /* the sweep and the right channel's offset: 32-bit fractions of a turn */
+    float depth, sharpness;         /* sharpness: 1 for a sine, up to 10 squared off */
+} enaga_tremolo;
+
+void enaga_tremolo_init(enaga_tremolo *t);
+/* rate_hz 0-40; depth 0-1 (1: down to silence); shape 0 (sine) to 1 (nearly square); spread 0-1 of a turn between
+ * the channels: 0 for a tremolo, 0.5 for an auto-pan. */
+void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread, float rate);
+/* out = in x the sweep's gain, per channel. out may be in. */
+void enaga_tremolo_process(enaga_tremolo *t, const float *in_l, const float *in_r, float *out_l, float *out_r, int n);
+
+/* ---- Saturator: tanh with drive and a bias (even harmonics), DC removed, level kept, dry mixed back ---- */
+
+typedef struct {
+    enaga_dc_blocker dc_l, dc_r;
+    float drive, bias, offset, makeup, mix, dc;    /* offset: tanh(bias), taken off; dc: the blocker's coefficient */
+} enaga_saturator;
+
+void enaga_saturator_init(enaga_saturator *s, float rate);
+/* drive_db 0-40 (gain into the curve); bias 0-1 (asymmetry: 0 odd harmonics only, more for even); mix 0 (dry) to 1.
+ * The output is scaled so a full-scale input comes out at full scale. */
+void enaga_saturator_set(enaga_saturator *s, float drive_db, float bias, float mix);
+/* out = the saturated in, per channel. out may be in. */
+void enaga_saturator_process(enaga_saturator *s, const float *in_l, const float *in_r, float *out_l, float *out_r,
+                             int n);
+
 /* ---- Bitcrusher: fewer bits and a lower sample rate, with no filtering (the aliasing is the point) ---- */
 
 typedef struct {

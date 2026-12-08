@@ -185,6 +185,40 @@ public:
         enaga_limiter_set(&li, -0.3f, 0.1f);
         time("limiter_stereo", [] { fill(l, 1.5f); fill(r, 1.5f); enaga_limiter_process(&li, l, r, N); });
 
+        // The effects added after 0.6.0: the EQ (dsp::Eq: four biquads a channel, as two cascades), flanger, phaser,
+        // tremolo and saturator, each in stereo.
+        static enaga_biquad_coefficients eqc[4];
+        static enaga_biquad eql[4], eqr[4];
+        enaga_biquad_design(&eqc[0], ENAGA_BIQUAD_LOW_SHELF, 120.0f, 0.7071f, 4.0f, 48000.0f);
+        enaga_biquad_design(&eqc[1], ENAGA_BIQUAD_PEAK, 800.0f, 1.0f, -3.0f, 48000.0f);
+        enaga_biquad_design(&eqc[2], ENAGA_BIQUAD_PEAK, 3000.0f, 2.0f, 5.0f, 48000.0f);
+        enaga_biquad_design(&eqc[3], ENAGA_BIQUAD_HIGH_SHELF, 9000.0f, 0.7071f, -4.0f, 48000.0f);
+        time("eq_stereo", [] {
+            enaga_biquad_cascade(&eql[0], &eqc[0], &eql[1], &eqc[1], a, l, N);
+            enaga_biquad_cascade(&eql[2], &eqc[2], &eql[3], &eqc[3], l, l, N);
+            enaga_biquad_cascade(&eqr[0], &eqc[0], &eqr[1], &eqc[1], b, r, N);
+            enaga_biquad_cascade(&eqr[2], &eqc[2], &eqr[3], &eqc[3], r, r, N);
+        });
+        static enaga_flanger fl;
+        enaga_flanger_init(&fl, take(enaga_flanger_memory(48000.0f)), 48000.0f);
+        enaga_flanger_set(&fl, 0.3f, 3.0f, 0.7f, 0.6f);
+        time("flanger", [] { enaga_flanger_process(&fl, a, b, l, r, N, 0.5f); });
+        static enaga_phaser ph4, ph8;
+        enaga_phaser_init(&ph4, 48000.0f);
+        enaga_phaser_set(&ph4, 0.5f, 200.0f, 4000.0f, 0.5f, 4);
+        time("phaser_4", [] { enaga_phaser_process(&ph4, a, b, l, r, N, 0.5f); });
+        enaga_phaser_init(&ph8, 48000.0f);
+        enaga_phaser_set(&ph8, 0.5f, 200.0f, 4000.0f, 0.5f, 8);
+        time("phaser_8", [] { enaga_phaser_process(&ph8, a, b, l, r, N, 0.5f); });
+        static enaga_tremolo tr;
+        enaga_tremolo_init(&tr);
+        enaga_tremolo_set(&tr, 5.0f, 0.7f, 0.3f, 0.5f, 48000.0f);
+        time("tremolo", [] { enaga_tremolo_process(&tr, a, b, l, r, N); });
+        static enaga_saturator sa;
+        enaga_saturator_init(&sa, 48000.0f);
+        enaga_saturator_set(&sa, 12.0f, 0.3f, 1.0f);
+        time("saturator", [] { enaga_saturator_process(&sa, a, b, l, r, N); });
+
         // Envelopes and smoothing
         static enaga_envelope env = {ENAGA_ENV_ATTACK, 0.0f, 0};
         static enaga_envelope_shape shape = {0.001f, 0.001f, 0.5f, 0.001f, 0};

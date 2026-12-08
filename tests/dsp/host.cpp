@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 using namespace enaga::dsp;
@@ -1977,6 +1978,228 @@ static void in_place() {
           op[2].y, op[1].y);
 }
 
+// The EQ, flanger, phaser, tremolo and saturator: what each should do to a signal, the same output whatever the
+// block size, and in place the same as out of place.
+template <class F> static void stereo_run(F &&f, const std::vector<float> &in_l, const std::vector<float> &in_r,
+                                          std::vector<float> &out_l, std::vector<float> &out_r, int block, bool in_place) {
+    out_l.assign(in_l.size(), 0.0f);
+    out_r.assign(in_r.size(), 0.0f);
+    std::vector<float> l = in_l, r = in_r;
+    for (size_t at = 0; at < in_l.size(); at += size_t(block)) {
+        int n = int(std::min(in_l.size() - at, size_t(block)));
+        if (in_place) f(l.data() + at, r.data() + at, l.data() + at, r.data() + at, n);
+        else f(in_l.data() + at, in_r.data() + at, out_l.data() + at, out_r.data() + at, n);
+    }
+    if (in_place) { out_l = l; out_r = r; }
+}
+// Runs a fresh effect from make() in blocks of 64, of 17, and in place: the three must match bit for bit. Returns
+// the first run.
+// adds: the effect adds into out, so in place gives the input plus the out-of-place result.
+template <class Make> static void blockwise(const char *what, Make &&make, const std::vector<float> &in_l,
+                                            const std::vector<float> &in_r, std::vector<float> &out_l,
+                                            std::vector<float> &out_r, bool adds = false) {
+    std::vector<float> l2, r2, l3, r3;
+    { auto e = make(); stereo_run(e, in_l, in_r, out_l, out_r, 64, false); }
+    { auto e = make(); stereo_run(e, in_l, in_r, l2, r2, 17, false); }
+    { auto e = make(); stereo_run(e, in_l, in_r, l3, r3, 64, true); }
+    char text[96];
+    std::snprintf(text, sizeof text, "%s: blocks of 17 = 64", what);
+    same(text, l2, out_l);
+    same(text, r2, out_r);
+    std::snprintf(text, sizeof text, "%s: in place = out of place", what);
+    if (adds) {
+        std::vector<float> wl = out_l, wr = out_r;
+        for (size_t i = 0; i < wl.size(); i++) { wl[i] = in_l[i] + out_l[i]; wr[i] = in_r[i] + out_r[i]; }
+        close(text, l3, wl, 1e-6);
+        close(text, r3, wr, 1e-6);
+    } else {
+        same(text, l3, out_l);
+        same(text, r3, out_r);
+    }
+}
+static std::vector<float> sine_wave(double hz, size_t n, double amplitude = 1.0) {
+    std::vector<float> v(n);
+    for (size_t i = 0; i < n; i++) v[i] = float(amplitude * std::sin(2 * M_PI * hz * double(i) / kRate));
+    return v;
+}
+static double peak_after(const std::vector<float> &v, size_t from) {
+    double p = 0;
+    for (size_t i = from; i < v.size(); i++) p = std::max(p, double(std::fabs(v[i])));
+    return p;
+}
+static double rms_after(const std::vector<float> &v, size_t from) {
+    double s = 0;
+    for (size_t i = from; i < v.size(); i++) s += double(v[i]) * v[i];
+    return std::sqrt(s / double(v.size() - from));
+}
+
+static void new_effects() {
+    const size_t n = 48000;
+    std::vector<float> noise_l(n), noise_r(n), ol, orr;
+    uint32_t seed = 7;
+    for (size_t i = 0; i < n; i++) { noise_l[i] = 0.5f * enaga_bipolar(enaga_xorshift(&seed)); noise_r[i] = 0.5f * enaga_bipolar(enaga_xorshift(&seed)); }
+
+    // EQ: flat by default; set, its response is the four biquads' product, measured with sines.
+    {
+        Eq flat;
+        std::vector<float> fl, fr;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { flat.process(a, b, c, d, k); },
+                   noise_l, noise_r, fl, fr, 64, false);
+        close("eq flat by default", fl, noise_l, 1e-4);
+        auto make = [] {
+            Eq e;
+            e.set_low(120.0f, 6.0f);
+            e.set_mid(Eq::mid1, 1000.0f, 1.0f, 9.0f);
+            e.set_mid(Eq::mid2, 3000.0f, 4.0f, -12.0f);
+            e.set_high(9000.0f, -6.0f);
+            return [e](const float *a, const float *b, float *c, float *d, int k) mutable { e.process(a, b, c, d, k); };
+        };
+        blockwise("eq", make, noise_l, noise_r, ol, orr);
+        Eq e;
+        e.set_low(120.0f, 6.0f);
+        e.set_mid(Eq::mid1, 1000.0f, 1.0f, 9.0f);
+        e.set_mid(Eq::mid2, 3000.0f, 4.0f, -12.0f);
+        e.set_high(9000.0f, -6.0f);
+        for (double hz : {30.0, 1000.0, 3000.0, 5000.0, 16000.0}) {
+            double want = 1;
+            for (int b = 0; b < 4; b++) want *= biquad_gain(e.coefficients(Eq::Band(b)), hz);
+            Eq m = e;
+            m.reset();
+            std::vector<float> in = sine_wave(hz, n), l, r;
+            stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { m.process(a, b, c, d, k); },
+                       in, in, l, r, 64, false);
+            char text[64];
+            std::snprintf(text, sizeof text, "eq response at %g Hz", hz);
+            near(text, rms_after(l, n / 2) / rms_after(in, n / 2) / want, 1.0, 0.01);
+        }
+        near("eq low shelf +6 dB at 30 Hz", 20 * std::log10(biquad_gain(e.coefficients(Eq::low), 30.0)), 6.0, 0.3);
+        near("eq peak +9 dB at 1 kHz", 20 * std::log10(biquad_gain(e.coefficients(Eq::mid1), 1000.0)), 9.0, 0.01);
+    }
+
+    // Saturator: full scale in, full scale out; odd-symmetric with no bias; the bias's DC taken out; mix 0 dry.
+    {
+        auto run = [&](float drive, float bias, float mix, const std::vector<float> &in, std::vector<float> &out) {
+            Saturator s;
+            s.set(drive, bias, mix);
+            std::vector<float> r;
+            stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { s.process(a, b, c, d, k); },
+                       in, in, out, r, 64, false);
+        };
+        // At 1 kHz: the DC blocker (10 Hz) tilts a hard-driven, nearly square wave a little, more at low pitches.
+        std::vector<float> full = sine_wave(1000.0, n), out;
+        for (float drive : {0.0f, 12.0f, 30.0f}) {
+            run(drive, 0.0f, 1.0f, full, out);
+            near("saturator: full scale in, full scale out", peak_after(out, n / 2), 1.0, 0.03);
+        }
+        run(12.0f, 0.0f, 1.0f, full, out);
+        double hi = 0, lo = 0, mean = 0;
+        for (size_t i = n / 2; i < n; i++) { hi = std::max(hi, double(out[i])); lo = std::min(lo, double(out[i])); mean += out[i]; }
+        near("saturator: symmetric with no bias", hi + lo, 0.0, 1e-3);
+        run(12.0f, 0.6f, 1.0f, full, out);
+        hi = lo = mean = 0;
+        for (size_t i = n / 2; i < n; i++) { hi = std::max(hi, double(out[i])); lo = std::min(lo, double(out[i])); mean += out[i]; }
+        check(std::fabs(hi + lo) > 0.02, "saturator: the bias makes it asymmetric", hi + lo, 0.02);
+        near("saturator: and its DC is taken out", mean / double(n / 2), 0.0, 0.01);
+        run(12.0f, 0.3f, 0.0f, noise_l, out);
+        same("saturator: mix 0 is dry", out, noise_l);
+        blockwise("saturator", [] { Saturator s; s.set(18.0f, 0.4f, 0.7f);
+            return [s](const float *a, const float *b, float *c, float *d, int k) mutable { s.process(a, b, c, d, k); }; },
+            noise_l, noise_r, ol, orr);
+    }
+
+    // Tremolo: depth 0 passes; depth 1 at 10 Hz reaches 1 and 0 a quarter and three quarters of a cycle in; spread
+    // 0.5 keeps the two channels' sum level; shape 1 is nearly square.
+    {
+        std::vector<float> ones(n, 1.0f), l, r;
+        auto run = [&](float rate, float depth, float shape, float spread) {
+            Tremolo t;
+            t.set(rate, depth, shape, spread);
+            stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { t.process(a, b, c, d, k); },
+                       ones, ones, l, r, 64, false);
+        };
+        Tremolo still;
+        still.set(5.0f, 0.0f);
+        std::vector<float> sl, sr;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { still.process(a, b, c, d, k); },
+                   noise_l, noise_r, sl, sr, 64, false);
+        same("tremolo depth 0 passes", sl, noise_l);
+        run(10.0f, 1.0f, 0.0f, 0.0f);
+        near("tremolo at its crest", l[1200], 1.0, 1e-4);
+        near("and its trough", l[3600], 0.0, 1e-4);
+        same("tremolo: both channels alike with no spread", l, r);
+        run(3.0f, 0.6f, 0.0f, 0.5f);
+        double worst = 0;
+        for (size_t i = 0; i < n; i++) worst = std::max(worst, std::fabs(double(l[i]) + r[i] - 1.4));
+        near("auto-pan: the sum stays level", worst, 0.0, 1e-5);
+        run(2.0f, 1.0f, 1.0f, 0.0f);
+        size_t ends = 0;
+        for (float x : l) ends += x < 0.05f || x > 0.95f;
+        check(ends > n * 8 / 10, "tremolo shape 1 is nearly square", double(ends), double(n * 8 / 10));
+        blockwise("tremolo", [] { Tremolo t; t.set(7.0f, 0.8f, 0.3f, 0.25f);
+            return [t](const float *a, const float *b, float *c, float *d, int k) mutable { t.process(a, b, c, d, k); }; },
+            noise_l, noise_r, ol, orr);
+    }
+
+    // Phaser: the all-passes alone keep a sine's level; two stages held at 1 kHz with the dry signal notch 1 kHz
+    // out; swept with feedback it stays bounded and doesn't depend on the block size.
+    {
+        for (double hz : {100.0, 1000.0, 8000.0}) {
+            Phaser ph;
+            ph.set(0.0f, 300.0f, 3000.0f, 0.0f, 8);
+            std::vector<float> in = sine_wave(hz, n), l, r;
+            stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { ph.process(a, b, c, d, k, 1.0f); },
+                       in, in, l, r, 64, false);
+            near("phaser: all-passes keep the level", rms_after(l, n / 2) / rms_after(in, n / 2), 1.0, 0.01);
+        }
+        auto notch = [&](double hz) {
+            Phaser ph;
+            ph.set(0.0f, 1000.0f, 1000.0f, 0.0f, 2);
+            std::vector<float> in = sine_wave(hz, n), l = in, r = in;
+            for (size_t at = 0; at < n; at += 64)
+                ph.process(l.data() + at, r.data() + at, l.data() + at, r.data() + at, 64, 1.0f);
+            return peak_after(l, n / 2);
+        };
+        near("phaser: a notch at 1 kHz", notch(1000.0), 0.0, 0.02);
+        check(notch(100.0) > 1.8, "phaser: and none at 100 Hz", notch(100.0), 1.8);
+        std::vector<float> l, r;
+        Phaser wild;
+        wild.set(3.0f, 50.0f, 15000.0f, 0.9f, 12);
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { wild.process(a, b, c, d, k, 1.0f); },
+                   noise_l, noise_r, l, r, 64, false);
+        check(peak_after(l, 0) < 20.0, "phaser: bounded at full feedback", peak_after(l, 0), 20.0);
+        blockwise("phaser", [] { Phaser ph; ph.set(1.3f, 200.0f, 5000.0f, 0.6f, 6);
+            return [ph](const float *a, const float *b, float *c, float *d, int k) mutable { ph.process(a, b, c, d, k, 0.8f); }; },
+            noise_l, noise_r, ol, orr, true);
+    }
+
+    // Flanger: held still with no feedback, an impulse comes out at the delay; with feedback 0.5, again at twice
+    // it, at half the height; swept, the delay stays above the floor.
+    {
+        std::vector<float> imp(4800, 0.0f), l, r;
+        imp[0] = 1.0f;
+        auto run = [&](float feedback) {
+            Flanger f;
+            f.init(kRate);
+            f.set(0.0f, 2.0f, 0.0f, feedback);
+            stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { f.process(a, b, c, d, k, 1.0f); },
+                       imp, imp, l, r, 64, false);
+        };
+        run(0.0f);
+        near("flanger: the impulse at 2 ms", l[96], 1.0, 1e-3);
+        near("flanger: and nothing before", peak_after(std::vector<float>(l.begin(), l.begin() + 95), 0), 0.0, 1e-3);
+        run(0.5f);
+        near("flanger: the feedback's echo", l[192], 0.5, 1e-3);
+        Flanger f;
+        f.init(kRate);
+        f.set(0.5f, 1.0f, 1.0f, 0.9f);
+        check(f.state_.centre - f.state_.depth >= 18.0f, "flanger: the delay stays over its floor",
+              f.state_.centre - f.state_.depth, 18.0);
+        blockwise("flanger", [] { auto g = std::make_shared<Flanger>(); g->init(kRate); g->set(0.7f, 3.0f, 0.8f, -0.7f);
+            return [g](const float *a, const float *b, float *c, float *d, int k) { g->process(a, b, c, d, k, 0.8f); }; },
+            noise_l, noise_r, ol, orr, true);
+    }
+}
+
 int main() {
     dynamics();
     sequencing();
@@ -1997,6 +2220,7 @@ int main() {
     synth_blocks();
     additions();
     in_place();
+    new_effects();
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }
