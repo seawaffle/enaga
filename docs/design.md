@@ -4399,4 +4399,4 @@ GCC), per-sample calls in a GCC loop, the stock-sized workload at each size and 
 code layout for L1P under "The caches". roadmap.md records step 1 done with the limits ranked.
 
 The user's decisions: the app interface freezes (1.0) after step 3's card and library work, card first; cl6x stays
-optional, with GCC's cost stated plainly. Still open: compatibility shims for older apps.
+optional, with GCC's cost stated plainly; no compatibility shims for older ABIs before 1.0 (revisited after it).

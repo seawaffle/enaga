@@ -156,7 +156,8 @@ the interface without changing what's there. This is phase E6's API review, done
 so that they add to a frozen interface.
 - **(decided 2026-12-07)** Freeze after step 3's card and library work, so that they add to the interface before
   it's frozen. So step 3 comes before this step.
-- **(decision)** Should Enaga also carry shims for apps built for one older ABI?
+- **(decided 2026-12-07)** No shims for older ABIs before 1.0; whether to carry any is decided after 1.0. The 1.x
+  promise (only additions) keeps 1.0 apps running without them.
 
 **Exit:** `ENAGA_ABI_VERSION` 1.0, and a policy written in docs/api.md and on the website.
 
