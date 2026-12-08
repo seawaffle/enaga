@@ -16,7 +16,7 @@ def run(u):
                 done = True
             elif len(rest) == 2 and rest[1].isdigit():
                 figures[rest[0]] = int(rest[1])
-    u.check(done and len(figures) >= 31, f"MEMCOST: {len(figures)} figures, done {done}")
+    u.check(done and len(figures) >= 37, f"MEMCOST: {len(figures)} figures, done {done}")
     path = u.out / "benchmark.json"
     data = json.loads(path.read_text()) if path.exists() else {}
     data["b6"] = figures
