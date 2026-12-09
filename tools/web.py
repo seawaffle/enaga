@@ -8,11 +8,13 @@
 
 With app folders it writes a folder of static files, build/web/site, that any web server can serve: the page is try/.
 With --published it builds every app on the Apps page from the source at its release's tag, writes the modules beside
-the list (web/) and names each in the list's "web". An app that doesn't build has the reason in "web_skipped" instead,
-and the pages don't offer it. An app whose source isn't one folder is built as catalogue/web.json says. Nothing of a
-repository is run, only compiled: of its manifest's "build" flags, only gcc's -D are used.
+the list (web/) and names each in the list's "web". An app that doesn't build, or stops in its first seconds
+(web_check.mjs), has the reason in "web_skipped" instead, and the pages don't offer it. An app whose source isn't one
+folder is built as catalogue/web.json says. Nothing of a repository is run but the finished module, inside
+WebAssembly: of its manifest's "build" flags, only gcc's -D are used. Results, the failures too, are kept in
+build/web/modules and used again until the app's release, its recipe, Enaga's sources or Emscripten change.
 
-Needs Emscripten: em++ on the PATH, or $EMSDK, or ~/emsdk. An app's code, the DSP library and the firmware's text
+Needs Emscripten: em++ on the PATH, or $EMSDK, or ~/emsdk; --published also needs Node. An app's code, the DSP library and the firmware's text
 drawing are the same sources a unit runs; the audio load, the Enaga menu, the audio input, MIDI and a worker job's
 slices are not here.
 """
@@ -47,6 +49,9 @@ WORK = paths.BUILD / "web"
 RECIPES = paths.ROOT / "catalogue" / "web.json"
 SOURCE_MAX, UNPACKED_MAX = 128 * 1024 * 1024, 512 * 1024 * 1024   # bytes of a published app's repository
 BUILD_SECONDS = 300                                                # for a published app
+CHECK = paths.ROOT / "tools" / "web_check.mjs"
+CHECK_SECONDS, CHECK_LIMIT = 5, 60                                  # of sound, and the time it may take
+DATA_FOLDER = "/ENAGA/DATA/TEST/"                                  # every app's in the stand-in host (host.cpp)
 COMMON = ["-O2", "-msimd128", "-Wall", "-Wextra", f"-I{INCLUDE}"]
 LINK = ["-O2", "-sSTANDALONE_WASM", "--no-entry", "-sALLOW_MEMORY_GROWTH", "-sINITIAL_MEMORY=32MB",
         "-sMAXIMUM_MEMORY=256MB", "-sSTACK_SIZE=1MB"]
@@ -181,26 +186,78 @@ def build_apart(app, out, folders):
     return Path(out) / "app.wasm"
 
 
-def published(builds, fetch=fetch_source, say=print):
-    """The modules of the apps in builds/index.json (tools/catalogue.py), built and named there."""
+def check_start(wasm, files):
+    """Runs the module for CHECK_SECONDS of sound with `files` ((card path, local file) pairs) on its card; raises
+    ValueError if the app doesn't last."""
+    command = ["node", str(CHECK), str(wasm), str(CHECK_SECONDS), *(str(part) for pair in files for part in pair)]
+    try:
+        p = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=CHECK_LIMIT)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"it hangs, or takes over {CHECK_LIMIT} s for {CHECK_SECONDS} s of sound") from None
+    if p.returncode:
+        said = (p.stdout.strip().splitlines() or ["no reason given"])[-1]
+        raise ValueError("it stops when it starts: " + "".join(c for c in said if c.isprintable())[:200])
+
+
+def fingerprint():
+    """What every module depends on besides its app: Emscripten, and Enaga's sources and tools."""
+    tools = emscripten()
+    version = subprocess.run([tools / "em++", "--version"], capture_output=True, text=True, check=True).stdout
+    digest = hashlib.sha256(version.encode())
+    for top in (INCLUDE, RUNTIME / "dsp", RUNTIME / "host", FIRMWARE / "include", FIRMWARE / "hal" / "gfx.c",
+                Path(__file__).resolve(), CHECK, STATIC / "try" / "engine.mjs", paths.ROOT / "tools" / "build_app.py"):
+        for f in sorted(p for p in top.rglob("*") if p.is_file()) if top.is_dir() else [top]:
+            digest.update(f"{f.relative_to(paths.ROOT).as_posix()} {hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
+    return digest.hexdigest()
+
+
+def module_key(app, folders, base):
+    """An app's result is the same while this is: its release (the package's hash too, for a tag that has moved), its
+    data files, its recipe and the fingerprint()."""
+    about = [base, app["repo"], app["version"], app["path"], app["folder"], folders,
+             sorted({b["sha256"] for b in app["builds"].values()}), [[f["path"], f["sha256"]] for f in app["files"]]]
+    return hashlib.sha256(json.dumps(about).encode()).hexdigest()
+
+
+def published(builds, fetch=fetch_source, say=print, kept=WORK / "modules"):
+    """The modules of the apps in builds/index.json (tools/catalogue.py), built, checked and named there. `kept`:
+    results of earlier runs, KEY.wasm or the reason in KEY.txt; those this list doesn't use are removed."""
     if emscripten() is None:
         raise RuntimeError("Emscripten not found: put em++ on the PATH, or set EMSDK")
-    builds = Path(builds)
+    if not shutil.which("node"):
+        raise RuntimeError("Node not found")
+    builds, kept = Path(builds), Path(kept)
+    kept.mkdir(parents=True, exist_ok=True)
+    base, used = fingerprint(), set()
     index = json.loads((builds / "index.json").read_text())
     recipes = json.loads(RECIPES.read_text())["sources"]
     repos = {}
     for app in index["apps"]:
-        key, folder = (app["repo"], app["version"]), app["folder"]
+        release, folder = (app["repo"], app["version"]), app["folder"]
+        folders = recipes.get(app["repo"], {}).get(folder, [""])
+        key = module_key(app, folders, base)
+        module, reason = kept / f"{key}.wasm", kept / f"{key}.txt"
+        used |= {module, reason}
+        before = module.exists() or reason.exists()
         try:
-            if key not in repos:
-                repos[key] = unpack(fetch(*key), WORK / "published" / f"source-{len(repos)}")
-            folders = recipes.get(app["repo"], {}).get(folder, [""])
-            wasm = build_apart(repos[key] / app["path"], WORK / "published" / folder, folders)
-            app["web"] = place(folder, wasm, builds)
-            say(f"  {folder}: {app['web']['size']} bytes")
-        except (ValueError, OSError, tarfile.TarError) as error:      # a URLError is an OSError
+            if not before:
+                try:
+                    if release not in repos:
+                        repos[release] = unpack(fetch(*release), WORK / "published" / f"source-{len(repos)}")
+                    wasm = build_apart(repos[release] / app["path"], WORK / "published" / folder, folders)
+                    check_start(wasm, [(DATA_FOLDER + f["path"], builds / f["file"]) for f in app["files"]])
+                    shutil.copyfile(wasm, module)
+                except ValueError as error:
+                    reason.write_text(str(error))
+            if reason.exists():
+                raise ValueError(reason.read_text())
+            app["web"] = place(folder, module, builds)
+            say(f"  {folder}: {app['web']['size']} bytes" + (", from an earlier run" if before else ""))
+        except (ValueError, OSError, tarfile.TarError) as error:      # a failed download (OSError) isn't kept
             app["web_skipped"] = str(error)
             say(f"::warning::{app['repo']} {app['version']} {folder} isn't on the Try page: {error}")
+    for old in set(kept.iterdir()) - used:
+        old.unlink()
     (builds / "index.json").write_text(json.dumps(index, indent=1) + "\n")
     return index
 

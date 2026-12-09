@@ -4433,9 +4433,13 @@ in the header. It offers every app on the Apps page, and each app there links to
   --published`, after `catalogue.py` in `site.yml`, takes each listed app's repository at its release's tag. So the
   2026-12-03 rule that the job builds nothing no longer holds, though authors still do nothing and nobody approves
   anything. The compiling is a job of its own with read access only and no credentials kept in the checkout; it runs
-  nothing of a repository and passes on only `-D` flags. Each app has a time limit, and one that fails stays on the
+  nothing of a repository but the finished module, inside WebAssembly (`tools/web_check.mjs`: five seconds of sound,
+  nothing pressed), and passes on only `-D` flags. Each app has a time limit, and one that fails stays on the
   Apps page without its link (`web_skipped` in `index.json`). In the page a module can reach only what `engine.mjs`
   gives it: a log, MIDI out (dropped) and stopping.
+- **Results are kept** between runs (`build/web/modules`, in GitHub's cache), failures too, by a key of the app's
+  release, package, data files and recipe, Enaga's sources and tools, and Emscripten's version. So the six-hourly run
+  compiles only new releases. A failed download isn't kept.
 - **An app whose source isn't one folder** can't be guessed: STRATA's script merges `core`, `dsp` and `app`.
   `catalogue/web.json` names such folders. A manifest field would let authors say it themselves, but the released
   SDKs' `release_app.py` refuses fields it doesn't know, so that waits for a release.

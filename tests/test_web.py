@@ -36,6 +36,26 @@ ENAGA_APP(Crash)
 """
 
 
+STOPS = """#include <enaga/app.hpp>
+class Stops : public enaga::App {
+    void update(uint32_t ms) override { if (ms > 2000) enaga::fatal("NO IDEAS"); }
+};
+ENAGA_APP(Stops)
+"""
+HANGS = """#include <enaga/app.hpp>
+class Hangs : public enaga::App {
+    volatile int n_ = 0;
+    void update(uint32_t) override { for (;;) n_ = n_ + 1; }
+};
+ENAGA_APP(Hangs)
+"""
+NEEDS = """#include <enaga/app.hpp>
+#include <enaga/files.hpp>
+class Needs : public enaga::App {
+    bool init() override { char c[8]; if (enaga::files::read_all("/ENAGA/DATA/TEST/KIT.TXT", c, sizeof c) <= 0) enaga::fatal("NO KIT"); return true; }
+};
+ENAGA_APP(Needs)
+"""
 PARTS = {"enaga-app.json": "{}", "core/level.hpp": "float level();\n", "core/level.cpp": "float level() { return LEVEL; }\n",
          "app/app.cpp": """#include "level.hpp"
 #include <enaga/app.hpp>
@@ -138,29 +158,52 @@ class Web(unittest.TestCase):
         parts = {**PARTS, "core/level.hpp": "#define LEVEL 0.25f\nfloat level();\n",
                  "core/level.cpp": '#include "level.hpp"\n' + PARTS["core/level.cpp"], "tools/other.cpp": "not C++"}
         repos = {"a/flat": archive(flat), "b/parts": archive(parts, link=("core/out.cpp", "/etc/passwd")),
-                 "c/broken": archive({"app.cpp": "#error no"}), "d/empty": archive({"README.md": ""})}
+                 "c/broken": archive({"app.cpp": "#error no"}), "d/empty": archive({"README.md": ""}),
+                 "f/stops": archive({"app.cpp": STOPS}), "g/hangs": archive({"app.cpp": HANGS}),
+                 "h/needs": archive({"app.cpp": NEEDS})}
+        fetched = []
 
         def fetch(repo, tag):
+            fetched.append(repo)
             if repo not in repos:
                 raise OSError("no such repository")
             return repos[repo]
 
-        listed = [{"repo": r, "version": "v1.0.0", "folder": r[2:].upper(), "path": "app" if r == "a/flat" else "."}
-                  for r in (*repos, "e/gone")]
-        (builds / "index.json").write_text(json.dumps({"apps": listed}))
+        listed = [{"repo": r, "version": "v1.0.0", "folder": r[2:].upper(), "path": "app" if r == "a/flat" else ".",
+                   "builds": {"0.6.0": {"sha256": r}}, "files": []} for r in (*repos, "e/gone")]
+        (builds / "kit.txt").write_text("here")
+        listed[6]["files"] = [{"path": "KIT.TXT", "file": "kit.txt", "sha256": "1"}]
+        self.assertEqual(listed[6]["repo"], "h/needs")
+        kept = WORK / "kept"
+        shutil.rmtree(kept, ignore_errors=True)
+
+        def run():
+            (builds / "index.json").write_text(json.dumps({"apps": listed}))
+            fetched.clear()
+            with mock.patch.object(web, "RECIPES", recipes), mock.patch.object(web, "CHECK_LIMIT", 10):
+                web.published(builds, fetch, say=lambda *_: None, kept=kept)
+            return {a["folder"]: a for a in json.loads((builds / "index.json").read_text())["apps"]}
         recipes = WORK / "recipes.json"
         recipes.write_text(json.dumps({"sources": {"b/parts": {"PARTS": ["core", "app"]}}}))
-        with mock.patch.object(web, "RECIPES", recipes):
-            web.published(builds, fetch, say=lambda *_: None)
-        apps = {a["folder"]: a for a in json.loads((builds / "index.json").read_text())["apps"]}
+        apps = run()
         for folder, level in (("FLAT", 0.5), ("PARTS", 0.25)):
             module, raw = builds / apps[folder]["web"]["file"], WORK / "published.raw"
             subprocess.run(["node", str(HERE / "web" / "render.mjs"), str(module), str(raw)], input="start\nblocks 1\n",
                            text=True, check=True, capture_output=True)
             self.assertEqual(struct.unpack("<128f", raw.read_bytes()), (level,) * 128)
-        for folder, why in (("BROKEN", "compile"), ("EMPTY", "compile"), ("GONE", "no such repository")):
+        self.assertIn("web", apps["NEEDS"])                          # it stops without its data file
+        for folder, why in (("BROKEN", "compile"), ("EMPTY", "compile"), ("GONE", "no such repository"),
+                            ("STOPS", "it stops when it starts: NO IDEAS"), ("HANGS", "it hangs")):
             self.assertNotIn("web", apps[folder])
             self.assertIn(why, apps[folder]["web_skipped"])
+
+        self.assertEqual(run(), apps)                                # again: only the failed download is tried
+        self.assertEqual(fetched, ["e/gone"])
+        listed[0]["builds"]["0.6.0"]["sha256"] = "another package"   # a new release of one: only it is built
+        del listed[3]
+        self.assertEqual(run()["FLAT"], {**apps["FLAT"], "builds": listed[0]["builds"]})
+        self.assertEqual(fetched, ["a/flat", "e/gone"])
+        self.assertEqual(len(list(kept.iterdir())), 6)               # d/empty's and the old a/flat's are gone
 
     def test_the_recipes_read(self):
         for repo, apps in json.loads(web.RECIPES.read_text())["sources"].items():
