@@ -1,8 +1,9 @@
 # The site, https://seawaffle.github.io/enaga/: the Apps page's list (tools/catalogue.py: the apps their authors
 # publish on GitHub, found by the topic enaga-app, checked and copied), each app's source compiled to WebAssembly for
 # the Try page (tools/web.py), then website/ built by Docusaurus around them and published to GitHub Pages. The
-# authors' source is compiled in a job of its own, which can only read this public repository and never runs any of
-# it; an app that doesn't compile is left off the Try page. On pushes to main that change the site, its tools or what
+# authors' source is compiled in a job of its own, which can only read this public repository and runs nothing of it
+# but the finished module, inside WebAssembly; an app that doesn't compile or start is left off the Try page. Results
+# are kept between runs, so only new releases are compiled, or all when Enaga's sources change. On pushes to main that change the site, its tools or what
 # the Try page's modules are built from,
 # every six hours (so a new app or version appears without anyone here doing anything), by hand, and when
 # release.yml has published a release (it starts this on main). The repository's Settings > Pages must have GitHub
@@ -13,7 +14,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["website/**", "catalogue/**", "tools/screen/**", "tools/catalogue.py", "tools/enaga_app.py", "tools/web.py",
+    paths: ["website/**", "catalogue/**", "tools/screen/**", "tools/catalogue.py", "tools/enaga_app.py", "tools/web.py", "tools/web_check.mjs",
             "include/**", "runtime/**", "firmware/hal/gfx.c", ".github/workflows/site.yml", ".github/actions/**"]
   schedule:
     - cron: "23 */6 * * *"
@@ -42,8 +43,23 @@ jobs:
 
       - uses: ./.github/actions/emscripten
 
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/web/modules
+          key: modules-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: modules-
+
+      - id: before
+        run: echo "modules=${{ hashFiles('build/web/modules/*') }}" >> "$GITHUB_OUTPUT"
+
       - name: Build the apps for the Try page
         run: python3 -B tools/web.py --published website/static/apps/builds
+
+      - if: hashFiles('build/web/modules/*') != steps.before.outputs.modules
+        uses: actions/cache/save@v6
+        with:
+          path: build/web/modules
+          key: modules-${{ github.run_id }}-${{ github.run_attempt }}
 
       - uses: actions/upload-artifact@v7
         with:

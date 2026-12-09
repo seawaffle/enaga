@@ -124,7 +124,8 @@ the repository. If your own script puts the source together first, name the fold
 
 - The compiler is Clang, with the newest Enaga headers: C6000 inline assembly and intrinsics don't compile, and
   neither does an app that needs a build script of its own or switches stacks. Of the manifest's `build` flags, only GCC's `-D` ones are used.
-- An app that doesn't compile stays on the Apps page without its Try link. The list file gives the reason, under
+- The job then runs the app for five seconds of sound with nothing pressed, its data files on the card.
+- An app that doesn't compile, or that crashes or stops in that run, stays on the Apps page without its Try link. The list file gives the reason, under
   `web_skipped`.
 - To try your app this way yourself, with Emscripten installed, run this in a clone of Enaga:
   `python3 -B tools/web.py ~/my-app --serve`.
