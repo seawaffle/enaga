@@ -189,7 +189,8 @@ recovery".
 Enaga's tests and `tools/emulate.py` run the real firmware and apps on the **SmplTrek emulator**, a
 cycle-level C674x and board emulator from the separate SmplTrek reverse-engineering project,
 [smpltrek-re](https://github.com/seawaffle/smpltrek-re). Clone it and point `ENAGA_EMULATOR` at its `emulator/`
-directory (the one containing `cpu.py`); it builds its core into its own `work/` folder on first use:
+directory (the one containing `cpu.py`); it builds its core into its own `work/` folder on first use, which needs a
+C++20 compiler (`g++` or `clang++`):
 
 ```sh
 export ENAGA_EMULATOR=/path/to/smpltrek-re/emulator

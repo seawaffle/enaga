@@ -9,7 +9,8 @@ title: Testing without a unit
 Enaga's tests run the real firmware and apps on the **SmplTrek emulator**, a cycle-level emulator of the unit's
 processor and board from the separate reverse-engineering project
 [smpltrek-re](https://github.com/seawaffle/smpltrek-re). You can use it for your own apps: it needs a clone of
-smpltrek-re and of Enaga's repository, the compiler, and a C++ compiler for the emulator's core.
+smpltrek-re and of Enaga's repository, Enaga's compiler, and your system's own C++20 compiler (`g++` or `clang++`),
+which builds the emulator's core on first use.
 
 ```bash
 git clone https://github.com/seawaffle/smpltrek-re.git
@@ -58,6 +59,11 @@ for unless the main loop was drawing a frame just then, when it is the next, as 
 `Emulation.key_at_block(block, key, down)` and `turn_at_block(block, encoder, detents)`.
 
 In Python, `Emulation` in the same file does each step at a time, for tests of your own.
+
+**Speed.** In a long run, the emulator compiles the code your app spends its time in, with the same C++ compiler. The
+results are the same, and later runs of the same build start faster. The compiled code is kept in smpltrek-re's
+`work/emulator/blocks`, which grows as you change your app; you can delete it when no emulator is running. Set
+`ENAGA_COMPILED=0` to turn compiling off for scripted runs.
 
 ## Counting cache misses
 
