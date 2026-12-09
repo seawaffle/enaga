@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Apps page's list (website/static/apps): apps published by their authors on GitHub, found and copied by a
-scheduled job (.github/workflows/site.yml). Nothing is built or reviewed here.
+scheduled job (.github/workflows/site.yml). Nothing is reviewed here, or built: tools/web.py then adds the modules the
+Try page plays.
 
     python3 -B tools/catalogue.py site website/static/apps/builds     # GH_TOKEN or GITHUB_TOKEN for the API
 
@@ -239,7 +240,7 @@ def collect(gh, blocked=None, say=print):
                 "author_url": repo["owner"].get("html_url", ""),
                 "licence": "" if licence == "NOASSERTION" else licence,
                 "source": f"{repo['html_url']}/tree/{tag}" + ("" if app["path"] == "." else f"/{app['path']}"),
-                "release": rel.get("html_url", ""), "version": tag,
+                "repo": name, "path": app["path"], "release": rel.get("html_url", ""), "version": tag,
                 "download": asset["browser_download_url"],
                 "enaga": text(manifest["enaga"]), "abi": info["abi"], "own": own,
                 "screen": screen,
