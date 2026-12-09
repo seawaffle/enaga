@@ -63,6 +63,7 @@ const config: Config = {
       items: [
         { to: '/docs/users/', label: 'For users', position: 'left', activeBaseRegex: '/docs/(users/)?($|intro|users)' },
         { to: '/docs/developers/', label: 'For developers', position: 'left', activeBaseRegex: '/docs/developers/' },
+        { href: 'pathname:///enaga/try/', label: 'Try', position: 'left' },
         { href: 'pathname:///enaga/apps/', label: 'Apps', position: 'left' },
         { href: 'pathname:///enaga/connect/', label: 'Connect', position: 'left' },
         { href: 'https://github.com/seawaffle/enaga', label: 'GitHub', position: 'right' },

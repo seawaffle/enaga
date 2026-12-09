@@ -4418,3 +4418,30 @@ code layout for L1P under "The caches". roadmap.md records step 1 done with the 
 
 The user's decisions: the app interface freezes (1.0) after step 3's card and library work, card first; cl6x stays
 optional, with GCC's cost stated plainly; no compatibility shims for older ABIs before 1.0 (revisited after it).
+
+### The Try page: apps in the browser, without a unit (2026-12-09)
+
+The user's decision: the stand-in host compiled to WebAssembly goes on the site as a Try page, before Apps and Connect
+in the header. It offers every app on the Apps page, and each app there links to it.
+
+- **The module** (`runtime/host/web.cpp`, `tools/web.py`): the app's sources, the DSP library, the stand-in host and
+  the firmware's text drawing, by Emscripten. A 128-frame call of an AudioWorklet runs two of Enaga's blocks, each with
+  a main-loop pass after it, so it needs no shared memory and none of the headers GitHub Pages can't send. `test_web`
+  holds it to g++'s build of the same sources, bit for bit. Against the emulated unit: the tone example is exact, the
+  synth about -65 dB apart, growing slowly (the g++ build differs the same way; the cause wasn't found).
+- **Other people's apps** are published as C6000 packages, so their source has to be compiled: `tools/web.py
+  --published`, after `catalogue.py` in `site.yml`, takes each listed app's repository at its release's tag. So the
+  2026-12-03 rule that the job builds nothing no longer holds, though authors still do nothing and nobody approves
+  anything. The compiling is a job of its own with read access only and no credentials kept in the checkout; it runs
+  nothing of a repository and passes on only `-D` flags. Each app has a time limit, and one that fails stays on the
+  Apps page without its link (`web_skipped` in `index.json`). In the page a module can reach only what `engine.mjs`
+  gives it: a log, MIDI out (dropped) and stopping.
+- **An app whose source isn't one folder** can't be guessed: STRATA's script merges `core`, `dsp` and `app`.
+  `catalogue/web.json` names such folders. A manifest field would let authors say it themselves, but the released
+  SDKs' `release_app.py` refuses fields it doesn't know, so that waits for a release.
+- **The page** (`website/static/try/`) uses the Connect page's panel. `?app=FOLDER` picks an app; coming from the Apps
+  page it starts by itself where the browser allows sound already, else on Start.
+- **Not there**: audio input, MIDI, USB outputs, the load (a PC is many times faster), saved files between visits. A
+  worker job runs to its end at once, so a long one interrupts the sound.
+- **Frames**: the app draws every 50 ms, as on a unit, but the browser runs audio in batches, so some arrive 25 or
+  76 ms apart.

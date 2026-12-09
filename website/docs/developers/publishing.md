@@ -6,7 +6,7 @@ title: Publishing an app
 
 <!-- SPDX-License-Identifier: MIT -->
 
-The [Apps page](pathname:///enaga/apps/) lists apps their authors publish on GitHub. Nobody at Enaga builds,
+The [Apps page](pathname:///enaga/apps/) lists apps their authors publish on GitHub. Nobody at Enaga
 approves or reviews them. You release your app from your own repository, and the page picks up each new release by
 itself within about six hours.
 
@@ -113,6 +113,21 @@ the browser, and its
 **Download** link goes to your release. An app that doesn't pass isn't listed, and the reason is in the page's
 list file, [`apps/builds/index.json`](pathname:///enaga/apps/builds/index.json), under `skipped`. Look for your
 repository's name there if your app doesn't appear.
+
+## The Try page
+
+The page's job also compiles each listed app from its source, at the release's tag, to WebAssembly, and the
+[Try page](pathname:///enaga/try/) plays it in the browser with no unit. You have nothing to attach. The whole folder
+named by `path` is built, as `build_app.py` builds it, so this works by itself when that folder builds as it is in
+the repository. If your own script puts the source together first, name the folders it takes in Enaga's
+[`catalogue/web.json`](https://github.com/seawaffle/enaga/blob/main/catalogue/web.json) with a pull request.
+
+- The compiler is Clang, with the newest Enaga headers: C6000 inline assembly and intrinsics don't compile, and
+  neither does an app that needs a build script of its own or switches stacks. Of the manifest's `build` flags, only GCC's `-D` ones are used.
+- An app that doesn't compile stays on the Apps page without its Try link. The list file gives the reason, under
+  `web_skipped`.
+- To try your app this way yourself, with Emscripten installed, run this in a clone of Enaga:
+  `python3 -B tools/web.py ~/my-app --serve`.
 
 ## Which releases of Enaga it runs on
 

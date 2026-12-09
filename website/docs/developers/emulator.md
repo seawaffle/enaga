@@ -32,6 +32,11 @@ It builds the firmware and your app, puts them on a fresh card image with any `-
 Ctrl-C stops it. The emulator runs the synth example at about 0.8 times real speed on a current PC, so a heavy
 app breaks up.
 
+**Without the emulator**, `python3 -B tools/web.py ~/my-synth --serve` compiles the app to WebAssembly with
+[Emscripten](https://emscripten.org) and plays it on this site's [Try page](pathname:///enaga/try/), served from your
+computer. It takes `--file` too. Nothing of the unit is emulated there, so a heavy app plays smoothly, and its load
+isn't shown.
+
 ## Scripted runs
 
 `./enaga emulate` (`tools/emulate.py`) runs an app for a while, plays scripted key presses and knob turns, and saves

@@ -168,6 +168,7 @@ class Listing(unittest.TestCase):
         self.assertEqual(sorted(app["builds"]), ["0.5.0", "0.6.0"])
         self.assertEqual((app["author"], app["licence"], app["source"]),
                          ("someone", "MIT", "https://github.com/someone/grains/tree/v1.0.0"))
+        self.assertEqual((app["repo"], app["path"]), ("someone/grains", "."))      # tools/web.py builds from these
         self.assertEqual(files[app["builds"]["0.5.0"]["file"]], package())
         self.assertEqual(files[app["screen"]], PNG)
         self.assertEqual(app["download"], "dl://someone/grains/GRAINCLOUD.ENA")

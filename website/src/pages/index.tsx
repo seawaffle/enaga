@@ -64,7 +64,7 @@ export default function Home(): ReactNode {
             Plug the unit in by USB and open the <Link to="pathname:///enaga/apps/">Apps</Link> page in Chrome or
             Edge. Try an app straight from the page, or install it to the card.{' '}
             <Link to="pathname:///enaga/connect/">Connect</Link> shows the unit's screen and lets you play it from the
-            computer.
+            computer. No unit yet? <Link to="pathname:///enaga/try/">Try</Link> the apps in the browser.
           </p>
         </div>
         <div>

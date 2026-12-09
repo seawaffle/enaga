@@ -534,7 +534,7 @@ enaga_host_t make() {
     return h;
 }
 
-const enaga_host_t g_host = make();
+enaga_host_t g_host = make();
 
 }  // namespace
 
@@ -546,6 +546,7 @@ const enaga_host_t &host() { return g_host; }
 }
 
 namespace testing {
+enaga_host_t &host_table() { return g_host; }        // for web.cpp, to fill in what a page has
 const std::vector<std::string> &logged() { return g_logged; }
 const std::vector<std::vector<uint8_t>> &midi_sent() { return g_midi; }
 void clear_host() {

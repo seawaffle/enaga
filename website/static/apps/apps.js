@@ -74,6 +74,10 @@
         (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.ceil(bytes / 1024) + " KB") +
         "), written to /ENAGA/DATA/" + app.folder + " on Install. Files already there are kept.";
     }
+    if (app.web) {                             /* a module for the Try page (tools/web.py) */
+      q(".web").hidden = false;
+      q(".web").href = "../try/?app=" + encodeURIComponent(app.folder);
+    }
     q(".install").onclick = () => send(app, li, true);
     q(".try").onclick = () => send(app, li, false);
     $("list").appendChild(li);

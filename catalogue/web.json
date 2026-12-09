@@ -1,0 +1,6 @@
+{
+  "about": "Apps on the Apps page whose source isn't one folder that builds as it is: the folders to build for the Try page (tools/web.py), by repository and app. All their sources are built, and each is an include path.",
+  "sources": {
+    "Devko/STRATA": {"STRATA": ["core", "dsp", "app"]}
+  }
+}
