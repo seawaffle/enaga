@@ -4449,3 +4449,24 @@ in the header. It offers every app on the Apps page, and each app there links to
   worker job runs to its end at once, so a long one interrupts the sound.
 - **Frames**: the app draws every 50 ms, as on a unit, but the browser runs audio in batches, so some arrive 25 or
   76 ms apart.
+
+### The emulator's compiled code in Enaga's tools and tests (2026-12-09)
+
+`Emulation` (`tools/emulate.py`) now has the emulator compile hot guest code (its `blocks.py`), as `panel.py` already did
+through `stock_ui.py`. On by default; `ENAGA_COMPILED=0` or `compiled=False` turns it off, and the argument wins over the
+environment, so a test can ask for either.
+- **When:** the first round at 40,000,000 cycles, then each time the total has doubled, for code entered 2,000 times or
+  more, so short runs don't pay for the compiler. Checked after each slice of `run()` and each step of `run_to_block()`.
+- **If the host can't compile:** one notice, and the process doesn't try again; the runs stay correct, interpreted.
+- **`tests/run.py`** gives each file one host compiler at a time (`SMPLTREK_BLOCK_JOBS=1`).
+
+**Measured** (16 cores, smpltrek-re `21ed35b`):
+
+| Run | Off | On, empty cache | On, filled cache |
+|---|---:|---:|---:|
+| `tools/capacity.py`, all sizes | 79 s | 66 s | 18 s |
+| `./enaga test` | 238 s | 238 s | 223 s |
+
+`capacity.py --json` is byte-identical in all three. The suite gains little here: its longest file,
+`test_sdk`, sets the total and took 206 to 231 s in all three. `tests/test_compiled.py` plays the synth both ways and compares the CPU's state, the audio, the log, the screen
+and the inputs' blocks.
