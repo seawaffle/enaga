@@ -201,6 +201,13 @@ python3 -B -m unittest discover -s tests -v                           # one afte
     --get /ENAGA/DATA/SYNTH/LAST.SYN                                  # knob A 3 detents, switch off, the saved file
 ```
 
+The emulator compiles the code a run spends its time in to host code, with your C++ compiler. This is on by default and
+changes no result or guest cycle count, only how long a run takes: `tools/capacity.py` takes 18 s instead of 79 s. The
+first run of a new build is slower than later ones, while the cache fills. The cache is in the emulator checkout's
+`work/emulator/blocks`; nothing empties it, so it grows as builds change, and it can be deleted at any time. To turn
+compiling off, set `ENAGA_COMPILED=0`, or in Python pass `Emulation(..., compiled=False)`. Runs with `--cache` are always
+interpreted from the cycle they count from.
+
 To play an app live, with the display, every control and the sound in a browser, run it in the emulator's web
 panel:
 

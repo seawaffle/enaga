@@ -7,9 +7,10 @@
 
 Each file runs as `python3 -B -m unittest <file>` in tests/ (as discover runs them), with ENAGA_BUILD set to
 build/test-runs/<file>/ so that no two write the same firmware, app or card files, and its output goes to
-build/test-runs/<file>.log. The environment is passed on otherwise (ENAGA_EMULATOR, a TI compiler's path). Files
-start longest first, by the times of the last run (build/test-runs/times.json). A file passes when its process
-exits 0; a failing file's log is printed at the end.
+build/test-runs/<file>.log. Each compiles the emulator's hot code with one host compiler at a time
+(SMPLTREK_BLOCK_JOBS=1, unless it is set): the files already fill the cores. The environment is passed on otherwise
+(ENAGA_EMULATOR, ENAGA_COMPILED, a TI compiler's path). Files start longest first, by the times of the last run
+(build/test-runs/times.json). A file passes when its process exits 0; a failing file's log is printed at the end.
 """
 import argparse
 import json
@@ -33,7 +34,7 @@ TIMES = RUNS / "times.json"
 def run_file(name):
     """(name, exit code, seconds, summary) for one test file."""
     log = RUNS / f"{name}.log"
-    env = dict(os.environ, ENAGA_BUILD=str(RUNS / name))
+    env = {"SMPLTREK_BLOCK_JOBS": "1", **os.environ, "ENAGA_BUILD": str(RUNS / name)}
     start = time.monotonic()
     with log.open("w") as out:
         code = subprocess.run([sys.executable, "-B", "-m", "unittest", name], cwd=HERE, env=env,

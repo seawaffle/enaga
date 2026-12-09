@@ -19,10 +19,14 @@ before that block whatever its audio() costs, and the report's inputs say the bl
 In Python, `Emulation` does the same step by step: run(cycles), key(key, down), turn(encoder, detents),
 power_off() (the app's stop() runs, as when the unit is switched off) and card_file(path). With keep_audio=True
 it collects the audio as it runs (the emulator itself keeps only the last 0.68 s): `audio_wav()` gives it as a WAV.
+
+The emulator compiles the code a run spends its time in, with the host's C++ compiler, and keeps it in its work folder
+for later runs. Guest cycles and results are the same without it: ENAGA_COMPILED=0, or Emulation(compiled=False).
 """
 import argparse
 import importlib.util
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -48,9 +52,12 @@ POWER_PIN = (3, 0)                         # the POWER key, low while pressed
 BLOCK_FRAMES = 64                          # include/enaga/abi.h: ENAGA_BLOCK_FRAMES
 AUDIO_INTERRUPT = 8                        # firmware/include/kernel.h: IRQ_AUDIO, the audio block's interrupt
 BLOCK_CYCLES = 496_000                     # an audio block at 372 MHz (1.33 ms)
+COMPILE_CYCLES = 40_000_000                # the first compile round; the next each time the cycles have doubled
+COMPILE_HEAT = 2000                        # how often code must have been entered to be compiled
 
 
 _packages = {}                                # output folder: (app, name, cl6x or not) built there last, package
+_compile_failed = False                       # the host couldn't compile guest code: not tried again in this process
 
 
 def turn(emu, encoder, detents, phase_ms=3):
@@ -79,7 +86,9 @@ class Emulation:
     BOOTLOADER_NAME_AT = 0xC70A8BA0
 
     def __init__(self, app_dir=None, name=None, card_files=None, bootloader_file="SmplTrek.bin", card_mib=4,
-                 keep_audio=False):
+                 keep_audio=False, compiled=None):
+        """compiled: whether hot guest code is compiled to host code (the results are the same); by default yes,
+        unless ENAGA_COMPILED=0."""
         paths.use_emulator()
         from cpu import CPU
         import card
@@ -107,6 +116,10 @@ class Emulation:
         if files:
             image = card.make(WORK / "emulate" / "card.img", card_mib, "fat", files).read_bytes()
         self.cpu = CPU()
+        self.compiled = os.environ.get("ENAGA_COMPILED") != "0" if compiled is None else compiled
+        self.compile_at = COMPILE_CYCLES
+        if self.compiled:
+            self.cpu.blocks(True, heat=True)
         self.cpu.enable_board(profile=1)
         self.cpu.map(0xC0000000, 0x8000000, 7)
         entry = self.cpu.load_elf(self.firmware["elf"], map_allocations=False)
@@ -124,6 +137,24 @@ class Emulation:
         self.audio_slot = None                    # the slot (0 left, 1 right) of the first word kept
         self.audio_seen = 0                       # words transmitted so far
         self.audio_lost = 0                       # words the emulator's ring dropped before they were collected
+
+    def compile_hot(self):
+        """Compiles the code that has run most, when a round is due (run() and run_to_block() call it as they go).
+        The emulator interprets whatever isn't compiled, so a host that can't compile is only slower."""
+        global _compile_failed
+        if not self.compiled or _compile_failed:
+            return
+        cycles = self.cpu.state()["cycles"]
+        if cycles < self.compile_at:
+            return
+        self.compile_at = 2 * cycles
+        try:
+            import blocks
+            blocks.compile_blocks(self.cpu, COMPILE_HEAT)
+        except Exception as error:                # no compiler, a failed build, a full disk
+            _compile_failed = True
+            print(f"emulate: guest code not compiled, so runs are slower: {error or type(error).__name__}",
+                  file=sys.stderr)
 
     def drain_audio(self):
         """Collects the slot words transmitted since the last call (run() calls it every slice when keep_audio)."""
@@ -178,6 +209,7 @@ class Emulation:
                 state = self.cpu.run_until(2 * BLOCK_CYCLES, interrupt=AUDIO_INTERRUPT)
                 if state["status"] not in ("stopped", "budget"):
                     raise RuntimeError(f"stopped: {state['status']} at {state['pc']:#010x}")
+                self.compile_hot()
                 if state["status"] == "stopped" and self.word("audio_blocks") == target:
                     break
             if self.keep_audio:
@@ -277,6 +309,7 @@ class Emulation:
                 if state["status"] != "budget":
                     error = f"stopped: {state['status']} at {state['pc']:#010x}"
                     break
+                self.compile_hot()
         except CoreFault as fault:
             error = str(fault)
         return dict(error=error, host_seconds=time.perf_counter() - start, cycles=self.cpu.state()["cycles"])
