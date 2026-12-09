@@ -15,6 +15,15 @@ source. Enaga's own apps, Synth and Sampler, are by the Enaga project; the rest 
 write only to its own folder and to `/SAMPLES` and `/RECORD` (below), but while it runs it has the whole unit, so
 install apps from people you trust.
 
+## Without a unit
+
+**Try it out in the browser**, beside each app, plays it on the [Try page](pathname:///enaga/try/): the app's own
+code on a drawing of the unit, with its screen, lights and sound. Click the keys and pads or use the computer's
+keyboard, and add WAV files of your own to its card. There's no audio input, MIDI or USB audio there, and what an app
+saves is gone when it restarts. It doesn't show how heavy an app is for a unit either.
+
+## On the unit
+
 You need:
 - Chrome or Edge on a computer. The page talks to the unit with Web MIDI, which Safari and Firefox don't offer for
   this.

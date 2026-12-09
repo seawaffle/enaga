@@ -1,6 +1,9 @@
 # The site, https://seawaffle.github.io/enaga/: the Apps page's list (tools/catalogue.py: the apps their authors
-# publish on GitHub, found by the topic enaga-app, checked and copied; nothing is built), then website/ built by
-# Docusaurus around it and published to GitHub Pages. On pushes to main that change the site or the list's tools,
+# publish on GitHub, found by the topic enaga-app, checked and copied), each app's source compiled to WebAssembly for
+# the Try page (tools/web.py), then website/ built by Docusaurus around them and published to GitHub Pages. The
+# authors' source is compiled in a job of its own, which can only read this public repository and never runs any of
+# it; an app that doesn't compile is left off the Try page. On pushes to main that change the site, its tools or what
+# the Try page's modules are built from,
 # every six hours (so a new app or version appears without anyone here doing anything), by hand, and when
 # release.yml has published a release (it starts this on main). The repository's Settings > Pages must have GitHub
 # Actions as its source. onBrokenLinks is 'throw', so a stale link between guide pages fails the build instead of
@@ -10,31 +13,55 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["website/**", "catalogue/**", "tools/screen/**", "tools/catalogue.py", "tools/enaga_app.py", ".github/workflows/site.yml"]
+    paths: ["website/**", "catalogue/**", "tools/screen/**", "tools/catalogue.py", "tools/enaga_app.py", "tools/web.py",
+            "include/**", "runtime/**", "firmware/hal/gfx.c", ".github/workflows/site.yml", ".github/actions/**"]
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
+  apps:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Find the published apps
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/catalogue.py site website/static/apps/builds
+
+      - uses: ./.github/actions/emscripten
+
+      - name: Build the apps for the Try page
+        run: python3 -B tools/web.py --published website/static/apps/builds
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apps
+          path: website/static/apps/builds
+          retention-days: 1
+
+  build:
+    needs: apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: apps
+          path: website/static/apps/builds
 
       - uses: actions/setup-node@v7
         with:
@@ -60,6 +87,9 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

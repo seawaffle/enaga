@@ -13,6 +13,7 @@ pads, keys, knobs, screen and audio, and keeps running if the app crashes.
 - **For users:** install Enaga with the unit's own SYSTEM UPDATE, then add apps from this site's
   [Apps page](pathname:///enaga/apps/) or by copying them to the card. Going back to Sonicware's firmware is the
   same update with their file ([Going back](./users/going-back.md)).
+- **Without a unit:** the [Try page](pathname:///enaga/try/) plays the apps in your browser.
 - **For developers:** an app is one C++ class, built with the SDK and compiler that come with each release. You
   can send a build straight to the unit over USB and see it run in a second or two
   ([Your first app](./developers/first-app.md)).

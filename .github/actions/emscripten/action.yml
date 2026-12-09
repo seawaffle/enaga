@@ -1,0 +1,22 @@
+# Emscripten, for the Try page's modules (tools/web.py) and their tests: the pinned release, cached. Sets EMSDK.
+name: Emscripten
+description: Install the pinned Emscripten and set EMSDK
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: ~/emsdk
+        key: emsdk-7.0.4-ubuntu-24.04
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rm -rf ~/emsdk
+        git clone --depth 1 --branch 7.0.4 https://github.com/emscripten-core/emsdk ~/emsdk
+        ~/emsdk/emsdk install 7.0.4
+        ~/emsdk/emsdk activate 7.0.4
+
+    - shell: bash
+      run: echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
