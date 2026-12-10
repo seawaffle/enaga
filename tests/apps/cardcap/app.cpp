@@ -147,12 +147,13 @@ private:
             for (uint32_t k = sizeof header_; k < kChunk; k++) first_[k] = chunk_[k];
             data = first_;
         }
-        if (file_.write<&CardCap::wrote>(data, kChunk, this) != ENAGA_FILE_OK) { writing_ = false; fail("B4 PREP WRITE FAILED"); }
+        piece_ = file_bytes_ - written_ < kChunk ? file_bytes_ - written_ : kChunk;
+        if (file_.write<&CardCap::wrote>(data, piece_, this) != ENAGA_FILE_OK) { writing_ = false; fail("B4 PREP WRITE FAILED"); }
     }
     void wrote(int32_t result) {
         writing_ = false;
-        if (result != int32_t(kChunk)) { fail("B4 PREP WRITE SHORT"); return; }
-        written_ += kChunk;
+        if (result != int32_t(piece_)) { fail("B4 PREP WRITE SHORT"); return; }
+        written_ += piece_;
     }
 
     // ---- RUN ----
@@ -266,7 +267,7 @@ private:
     enaga::files::File file_;
     bool writing_ = false;
     int prep_file_ = 0;
-    uint32_t written_ = 0, file_started_ = 0, now_ = 0;
+    uint32_t written_ = 0, piece_ = 0, file_started_ = 0, now_ = 0;
     uint8_t chunk_[kChunk], first_[kChunk];
     uint8_t header_[enaga::wav::Writer::header_bytes] = {};
     uint8_t *rings_[kFiles] = {}, *record_rings_[kMaxRecord] = {};

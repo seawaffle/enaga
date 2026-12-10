@@ -526,11 +526,12 @@ An open file, closed when the object goes. Not copyable. At most `ENAGA_FILES_OP
 
 A **stream** plays a file into `audio`, or records one from it, through a ring buffer the app gives. Enaga keeps a
 playback ring topped up, and a recording ring drained to the card, in the main loop; in `audio` the app reads or
-writes the ring, which never waits. Measured on a unit (benchmark B4, unit session 20): 16 playback streams of
-16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; a stream is ready about 11 ms after
-`open` with a 64 KiB ring, 40 ms with 256 KiB. With recordings (256 KiB rings, unit session 21): 8 playing with 4
-24-bit stereo recordings, or 8 16-bit recordings alone, lost nothing; 8 playing with 8 recording did (see
-`wav::Writer`).
+writes the ring, which never waits. Measured on a unit (benchmark B4, unit session 26): 16 playback streams of
+16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; one stream is ready about 8 ms after
+`open` with a 64 KiB ring, 16 opened together in 130 ms (450 ms with 256 KiB). With recordings (256 KiB rings): 8
+playing with 8 16-bit or 4 24-bit stereo recordings lost nothing. **A heavy `audio` leaves the card less time,** since
+the main loop moves its data: with `audio` at 80 % of the block, 8 playing had no underruns, but 16 did, and 8 playing
+with 2 recording had underruns and lost frames.
 
 **`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (16) per app, besides
 the 16 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
@@ -593,9 +594,9 @@ file rendered faster than real time (a resampled sample, a bounced pattern). The
 is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When it is full, the frames that do not
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
-one of the app's 16 streams. On a unit (benchmark B4, unit session 21), with 256 KiB rings: four 24-bit stereo
-recordings with eight files playing, or eight 16-bit recordings alone, lost nothing; eight 16-bit recordings
-with eight files playing lost about a third of their frames. One file alone writes at about 2,450 KiB/s. Open
+one of the app's 16 streams. On a unit (benchmark B4, unit session 26), with 256 KiB rings: four 24-bit stereo
+recordings, or eight 16-bit ones, with eight files playing lost nothing; with `audio` at 80 % of the block, two
+16-bit ones with eight files playing lost a sixth of their frames. One file alone writes at about 2,580 KiB/s. Open
 streams cost the audio path nothing; frames the card can't take in time are counted in `frames_lost()`.
 
 ```cpp
@@ -1538,19 +1539,16 @@ get:
 | `Chorus`, stereo | 4,628 | 0.9 % | 15,088 |
 | `Reverb`, stereo | 14,455 | 2.9 % | 31,927 |
 | `Compressor`, stereo | 3,913 | 0.8 % | 17,699 |
-| `Eq`, stereo (four bands) * | 2,900 | 0.6 % | 10,804 |
-| `Flanger`, stereo * | 4,241 | 0.9 % | 14,963 |
-| `Phaser`, stereo, 4 / 8 stages * | 5,714 / 7,674 | 1.2 % / 1.5 % | 9,532 / 16,252 |
-| `Tremolo`, stereo * | 1,422 | 0.3 % | 14,431 |
-| `Saturator`, stereo * | 4,091 | 0.8 % | 23,565 |
+| `Eq`, stereo (four bands) | 2,906 | 0.6 % | 10,809 |
+| `Flanger`, stereo | 5,217 | 1.1 % | 15,735 |
+| `Phaser`, stereo, 4 / 8 stages | 5,734 / 7,682 | 1.2 % / 1.5 % | 9,552 / 16,332 |
+| `Tremolo`, stereo | 1,422 | 0.3 % | 14,431 |
+| `Saturator`, stereo | 4,285 | 0.9 % | 23,737 |
 | `Limiter`, stereo | 6,331 | 1.3 % | 16,138 |
 | `Bitcrusher`, stereo | 567 | 0.1 % | 5,891 |
 | `enaga_tanh_buffer` (saturation) | 1,788 | 0.4 % | 11,380 |
 | `Resampler`, 64 outputs of one channel | 12,818 | 2.6 % | 32,917 |
 | `enaga_float_to_int16` | 305 | under 0.1 % | 2,570 |
-
-\* Emulator figures (`tools/bench.py`); the unit's are to come. The emulator charges nothing for a cache miss, so
-these effects' unit figures should be close (they hold little memory), but the delay-line ones will be a little higher.
 
 - **The library is always cl6x's build**, whether or not you have cl6x installed. Its block functions are the
   fast path for every app.
@@ -1561,8 +1559,8 @@ these effects' unit figures should be close (they hold little memory), but the d
 - **The `Resampler` is for converting a sample when it's loaded.** Each output takes 128 multiply-adds, so a stereo
   44.1 kHz stream through it in `audio` costs about 26,000 cycles a block (5 %). To play a sample at another rate
   in `audio`, use `SamplePlayer`'s interpolation: about 1,500 cycles a block in stereo. For a long file from the
-  card, `wav::StreamPlayer` does the same on the frames as they come: about 3,500 cycles a block for stereo,
-  reading and converting included (emulator).
+  card, `wav::StreamPlayer` does the same on the frames as they come: about 0.8 % of the block for stereo,
+  reading and converting included.
 
 **Per-sample calls in a GCC loop,** cycles for 64 of them: `enaga_sin` 4,929, `enaga_tanh` 12,039,
 `enaga_biquad_step` 871, `enaga_envelope_step` 1,368, a float division 1,330. The C library's `std::sin`,
@@ -1593,7 +1591,8 @@ these effects' unit figures should be close (they hold little memory), but the d
   18,451, mixing 15,012, the master 12,679, the chorus 5,754, recording 2,332.
 
 **Around the audio:**
-- **Card streams:** 16 playing at once; 8 playing beside 4 24-bit stereo recordings ("Streams").
+- **Card streams:** 16 playing at once; 8 playing beside 8 16-bit or 4 24-bit stereo recordings; fewer when
+  `audio` takes most of the block ("Streams").
 - **USB audio:** Multitrack recording on a computer adds about 3 % of the block; four pads held, about 0.2 %.
 
 ### The caches

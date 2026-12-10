@@ -4585,3 +4585,36 @@ transfer; the 309 good reads were single sectors, by the CPU. `SD 23 MHZ` follow
   the CPU, the clock not blamed for it; the registers kept for STATUS.
 - **Test:** `tests/test_sd_dma.py` blocks the channel (its queue's transfer controller has no power), which gives the
   unit's symptoms with the old driver, for reads and for writes.
+
+### Unit session 26: the card by EDMA works (2026-12-09 to 10)
+
+Build `4219aff` against `1b5b26b` (before EDMA). `SD_BUS KHZ 46500 HIGH_SPEED 1 DMA 1` all session, `SD_DMA_FAULT` nine
+zeros, no card error in 9 hours, every copied file identical. Clearing ER is the only change to how a transfer is set
+up since `d0f12bf`, which supports the stale-event explanation; ER itself was never read while it failed.
+
+| B4 run | Underruns before | after | Frames lost before | after |
+|---|---:|---:|---:|---:|
+| 8 playing, 8 recording 16-bit | 20,650 | 0 | 1,113,688 | 0 |
+| 8 `StreamPlayer`, 4 recording 24-bit | 10,474 | 0 | 199,942 | 0 |
+| callback at 80 %: 8 playing | 34,246 | 0 | 0 | 0 |
+| callback at 80 %: 16 playing | 148,090 | 95,417 | 0 | 0 |
+| callback at 80 %: 8 playing, 2 recording 16-bit | 38,363 | 43,552 | 1,717,782 | 342,230 |
+| callback at 80 %: 8 playing, 4 recording 24-bit | 41,092 | 52,520 | 3,663,474 | 2,522,559 |
+| callback at 80 %: 8 `StreamPlayer`, 2 recording | 111,387 | 53,215 | 660,694 | 419,147 |
+
+The other 16 runs were clean on both builds.
+
+- **USB DRIVE:** 24.6 MB read in 4.04 s (from 4.21), written in 10.9 s (from 14.3). The card's share of a read fell
+  from 3.7 s to 2.3 s, but USB and the computer set the read's time.
+- **Still short with a heavy callback.** Not measured why. Likely: the main loop starts each card command, waits for it
+  and copies the data on, and at 80 % it runs only between callbacks, so each 8 KiB read (`FILES_CHUNK`) spends most
+  of its time waiting for the main loop. Bigger reads for big rings would be the first thing to try. No run was made
+  between an idle callback and 80 %, so where it starts isn't known.
+- **`StreamPlayer`:** 8 of them load 7.7 % of the block, about 0.8 % each, reading included.
+- **New effects (B1, cl6x):** within 1 % of the emulator, except the flanger (5,217 against 4,241) and the saturator
+  (4,285 against 4,091). api.md's table has the unit's figures.
+- **`call_packed8_warm`** 1,157, as `call_packed8` (1,158): the 6 cycles a call over the emulator aren't a cold start.
+- **The 4 audio overruns** in STATUS came with the crash script's deliberate crash and hang (3, 4 and 15 in earlier
+  sessions).
+- **B4 never kept its files:** it wrote whole 64 KiB chunks past the size it then looked for. Fixed.
+- 7 of 7 scripts passed, the synth sounded clean, and `apps` listed every app.

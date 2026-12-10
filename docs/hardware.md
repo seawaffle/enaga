@@ -486,7 +486,8 @@ direction, and after unplugging and replugging under CHECK it enumerates again a
 for identification, then 23 MHz with a 4-bit bus; then CMD6 switches the card to high speed and the clock goes to
 46.5 MHz, if the card's first 8 sectors read the same there as by the CPU at 23 MHz (otherwise, or after any error at
 46.5 MHz, the card is initialised again and stays at 23 MHz). The stock firmware asks for high speed but in practice
-stays at 23.25 MHz, so 46.5 MHz on this board is first tried by Enaga (unit session 26). SDSC and SDHC cards are
+stays at 23.25 MHz, so 46.5 MHz on this board was first tried by Enaga: it works on the unit (session 26: 1.5 million sectors read and
+750,000 written without an error). SDSC and SDHC cards are
 handled (`hal/mmcsd.c`). STATUS `SD_BUS` gives the clock, whether EDMA is in use and the sectors it moved.
 MMCST0 clears on read, and an error (TOUTRD, TOUTRS, CRCWR, CRCRD, CRCRS) can come in the same read as
 the DATDNE, DRRDY or DXRDY being waited for, so a data-phase wait fails when any error bit came with its flag;
@@ -514,9 +515,10 @@ moved by the CPU.
 
 **The first version never worked on a unit (2026-12-09, build `d0f12bf`):** every EDMA read timed out with MMCST0 DRRDY
 and TRNDNE set and no DATDNE, so multi-sector reads failed after 500 ms each while the CPU's single-sector reads
-worked. The likely cause, **unconfirmed**: ER latches events of channels that are off, so a read by the CPU leaves
+worked. The likely cause: ER latches events of channels that are off, so a read by the CPU leaves
 event 16 set, and the channel takes it as its first transfer, before there is data. ER is now cleared (ECR) before
-each transfer; the stock firmware, which never reads by the CPU, doesn't need to.
+each transfer, the only change to how a transfer is set up, and with it EDMA works on the unit (session 26, `4219aff`:
+no fault in 1.4 million sectors read and 750,000 written). ER itself wasn't read while it failed; the stock firmware, which never reads by the CPU, doesn't need to.
 
 **When EDMA fails:** at start-up the first 8 sectors must read the same by EDMA as by the CPU. A read that fails
 without a bus error (CRC, TOUTRD) is done again by the CPU, and a write whose EDMA hasn't moved anything in 50 ms has
