@@ -4568,3 +4568,20 @@ link of up to 300 characters, which the catalogue copies and the Apps page shows
 package and nothing in Enaga's menu: an app that needs to explain itself on the unit does it on its own screens.
 `tools/enaga_app.py` refuses other schemes, spaces and hosts without a dot, so a manifest can't put a `javascript:`
 link on the page.
+
+### The SD card's EDMA failed on the unit; the CPU takes over (2026-12-09)
+
+Build `d0f12bf`, flashed before session 26: USB DRIVE at about 1 KB/s with `CARD ERRORS`. STATUS had `DMA_READ 0`, 308 of
+617 reads failed (-4, MMCST0 1410, 500 ms each), and nothing written since start-up. EDMA had not completed one
+transfer; the 309 good reads were single sectors, by the CPU. `SD 23 MHZ` followed from it: the speed check read by EDMA.
+
+- **Two faults.** EDMA failed (the likely cause is in hardware.md, "SD card": an event a CPU read left latched; not
+  confirmed). And the fallback covered only a transfer whose data was done but whose EDMA wasn't, so this kind was
+  tried again for ever.
+- **Not the bootloader's settings:** the same image through the real bootloader on the emulator moves data by EDMA.
+- **Why the tests passed:** the emulator raises the card's events only for a command with DMATRIG, so a CPU read leaves
+  none behind.
+- **Now:** ER cleared before each transfer; EDMA checked against the CPU's bytes at start-up; any EDMA fault handed to
+  the CPU, the clock not blamed for it; the registers kept for STATUS.
+- **Test:** `tests/test_sd_dma.py` blocks the channel (its queue's transfer controller has no power), which gives the
+  unit's symptoms with the old driver, for reads and for writes.
