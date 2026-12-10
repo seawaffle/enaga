@@ -15,6 +15,8 @@
 //    (" L800" on their RUN line), as a heavy app's callback would take it. The runs marked " SP" play through
 //    wav::StreamPlayer instead, converted from 44.1 kHz to 48 kHz, into a scratch buffer (not the output: the
 //    files are a test pattern).
+//    " W" (tests/apps/cardload's runs): the streams start at byte 44, as a WAV file's samples do, so no read of 8 KiB
+//    ends on a sector. GAP on the LOAD line: the longest time between two update() calls, in ms.
 // Lines start "B4 "; "B4 done" at the end. Nothing is written outside the app's own folder.
 // With SMALL.TXT in that folder (the emulator's check), files of 1 s and runs of 2 s instead.
 #include <enaga/app.hpp>
@@ -29,8 +31,23 @@ constexpr int kFiles = 16;
 constexpr uint32_t kChunk = 64u * 1024u;
 constexpr int kMaxRecord = 8;
 
-// burn: audio() spins to this load, per mille; player: the playback through wav::StreamPlayer
-struct Run { int play; uint32_t ring; int record; int bits; uint32_t burn = 0; bool player = false; };
+// burn: audio() spins to this load, per mille; player: the playback through wav::StreamPlayer; wav: streams from byte 44
+struct Run { int play; uint32_t ring; int record; int bits; uint32_t burn = 0; bool player = false, wav = false; };
+#ifdef CARD_LOAD                                         // tests/apps/cardload
+const Run kRuns[] = {
+    {16, 1u << 18, 0, 16, 0, false, true}, {8, 1u << 18, 8, 16, 0, false, true},
+    {8, 1u << 18, 0, 16, 500, false, true}, {16, 1u << 18, 0, 16, 500, false, true},
+    {8, 1u << 18, 2, 16, 500, false, true}, {8, 1u << 18, 4, 24, 500, false, true},
+    {8, 1u << 18, 0, 16, 650, false, true}, {16, 1u << 18, 0, 16, 650, false, true},
+    {8, 1u << 18, 2, 16, 650, false, true}, {8, 1u << 18, 4, 24, 650, false, true},
+    {8, 1u << 18, 0, 16, 800, false, true}, {16, 1u << 18, 0, 16, 800, false, true},
+    {8, 1u << 18, 2, 16, 800, false, true}, {8, 1u << 18, 4, 24, 800, false, true},
+    {8, 1u << 18, 0, 16, 800},                           // as session 26 measured it: from the file's start
+    {8, 1u << 16, 0, 16, 800, false, true},              // small rings: reads of 16 KiB at most
+    {16, 1u << 16, 0, 16, 500, false, true},
+    {8, 1u << 18, 2, 16, 650, true},
+};
+#else
 const Run kRuns[] = {
     {1, 1u << 16, 0, 16}, {2, 1u << 16, 0, 16}, {4, 1u << 16, 0, 16}, {8, 1u << 16, 0, 16},
     {12, 1u << 16, 0, 16}, {16, 1u << 16, 0, 16}, {16, 1u << 18, 0, 16},
@@ -42,6 +59,7 @@ const Run kRuns[] = {
     // Through wav::StreamPlayer, 44.1 kHz to 48 kHz: its cost shows in the load.
     {8, 1u << 18, 0, 16, 0, true}, {8, 1u << 18, 4, 24, 0, true}, {8, 1u << 18, 2, 16, 800, true},
 };
+#endif
 constexpr int kRunCount = int(sizeof kRuns / sizeof kRuns[0]);
 
 inline uint32_t tscl() {
@@ -91,6 +109,7 @@ public:
     }
 
     void update(uint32_t now) override {
+        if (phase_ == running && now - now_ > gap_) gap_ = now - now_;
         now_ = now;
         if (phase_ == prep) prep_step();
         else if (phase_ == starting) start_step();
@@ -162,7 +181,7 @@ private:
         char path[96];
         for (int s = 0; s < r.play; s++) {
             name(path, folder_, 'F', s, ".WAV");
-            int32_t opened = r.player ? players_[s].open(path, rings_[s], r.ring) : streams_[s].open(path, 0, rings_[s], r.ring);
+            int32_t opened = r.player ? players_[s].open(path, rings_[s], r.ring) : streams_[s].open(path, r.wav ? 44 : 0, rings_[s], r.ring);
             if (opened != ENAGA_FILE_OK) { fail("B4 STREAM OPEN FAILED"); return; }
         }
         enaga::wav::Format format;
@@ -202,6 +221,7 @@ private:
         player_ = r.player;
         audio_on_ = true;
         run_started_ = now_;
+        gap_ = 0;
         phase_ = running;
     }
 
@@ -226,6 +246,7 @@ private:
         append(out, "K K"); append(out, uint32_t(r.record)); append(out, "x"); append(out, uint32_t(r.bits));
         if (r.burn) { append(out, " L"); append(out, r.burn); }
         if (r.player) append(out, " SP");
+        if (r.wav) append(out, " W");
         *out = 0;
         enaga::log(text);
         out = text;
@@ -236,6 +257,7 @@ private:
         out = text;
         append(out, "B4 LOAD "); append(out, load_avg); append(out, " "); append(out, load_max);
         append(out, " OVR "); append(out, enaga::audio_overruns() - overruns_at_start_);
+        append(out, " GAP "); append(out, gap_);
         *out = 0;
         enaga::log(text);
         if (++run_ == kRunCount) { phase_ = done; enaga::log("B4 done"); return; }
@@ -275,7 +297,7 @@ private:
     enaga::wav::StreamPlayer players_[kFiles];
     enaga::wav::Writer writers_[kMaxRecord];
     uint32_t ready_at_[kFiles] = {}, base_underruns_[kFiles] = {};
-    uint32_t opened_ = 0, ready_max_ = 0, run_started_ = 0, overruns_at_start_ = 0;
+    uint32_t opened_ = 0, ready_max_ = 0, run_started_ = 0, overruns_at_start_ = 0, gap_ = 0;
     int run_ = 0;
     volatile bool audio_on_ = false;
     volatile int playing_ = 0, recording_ = 0;

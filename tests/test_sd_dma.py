@@ -1,5 +1,6 @@
 """The SD driver when EDMA doesn't serve the card (firmware/hal/mmcsd.c), as on the unit on 2026-12-09: there every EDMA
-read timed out, 500 ms each, and the driver kept trying. The channel is blocked by giving it to transfer controller 1,
+read timed out, 500 ms each, and the driver kept trying (an event a read by the CPU left; the emulator models it since
+smpltrek-re 3ba1394). The channel is blocked by giving it to transfer controller 1,
 which has no power, so its events wait for ever. The CPU must take over after one failure, with nothing lost.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest discover -s tests -p test_sd_dma.py -v

@@ -11,7 +11,7 @@ on:
   workflow_call:
 
 env:
-  SMPLTREK_RE_REF: 21ed35b6c25a067572b3761e5ba2e86391c83d6a
+  SMPLTREK_RE_REF: 3271f4862c43c07b9e02228bc324d350451c6ea2
   CGT_VERSION: 8.5.0.LTS
   CGT_URL: https://dr-download.ti.com/software-development/ide-configuration-compiler-or-debugger/MD-vqU2jj6ibH/8.5.0.LTS/ti_cgt_c6000_8.5.0.LTS_linux-x64_installer.bin
   CGT_SHA256: 772511aa92dc36bd32622aad754c08797cefd8973bfd6c7bc1ceeb784955b37c

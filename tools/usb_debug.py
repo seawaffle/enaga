@@ -41,6 +41,7 @@ APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
 PROFILE = 14
 FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
 APPS = 19
+STREAM_READS = 20                              # unit session 27 only
 APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
@@ -178,6 +179,12 @@ class Client:
         for at in range(0, state["samples"], PEEK_MAX):
             out += self.peek(state["address"] + 4 * at, min(PEEK_MAX, state["samples"] - at))
         return out
+
+    def stream_reads(self, mode):
+        """How playback streams read the card: 0 8 KiB pieces, 1 8 KiB ending on a sector, 2 up to 32 KiB. For unit
+        session 27's build only."""
+        self.ask(STREAM_READS, bytes([mode]))
+        self.answer(STREAM_READS, lambda got: got)
 
     def apps(self):
         """The apps installed: [{"folder", "name", "crc"}], crc the package header's payload CRC-32 as 8 hex

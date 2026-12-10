@@ -1617,7 +1617,7 @@ goes for L1D at 16 KiB (one way of it), at a lower price.
 - **Within one block it's up to you.** Rings carved out of one allocation at power-of-two offsets line up again:
   allocate each on its own, or offset each by an odd number of 128-byte lines (1,056 floats is 33 lines).
 - **Code has a cache too (L1P).** Code run in sequence costs nothing extra, even past 32 KiB. A call into a function
-  L1P no longer holds costs about 23 cycles, and about 330 if L2 doesn't hold it either (unit sessions 24 and 25).
+  L1P no longer holds costs about 17 cycles, and about 310 if L2 doesn't hold it either (unit sessions 24 to 26).
   So keep an audio path's code together: a few larger functions called in turn, rather than calls spread over a lot
   of code each block.
 - Enaga's `Reverb` and `StereoDelay` stay well inside the budget below (measured with the synth example: about

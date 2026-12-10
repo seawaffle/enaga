@@ -22,6 +22,11 @@
  * began 44 bytes into a sector (a WAV header's room) cost the card a single-sector write each as well, and small
  * writes taking turns across files are what SD cards do slowest. */
 #define FILES_WRITE_CHUNK 32768u
+/* Playback reads as much at a time, for the same reason as seen from the main loop: it starts each card command, waits
+ * for it and stops it, between the app's audio callbacks, and a bigger read is fewer commands for the same data. Each
+ * ends where a chunk of the file does, or at least a sector: FatFs reads a partial sector apart, in a command of its
+ * own, and a WAV file's samples begin 44 bytes into one. */
+#define FILES_READ_CHUNK 32768u
 #define SECTOR_BYTES     512u
 #define FILES_SLICE_MS   2u
 #define FILES_DETECT_MS  200u
@@ -849,12 +854,16 @@ int32_t files_stream_status(int32_t id, enaga_stream_status_t *status)
     return ENAGA_FILE_OK;
 }
 
-/* The work a stream wants now: playback, room for a chunk (a quarter of the ring, at most FILES_CHUNK); a
+/* How playback reads, chosen by the debug port for unit session 27 (STREAM_READS), to go with it: 0 as before (8 KiB,
+ * ending anywhere), 1 8 KiB ending on a sector, 2 up to FILES_READ_CHUNK ending on a chunk or a sector. */
+u32 files_stream_reads = 2;
+
+/* The work a stream wants now: playback, room for a chunk (a quarter of the ring, at most FILES_READ_CHUNK); a
  * recording, a chunk waiting (a quarter of the ring, at most FILES_WRITE_CHUNK; or, when closing, anything). As a
  * share of the ring, so the neediest goes first. */
 static u32 stream_chunk(const stream_t *s)
 {
-    u32 q = (s->mask + 1) / 4, most = s->writing ? FILES_WRITE_CHUNK : FILES_CHUNK;
+    u32 q = (s->mask + 1) / 4, most = s->writing ? FILES_WRITE_CHUNK : files_stream_reads == 2 ? FILES_READ_CHUNK : FILES_CHUNK;
     return q < most ? q : most;
 }
 
@@ -887,13 +896,18 @@ static void stream_step(stream_t *s, int flush)
     } else {
         at = s->in & s->mask;
         want = size - used < size - at ? size - used : size - at;
-        if (want > FILES_CHUNK) want = FILES_CHUNK;
+        if (want > stream_chunk(s)) want = stream_chunk(s);
+        if (files_stream_reads) {
+            u32 end = (u32)f_tell(&s->fil) + want, past = end % stream_chunk(s);
+            if (past >= want) past = end % SECTOR_BYTES;   /* no chunk ends in this piece: a sector, if one does */
+            if (past < want) want -= past;
+        }
         if (!want) return;
         f = f_read(&s->fil, s->ring + at, want, &got);
         s->in += got;
         if (f != FR_OK) s->error = map(f);
         else if (got < want) s->eof = 1;
-        if (s->eof || s->in - s->out == size) s->primed = 1;
+        if (s->eof || size - (s->in - s->out) < stream_chunk(s)) s->primed = 1;   /* no room for another piece */
     }
 }
 
