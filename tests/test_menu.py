@@ -184,9 +184,25 @@ class Menu(unittest.TestCase):
             for _ in range(2):
                 with self.boot(image) as emu:
                     s = self.state(emu)
-                    self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "APP ABI MISMATCH"), s)
+                    self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "OLD NEEDS AN UPDATE"), s)
                     image.write_bytes(emu.cpu.sd_read())
                 self.assertEqual(card.get(image, "/ENAGA/LAST.TXT"), b"OLD\nREFUSED\n")
+
+    def test_refusals_name_the_app_and_say_what_to_do(self):
+        """An app built for a newer Enaga, and a damaged one: the menu names each and says what to do."""
+        with tempfile.TemporaryDirectory() as d:
+            image = self.card(d, ["TONE"])
+            package = bytes(build_app.build(APPS["TONE"], paths.BUILD / "apps" / "tone", "TONE")["package"])
+            new = bytearray(package)
+            struct.pack_into("<I", new, 8, 99)                      # abi_version: from a later Enaga
+            card.put(image, "/ENAGA/APPS/NEW/APP.ENA", bytes(new))
+            card.put(image, "/ENAGA/APPS/CUT/APP.ENA", package[:len(package) // 2])   # cut short
+            for folder, message in (("NEW", "NEW NEEDS NEWER ENAGA"), ("CUT", "REINSTALL CUT")):
+                with self.subTest(folder=folder):
+                    card.put(image, "/ENAGA/LAST.TXT", folder.encode() + b"\nRUNNING\n")
+                    with self.boot(image) as emu:
+                        s = self.state(emu)
+                        self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, message), s)
 
     def test_a_refused_app_leaves_no_app_named(self):
         """Choosing an app built for another ABI over a running one: the running one stops, the new one is refused,
@@ -203,11 +219,11 @@ class Menu(unittest.TestCase):
                 for _ in range(2):                                  # the other app line, whichever order they are in
                     self.press(emu, OK)
                     s = self.state(emu)
-                    if s["message"] == "APP ABI MISMATCH":
+                    if s["message"] == "OLD NEEDS AN UPDATE":
                         break
                     self.chord(emu)
                     self.press(emu, DOWN)
-                self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "APP ABI MISMATCH"), s)
+                self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "OLD NEEDS AN UPDATE"), s)
                 self.assertEqual(s["name"], "", s)
                 self.assertEqual(emu.text("app_name", 24), "")
 

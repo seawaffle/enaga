@@ -104,9 +104,8 @@ A product app relies on all of them.
 ### 5. Services a full product needs
 
 - **Resume:** an app restarts when the user switches to another app and back.
-- **Shared card layout:** there's no agreed place for samples, recordings and projects, so what one app records
-  another can't easily find.
-- **Help:** there's no place for an app's manual or help that users can reach from the unit or the website.
+- **Shared card layout:** decided (2026-12-08): it stays as 0.6.0 has it (below, step 5).
+- **Help:** decided (2026-12-08): a documentation link on the Apps page (below, step 5).
 
 ### 6. Users
 
@@ -166,8 +165,13 @@ so that they add to a frozen interface.
 In this order (card first: decided 2026-12-07):
 1. **Card throughput:** the SD card on EDMA and high-speed mode (E15), and a streamed long-file player in the
    library.
+   **Built and measured on a unit** (2026-12-09, session 26): the card by EDMA at 46.5 MHz (`firmware/hal/mmcsd.c`),
+   and `wav::StreamPlayer` (about 0.8 % of the block for a stereo file converted to 48 kHz). 8 stereo files play beside
+   8 recordings. With the callback at 80 % of the block, 8 play; 16, or 8 beside 2 recordings, don't.
 2. **A wider library** first: EQ blocks, saturation and tape, phaser, flanger, auto-wah, tremolo, pan, multiband
    compression, pitch-shift and time-stretch, and an FFT. Each built with cl6x and measured with the benchmark.
+   **First set built** (2026-12-08): EQ, flanger, phaser, tremolo and auto-pan, saturator (measured on
+   the unit in session 26). Still to come: tape, auto-wah, multiband compression, pitch-shift and time-stretch, FFT.
 3. **Background copies on EDMA for apps:** TC1 or EDMA3_1 for memory-to-memory and card-to-memory moves.
 4. **(decided 2026-12-07)** cl6x stays optional. GCC alone is a supported set-up, and the docs state its cost
    plainly (api.md, "What fits in a block").
@@ -185,10 +189,11 @@ of streams works on a unit.
 
 ### Step 5: services for products and users
 
-- **Shared card layout:** a convention for samples, recordings and projects (for example `/SAMPLES`,
-  `/RECORDINGS`, an app's own folder for projects), with toolkit support (the file browser opens there).
-- **App help:** a short manual in the package or the catalogue, shown on the Apps page and reachable from the
-  unit's menu.
+- **Shared card layout (decided 2026-12-08, nothing to build):** it stays as 0.6.0 has it. An app's own files,
+  projects included, go in `/ENAGA/DATA/<NAME>`; `/SAMPLES` and `/RECORD` are shared by every app. No shared folders
+  with the stock firmware: a user who wants a sample in Enaga copies it into `/SAMPLES`.
+- **App help (built 2026-12-08):** an optional `documentation` link in the manifest, shown on the app's card on
+  the Apps page. Nothing on the unit: an app that needs to explain itself does so on its own screens.
 - **Update notices:** the Apps page flags installed apps that have newer builds.
 - **Clearer messages for users:** a refusal names the app and says what to do, for example
   "TONE needs an update".

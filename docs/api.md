@@ -9,7 +9,7 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 |---|---|
 | `<enaga/app.hpp>` | `enaga::App`, `ENAGA_APP`, `enaga::Canvas`, LEDs, `enaga::system`, `log`, `ms`, `fatal` |
 | `<enaga/files.hpp>` | `enaga::files`: whole files, background reads and writes, folders, `File`, `Stream` |
-| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers, and `Loader`, a whole file into a `dsp::Sample` in the background |
+| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers; `Writer`, a recording; `Loader`, a whole file into a `dsp::Sample` in the background; `StreamPlayer`, a file of any length played from the card |
 | `<enaga/queue.hpp>` | `enaga::Queue`: events from one context to the other |
 | `<enaga/settings.hpp>` | `enaga::Settings`: an app's own key/value settings |
 | `<enaga/midi.hpp>`, `<enaga/clock.hpp>` | `enaga::midi`: sending MIDI; `enaga::clock`: tempo, transport, ticks |
@@ -128,7 +128,7 @@ per app.
 
 | Callback | Context | When |
 |---|---|---|
-| `bool init()` | main | once, after the app's static constructors and the app object's constructor. Return `false` to refuse to start: Enaga shows `APP INIT FAILED` |
+| `bool init()` | main | once, after the app's static constructors and the app object's constructor. Return `false` to refuse to start: the menu shows `NAME FAILED TO START` (`APP INIT FAILED` for an app sent from the computer) |
 | `void update(uint32_t ms)` | main | every pass of the main loop, at least 750 times a second (after every audio block); `ms` is `enaga::ms()` |
 | `void draw(Canvas &canvas)` | main | every 50 ms (20 frames a second), later if the previous frame is still being sent |
 | `void stop()` | main | before the app is unloaded (switching apps, switching off): save state here |
@@ -526,11 +526,12 @@ An open file, closed when the object goes. Not copyable. At most `ENAGA_FILES_OP
 
 A **stream** plays a file into `audio`, or records one from it, through a ring buffer the app gives. Enaga keeps a
 playback ring topped up, and a recording ring drained to the card, in the main loop; in `audio` the app reads or
-writes the ring, which never waits. Measured on a unit (benchmark B4, unit session 20): 16 playback streams of
-16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; a stream is ready about 11 ms after
-`open` with a 64 KiB ring, 40 ms with 256 KiB. With recordings (256 KiB rings, unit session 21): 8 playing with 4
-24-bit stereo recordings, or 8 16-bit recordings alone, lost nothing; 8 playing with 8 recording did (see
-`wav::Writer`).
+writes the ring, which never waits. Measured on a unit (benchmark B4, unit session 26): 16 playback streams of
+16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; one stream is ready about 8 ms after
+`open` with a 64 KiB ring, 16 opened together in 130 ms (450 ms with 256 KiB). With recordings (256 KiB rings): 8
+playing with 8 16-bit or 4 24-bit stereo recordings lost nothing. **A heavy `audio` leaves the card less time,** since
+the main loop moves its data: with `audio` at 80 % of the block, 8 playing had no underruns, but 16 did, and 8 playing
+with 2 recording had underruns and lost frames.
 
 **`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (16) per app, besides
 the 16 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
@@ -560,6 +561,8 @@ stream_.open("/SAMPLES/Loop.wav", wav.data_offset, ring_, 1 << 16);    // in ini
 // in audio():
 uint32_t got = stream_.read(pcm_, frames * 4);                          // 16-bit stereo: 4 bytes a frame
 ```
+
+To play a WAV file at any rate or pitch without handling its bytes, use `wav::StreamPlayer` ("WAV headers").
 
 ## WAV headers
 
@@ -591,9 +594,9 @@ file rendered faster than real time (a resampled sample, a bounced pattern). The
 is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When it is full, the frames that do not
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
-one of the app's 16 streams. On a unit (benchmark B4, unit session 21), with 256 KiB rings: four 24-bit stereo
-recordings with eight files playing, or eight 16-bit recordings alone, lost nothing; eight 16-bit recordings
-with eight files playing lost about a third of their frames. One file alone writes at about 2,450 KiB/s. Open
+one of the app's 16 streams. On a unit (benchmark B4, unit session 26), with 256 KiB rings: four 24-bit stereo
+recordings, or eight 16-bit ones, with eight files playing lost nothing; with `audio` at 80 % of the block, two
+16-bit ones with eight files playing lost a sixth of their frames. One file alone writes at about 2,580 KiB/s. Open
 streams cost the audio path nothing; frames the card can't take in time are counted in `frames_lost()`.
 
 ```cpp
@@ -631,6 +634,46 @@ The sample data may start up to 1 MiB into the file (past long chunks of other k
 0 bytes of data (a recording cut short) is read to the end of the file. The Loader must outlive its load, as a
 member of the app does: requests pending when `stop()` returns are dropped without their callbacks. Memory: float
 takes 192 KiB a second of 48 kHz stereo, so the heap holds about ten minutes.
+
+**`wav::StreamPlayer`** plays a WAV file of any length from the card in `audio`, at any rate and pitch, through a
+stream: a backing track, a song, a long field recording. It takes any format `parse` knows (a file with more than
+two channels plays its first two), reads the header itself, and converts the rate with `SamplePlayer`'s
+interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz, and any file plays at a pitch.
+
+| Member | Does |
+|---|---|
+| `open(path, ring, ring_bytes)` | starts opening: `ENAGA_FILE_OK` (then the header is read in the background and the stream opened), or an error at once. Main context |
+| `ready()` | main context: `true` once the ring has filled. **Playback starts the first time it says so**; until then `render` is silent and reads nothing, so the start never stutters. Call it from `update` until it's `true`, and again after `seek` |
+| `state()` | main context: `closed`, `opening`, `filling`, `playing`, `ended` (played to its end), or a negative error: the open's (`not_wav` for a file it can't read, a sample rate outside `Loader`'s included), or the stream's (the card went or failed) |
+| `render(left, right, n, rate)` | in `audio`: up to `n` frames, advancing `rate` source frames per output frame, into `left` and `right` as `SamplePlayer::render` (a mono file into `left` only). Silent where there's nothing to play. Returns the frames played |
+| `render_add(left, right, n, rate, gain_l, gain_r)` | the same, added in (a mono file into both), with gains gliding from the last call's |
+| `rate_for(semitones, out_rate = 48000)` | the `rate` that plays the file `semitones` up at the output rate (0: as recorded) |
+| `seek(frame)` | main context: plays from that frame of the file once `ready()` is `true` again, silent until then |
+| `close()` | main context: stops and closes; the ring is the app's again |
+| `finished()` | any context: the file has played to its end |
+| `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now; blocks a dry ring cut short |
+| `max_rate` | 4: the highest `rate` (two octaves up for a 48 kHz file); above it, 4 |
+
+```cpp
+enaga::wav::StreamPlayer song_;
+song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);              // main context; ring_ from the heap
+// in update():
+if (!playing_ && song_.ready()) playing_ = true;              // ready() starts it
+// in audio():
+song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
+```
+
+- **If the ring runs dry** (the card too slow), the player waits where it is: the rest of the block is silent,
+  `underruns()` counts it, and the file goes on from the same frame when the data comes, so nothing is skipped.
+- **Interpolation:** 4-point cubic, the same as `SamplePlayer`'s, frame for frame. Below the file's own rate
+  that's clean; well above it (more than an octave up), high frequencies alias, as they do in `SamplePlayer`.
+- **Cost:** about 3,500 cycles a block for a 16-bit stereo file at 44.1 kHz played at 48 kHz, 0.7 % of the block
+  (emulator; the unit's figure is to come). The `Resampler` would take about 26,000.
+- **The ring:** a power of two of at least `ENAGA_STREAM_RING_MIN`, as a stream's; 256 KiB holds 1.4 s of 16-bit
+  stereo at 48 kHz. Each player is one of the app's 16 streams, and holds one of its 16 files while it reads the
+  header.
+- Main context for `open`, `ready`, `state`, `seek` and `close`; `render` and `render_add` in one context at a time.
+  The player must outlive its open, as a member of the app does.
 
 ## App settings
 
@@ -1310,6 +1353,20 @@ to 0.0001-0.49 of the rate); q > 0, 0.7071 Butterworth (and the steepest shelf w
 peak and the shelves. `Biquad::process(in, out, n, c)` (out may be in), `Biquad::cascade(a, ca, b, cb, in, out,
 n)` (fourth order, faster than two calls), `step(x, c)`, `reset()`.
 
+**`Eq`**: a stereo four-band EQ, a low shelf, two peaks (parametric) and a high shelf, each a cookbook biquad,
+run as two cascades a channel (about 2,900 cycles a block, emulator). It starts flat with the bands at 100 Hz,
+500 Hz, 2.5 kHz and 8 kHz; a band at 0 dB passes the signal unchanged.
+
+| Member | Does |
+|---|---|
+| `Eq(rate = 48000)` | flat |
+| `set_low(hz, gain_db)`, `set_high(hz, gain_db)` | the shelves' corner and gain (±24 dB), at the steepest slope without overshoot |
+| `set_mid(Eq::mid1 or Eq::mid2, hz, q, gain_db)` | a peak's centre, width (q 0.3 wide to 10 narrow) and gain (±24 dB) |
+| `process(in_l, in_r, out_l, out_r, n)` | both channels; out may be in |
+| `coefficients(band)`, `reset()` | a band's `BiquadCoefficients` (for drawing the curve); the filters' history cleared |
+
+Set it between blocks. A large jump in a setting can click, so glide a knob's value (`Smoothed`) into it.
+
 **`Fir`**: out[i] = Σ taps[k] × in[i - k] on taps the app keeps (they must outlive the filter).
 `init(taps, length)` allocates the history on the heap (call it in `init()`); `process(in, out, n)` (out may be
 in). Sums in the order k = 0, 1, ... as the plain loop would.
@@ -1381,6 +1438,34 @@ adds `mix` × the chorus (out may be in).
 **`Reverb`**: four Schroeder all-passes into an eight-line (`kLines`) feedback delay network. `init(rate)`;
 `set(decay_s, damping)` (time to fall 60 dB, 0.2-30 s; damping 0 bright to 1 dark);
 `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the reverb of in_l + in_r.
+
+**`Flanger`**: each channel through a short delay swept by a sine, fed back, the channels a quarter turn apart.
+`init(rate)`; `set(sweep_hz, delay_ms, depth, feedback)`: sweep 0-20 Hz, the delay it centres on 0.5-10 ms, depth
+0-1 (how far it swings; the delay stays over 0.4 ms), feedback -0.95 to 0.95 (negative sounds hollower);
+`process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the flanged signal. With out holding the dry signal (or
+in place), mix 1 gives the deepest notches.
+
+**`Phaser`**: 2-12 first-order all-passes swept together by a sine, with feedback, the channels a quarter turn
+apart; each pair of stages makes a notch. `Phaser(rate = 48000)`; `set(sweep_hz, low_hz, high_hz, feedback,
+stages = 4)`: sweep 0-20 Hz, between `low_hz` and `high_hz` (an exponential sweep), feedback -0.9 to 0.9, stages
+even; `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the all-passed signal, as the flanger. Needs no heap.
+
+**`Tremolo`**: the level swept by a sine, the right channel `spread` of a turn behind the left: spread 0 is a
+tremolo, 0.5 an auto-pan (the two channels' gains then add up to the same at every moment). `set(rate_hz, depth,
+shape = 0, spread = 0, rate = 48000)`: 0-40 Hz, depth 0-1 (1 reaches silence), shape 0 (a sine) to 1 (nearly
+square); `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap.
+
+**`Saturator`**: tanh with drive into it and a bias for asymmetry, which adds even harmonics as a valve or tape
+does. The DC the bias makes is taken out, the level is kept (a full-scale input comes out at full scale) and the
+dry signal can be mixed back. `Saturator(rate = 48000)`; `set(drive_db, bias = 0, mix = 1)`: drive 0-40 dB, bias
+0-1, mix 0 (dry) to 1; `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap. It doesn't
+oversample: at high drive, the harmonics of high notes alias. Put a low-pass before it to soften that.
+
+C: `enaga_flanger` (`enaga_flanger_memory`, `enaga_flanger_init`, `enaga_flanger_set`, `enaga_flanger_process`),
+`enaga_phaser` (`enaga_phaser_init`, `enaga_phaser_set`, `enaga_phaser_process`; `ENAGA_PHASER_STAGES`, 12, the
+most stages), `enaga_tremolo` (`enaga_tremolo_init`, `enaga_tremolo_set`, `enaga_tremolo_process`) and
+`enaga_saturator` (`enaga_saturator_init`, `enaga_saturator_set`, `enaga_saturator_process`). The EQ's C form is
+four `enaga_biquad_design` calls and two `enaga_biquad_cascade` calls a channel.
 
 Each of these keeps its lines in one heap block; several delays or effects working together are staggered across
 the caches by the heap ([The caches](#the-caches)).
@@ -1454,6 +1539,11 @@ get:
 | `Chorus`, stereo | 4,628 | 0.9 % | 15,088 |
 | `Reverb`, stereo | 14,455 | 2.9 % | 31,927 |
 | `Compressor`, stereo | 3,913 | 0.8 % | 17,699 |
+| `Eq`, stereo (four bands) | 2,906 | 0.6 % | 10,809 |
+| `Flanger`, stereo | 5,217 | 1.1 % | 15,735 |
+| `Phaser`, stereo, 4 / 8 stages | 5,734 / 7,682 | 1.2 % / 1.5 % | 9,552 / 16,332 |
+| `Tremolo`, stereo | 1,422 | 0.3 % | 14,431 |
+| `Saturator`, stereo | 4,285 | 0.9 % | 23,737 |
 | `Limiter`, stereo | 6,331 | 1.3 % | 16,138 |
 | `Bitcrusher`, stereo | 567 | 0.1 % | 5,891 |
 | `enaga_tanh_buffer` (saturation) | 1,788 | 0.4 % | 11,380 |
@@ -1468,7 +1558,9 @@ get:
   and work, at GCC's speed.
 - **The `Resampler` is for converting a sample when it's loaded.** Each output takes 128 multiply-adds, so a stereo
   44.1 kHz stream through it in `audio` costs about 26,000 cycles a block (5 %). To play a sample at another rate
-  in `audio`, use `SamplePlayer`'s interpolation: about 1,500 cycles a block in stereo.
+  in `audio`, use `SamplePlayer`'s interpolation: about 1,500 cycles a block in stereo. For a long file from the
+  card, `wav::StreamPlayer` does the same on the frames as they come: about 0.8 % of the block for stereo,
+  reading and converting included.
 
 **Per-sample calls in a GCC loop,** cycles for 64 of them: `enaga_sin` 4,929, `enaga_tanh` 12,039,
 `enaga_biquad_step` 871, `enaga_envelope_step` 1,368, a float division 1,330. The C library's `std::sin`,
@@ -1499,7 +1591,8 @@ get:
   18,451, mixing 15,012, the master 12,679, the chorus 5,754, recording 2,332.
 
 **Around the audio:**
-- **Card streams:** 16 playing at once; 8 playing beside 4 24-bit stereo recordings ("Streams").
+- **Card streams:** 16 playing at once; 8 playing beside 8 16-bit or 4 24-bit stereo recordings; fewer when
+  `audio` takes most of the block ("Streams").
 - **USB audio:** Multitrack recording on a computer adds about 3 % of the block; four pads held, about 0.2 %.
 
 ### The caches

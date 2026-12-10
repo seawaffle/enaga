@@ -8,10 +8,19 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 - **Recording the unit on a computer while a heavy app plays no longer has gaps** (high speed, Main or Multitrack). A short burst of silence came about six times a second, longer the heavier the app: USB was held off for as long as the app's sound took whenever its interrupt came while Enaga's USB code was in a critical section.
 
+- **The card is faster, and keeps up while a heavy app plays.** Its data now moves by DMA, so the card keeps working while an app's sound takes most of the processor, and the card runs at twice the clock when it can (high-speed mode, 46.5 MHz).
+
+- **The Apps page says when an installed app has a newer build.** Connected to the unit, it marks each listed app that's on the card as up to date or as having a newer build, whose **Install** button becomes **Update**.
+- **When an app won't start, the menu names it and says what to do:** `TONE NEEDS AN UPDATE` (built for an older Enaga; 0.6.0 said `APP ABI MISMATCH`), `TONE NEEDS NEWER ENAGA`, `REINSTALL TONE` (its file is damaged), `TONE TOO LARGE`, `TONE FAILED TO START` or `TONE MISSING`. The users' guide lists them, under the menu.
+
 ## For app developers
+
+- **A link to your app's documentation on the Apps page:** add `"documentation": "https://..."` to your app in `enaga-app.json`, and the page shows it beside the source link.
 
 - **Recordings go to the card in bigger, sector-aligned pieces:** up to 32 KiB (a quarter of the ring), each ending on a sector boundary, instead of 8 KiB pieces that started 44 bytes into a sector behind a WAV header. A unit lost frames with four recordings at once (benchmark, unit session 20); now, on a unit, 4 24-bit stereo recordings with 8 files playing, or 8 16-bit recordings alone, lose nothing (before: 4 24-bit recordings alone lost most of their frames).
 - **Filters in place are as fast as out of place.** `Biquad`, `Svf::cascade`, `OnePole` and `DcBlocker` with the output in the input's buffer, which the docs have always allowed, ran up to four times slower than into another buffer under cl6x. They now take about the same (a biquad 743 cycles a block in place, from 1,764; two in series 778, from 3,052). Output is unchanged.
+- **New effects in the DSP library:** `Eq` (a stereo four-band EQ: low shelf, two parametric peaks, high shelf), `Flanger`, `Phaser` (2-12 stages), `Tremolo` (also an auto-pan) and `Saturator` (tanh with drive and bias, level kept, dry mix). Each is built with cl6x and costs 0.3 % to 1.5 % of the block in stereo (emulator figures in "What fits in a block").
+- **`wav::StreamPlayer` plays a WAV file of any length from the card,** at any rate and pitch: a backing track, a song, a long recording. It reads the header, streams the file, and converts the rate with `SamplePlayer`'s interpolation as the frames come, so a 44.1 kHz file plays at 48 kHz for about 0.7 % of the block (the `Resampler` would take 5 %). Playback starts once the ring is full; if the card falls behind, the player waits and goes on from the same frame. See the API reference, "WAV headers".
 - **PC tests can check an app's USB outputs.** `set_usb_outputs(ENAGA_USB_OUTPUTS)` has the stand-in host act as a computer recording Multitrack, and `usb_sent(out)` gives what the app sent to each Out, block by block, as Enaga would send it. Before, the stand-in host had no computer recording, so `usb::outputs()` was always 0 and sends were dropped.
 - **Long emulator runs are faster.** `enaga emulate` has the emulator compile the code a run spends its time in, with your C++ compiler; results and cycle counts are unchanged. `ENAGA_COMPILED=0` turns it off.
 - **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.

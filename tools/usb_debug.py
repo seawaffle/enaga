@@ -40,6 +40,7 @@ KEY, TURN, PAD, PRESSURE, RELEASE = 6, 7, 8, 9, 10
 APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
 PROFILE = 14
 FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
+APPS = 19
 APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
@@ -178,6 +179,18 @@ class Client:
             out += self.peek(state["address"] + 4 * at, min(PEEK_MAX, state["samples"] - at))
         return out
 
+    def apps(self):
+        """The apps installed: [{"folder", "name", "crc"}], crc the package header's payload CRC-32 as 8 hex
+        digits (which build it is), or None if the folder holds no package. Debug protocol 9."""
+        self.ask(APPS)
+        lines = self.answer(APPS, lambda got: got and got[-1] == b"")
+        found = []
+        for line in lines[:-1]:
+            crc, _, rest = line.decode("ascii", "replace").partition(" ")
+            folder, _, name = rest.partition("/")
+            found.append({"folder": folder, "name": name, "crc": None if crc == "-" else crc})
+        return found
+
     def file_info(self, path):
         """Whether a file is on the card under /ENAGA/DATA/<folder>/, and its size: (True, size) or (False, 0)."""
         self.ask(FILE_INFO, path.encode("ascii"))       # 7-bit, as SysEx data must be
@@ -227,9 +240,13 @@ class Client:
             status = dict(line.split(" ", 1) for line in self.status() if " " in line)
             if status.get("APP_STATUS") == "APP RUNNING" and status.get("APP") == name:
                 return status["APP_STATUS"]
-            if status.get("APP_STATUS", "").startswith(("APP ", "BAD ", "NOT ")) and \
-                    status["APP_STATUS"] not in ("APP RUNNING", "APP RECEIVED", "APP INSTALLED"):
-                raise RuntimeError(f"send_app: {status['APP_STATUS']}" + (f" ({status.get('CRASH', '-')})"
+            said = status.get("APP_STATUS", "")
+            refused = said.startswith(("APP ", "BAD ", "NOT ")) and said not in ("APP RUNNING", "APP RECEIVED",
+                                                                                "APP INSTALLED")
+            if folder:                     # started from the card: refusals name its folder ("TONE NEEDS AN UPDATE")
+                refused = refused or said == f"REINSTALL {folder}" or said.startswith(f"{folder} ")
+            if refused:
+                raise RuntimeError(f"send_app: {said}" + (f" ({status.get('CRASH', '-')})"
                                    if status.get("CRASH", "-") != "-" else ""))
             self.wait(0.2)
         raise TimeoutError(f"send_app: {name} not running after {timeout} s")
@@ -549,6 +566,7 @@ def main(argv=None):
     log = sub.add_parser("log", help="the log, until Ctrl-C")
     log.add_argument("--out", type=Path, help="also write the lines here")
     sub.add_parser("status", help="the unit's state, NAME VALUE lines")
+    sub.add_parser("apps", help="the apps installed: folder, name and which build (the package's CRC)")
     screen = sub.add_parser("screen", help="the screen as a PNG")
     screen.add_argument("png", type=Path)
     peek = sub.add_parser("peek", help="words of memory")
@@ -605,6 +623,9 @@ def run(client, args):
                 out.close()
     elif args.command == "status":
         print("\n".join(client.status()))
+    elif args.command == "apps":
+        for app in client.apps():
+            print(f"{app['folder']:31} {app['crc'] or '-':8} {app['name']}")
     elif args.command == "screen":
         args.png.write_bytes(png(client.screen()))
         print(f"wrote {args.png}")

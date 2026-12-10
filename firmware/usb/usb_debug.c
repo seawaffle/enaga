@@ -48,6 +48,10 @@
  *   11 FILE_DATA <offset: 5> enc(bytes)       11 <next offset: 5>: its bytes, in order, up to 256 at a time
  *   12 FILE_END                               12 once its size and CRC are right and it has its real name
  *                                                (card_files.c); refusals: BAD PATH, NO CARD, WRITE FAILED, ...
+ *   13 APPS                                   13 "<crc> <folder>/<name>" for each app installed (the first
+ *                                                APPS_LISTED), crc the package header's (8 hex digits; "-" if the
+ *                                                folder holds no package), then 13 alone (the end); refused NO
+ *                                                CARD. For the Apps page's update notices
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -65,8 +69,8 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  8                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
-                                                * 7: the APP commands; 8: PROFILE and the FILE commands */
+#define DEBUG_PROTOCOL  9                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
+                                                * 7: the APP commands; 8: PROFILE and the FILE commands; 9: APPS */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
@@ -77,7 +81,7 @@
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, LOST = 2, ERROR = 0x7F };
+       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -102,6 +106,9 @@ static u32 peek_address, peek_words;
 static u32 app_next;                           /* APP_DATA's answer: the offset it expects next */
 static int file_there;                         /* FILE_INFO's answer */
 static u32 file_size;
+#define APPS_LISTED     48
+static char apps_listed[APPS_LISTED][APPS_FOLDER];   /* APPS's answer: the folders, read at the request */
+static int apps_count;
 
 /* enc() undone: groups of a top-bits byte and up to 7 low-7-bit bytes; returns the bytes made (at most max) */
 static u32 unpack8(const u8 *in, u32 n, u8 *out, u32 max)
@@ -252,7 +259,14 @@ static int status_line(u32 step)
                  add_text(" MISSED "); add_dec(usb_audio_in_missed[k]);
              }
              break;
-    case 27: break;                            /* the end: the command alone */
+    case 27: add_text("SD_BUS KHZ "); add_dec(sd_clock_khz); add_text(" HIGH_SPEED "); add_dec((u32)sd_high_speed);
+             add_text(" DMA "); add_dec((u32)sd_dma); add_text(" DMA_READ "); add_dec(sd_dma_reads);
+             add_text(" DMA_WRITTEN "); add_dec(sd_dma_writes);
+             break;
+    case 28: add_text("SD_DMA_FAULT");
+             for (u32 k = 0; k < 9; k++) { add_text(" "); add_hex(sd_dma_fault[k]); }
+             break;
+    case 29: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
@@ -306,6 +320,29 @@ static int next_answer(void)
     case STATUS: return status_line(answer_step++);
     case SCREEN: return screen_row(answer_step++);
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
+    case APPS: {
+        u32 crc = 0;
+        int i;
+        char title[ENAGA_NAME_BYTES];
+        if ((int)answer_step > apps_count) return 0;
+        begin(APPS);
+        if ((int)answer_step < apps_count) {   /* one app a message; a message alone ends the list */
+            const char *folder = apps_listed[answer_step];
+            if (apps_package(folder, &crc, title) == 0) {
+                for (i = 7; i >= 0; i--) add((u8)"0123456789abcdef"[(crc >> (4 * i)) & 15]);
+            } else {
+                add('-');
+                title[0] = 0;
+            }
+            add(' ');
+            add_text(folder);
+            add('/');
+            add_text(title);
+        }
+        answer_step++;
+        finish();
+        return 1;
+    }
     case FILE_INFO: case FILE_BEGIN: case FILE_DATA: case FILE_END:
         if (answer_step++) return 0;
         begin(answering);
@@ -427,6 +464,14 @@ static void start(const u8 *request, u32 request_bytes)
             answering = -1;
             return;
         }
+        answering = command;
+        answer_step = 0;
+        break;
+    }
+    case APPS: {
+        int n = files_mounted() ? apps_scan(apps_listed, APPS_LISTED) : -2;
+        if (n == -2) { error(command, "NO CARD"); answering = -1; return; }
+        apps_count = n < 0 ? 0 : n > APPS_LISTED ? APPS_LISTED : n;   /* no /ENAGA/APPS: none */
         answering = command;
         answer_step = 0;
         break;

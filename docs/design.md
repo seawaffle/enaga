@@ -3844,6 +3844,110 @@ through the app's ring: the ring's timing is Enaga's to test on the emulator. Te
 (`CARD`: the files API, `wav::Loader` pumped to its end, a list, a recording with its header and its playback, a
 starved stream, failures, a cancelled read, a placed tick), plain and under the sanitizers.
 
+### Update notices on the Apps page (2026-12-08)
+
+Roadmap step 5: the Apps page didn't say when an installed app had a newer build. It now asks the unit which apps
+are installed and marks each listed one as up to date or as having a newer build, with **Update** in place of
+**Install**.
+
+- **What identifies a build:** the package header's payload CRC-32 (`crc32`, at offset 28). It's in every package
+  already, the unit reads it from a 64-byte header with no checksumming of its own, and it changes whenever the code
+  does. `app_version` was the other candidate, but `build_app.py` sets 1 unless told, and nothing ties it to the
+  release tag the catalogue lists. A package rebuilt from the same source by another toolchain gets another CRC and
+  reads as newer, which is acceptable for a notice.
+- **The debug port's `APPS` (13, protocol 9):** `"<crc> <folder>/<name>"` a message, then an empty one, like STATUS.
+  The folders are scanned when the request comes (`apps_scan`, up to 48) and each header read as its line goes
+  (`apps_package`), in the main loop, as FILE_INFO does. `usb_debug.py apps` and `DebugClient.apps()` read it.
+- **The catalogue** gives each build its `crc32`, read from the package it copies (`tools/catalogue.py`).
+- **The page:** on connecting to protocol 9 or later it asks once, compares by folder (without regard to case, as
+  FAT does) against the build for the unit's Enaga, notes "Installed on the unit, and up to date" or "a newer build
+  is here", says how many have newer builds, and after an Install records the new CRC. Older firmware: no notes.
+- **Tests:** `test_usb_debug.py` (`APPS` names TONE3 with its CRC; HELLO says 9), `test_screen_page.py` (the page's
+  client parses it), `test_catalogue.py` (the index's `crc32`).
+
+### Refusals that name the app (2026-12-08)
+
+Roadmap step 5. When an app on the card wouldn't start, the menu said the loader's words (`APP ABI MISMATCH`,
+`APP CRC ERROR`, `APP INIT FAILED`), which name no app and tell a user nothing to do. `apps.c` now builds the
+message from the app's folder, as the menu lists it, and what to do: `NAME NEEDS AN UPDATE` (the package's ABI is
+older than Enaga's), `NAME NEEDS NEWER ENAGA` (newer), `REINSTALL NAME` (truncated, a bad header, a CRC that fails,
+an entry that fails), `NAME TOO LARGE`, `NAME FAILED TO START` (`init()` returned false), `NAME MISSING`.
+
+- **The folder, not the package's display name:** it's what the menu's list shows, so the user can find the line.
+- **Long names run off the screen's 21 characters,** as `NAME DID NOT START` always has; wrapping would push the
+  menu's list down for one line of text. Folder names are short in practice.
+- **Apps sent from the computer keep the loader's words** (`APP INIT FAILED`, `APP CRC ERROR`): they have no
+  folder, and the computer side, which knows which app it sent, shows the refusal itself (the debug port's 7F
+  answers are unchanged).
+- Tests: `test_menu.py` (`OLD NEEDS AN UPDATE` at boot and when chosen; `NEW NEEDS NEWER ENAGA`, `REINSTALL CUT`) and
+  `test_lifecycle.py` (`BAD FAILED TO START`). The users' guide has a table of them (menu page), and the FAQ entry is
+  reworded.
+
+### The library widens: EQ, flanger, phaser, tremolo, saturator (2026-12-08)
+
+Roadmap step 3.2's first set, the ones a stock-style effects rack needs most. Each is a cl6x-built block function
+(`runtime/dsp/effects.c`) with a C++ class, except the EQ, which is C++ over the existing biquad cascade.
+
+- **`Eq`:** four cookbook biquads a channel as two `enaga_biquad_cascade` calls, the fastest form the library has
+  (674 cycles a pair). Its own C function would only have repeated the cascade. A band at 0 dB is very nearly the
+  identity (within 5e-5), so a flat EQ costs its cycles but does nothing audible.
+- **`Flanger`:** the chorus's chunked form, but feedback needs each chunk's writes to come from reads of earlier
+  chunks, so chunks are 16 samples and the delay never falls under 18 samples (0.4 ms at 48 kHz). The reads take
+  one sample off the delay, since a read before its sample's write is already a sample old: the impulse test
+  caught that the first version came out one sample late (the chorus has the same lag, which nothing depends on).
+- **`Phaser`:** first-order all-passes in transposed form, coefficients from tan(pi f / rate) at control points
+  every 16 samples, stepped in between. The control points count across calls, and their steps are kept in the
+  state, so the output is the same whatever the block size (the tests check blocks of 17 against 64, bit for bit).
+  Feedback from the chain's output means each sample must pass every stage before the next sample starts, so the
+  loop can't be turned inside out. What helped was taking the branch and the loop over stages out of the sample
+  loop: one copy of the sample loop for each stage count, the stages written out by macro, so cl6x pipelines the
+  sample loop (8,426 to 5,714 cycles at 4 stages, emulator).
+- **`Tremolo`:** one loop; spread 0.5 is the auto-pan, whose channel gains add to 2 - depth at every sample.
+  `shape` scales the sine and clamps it, which squares it off with no branch.
+- **`Saturator`:** tanh with a bias; makeup scales so full scale stays full scale; a 10 Hz DC blocker takes out what
+  the bias shifts. One loop with the blocker's recurrence in it didn't pipeline (10,401 cycles); two passes, the
+  curve then the blocker, take 4,091. No oversampling: that would cost a filter pair a channel; the docs say so.
+- **Costs (emulator, cl6x):** EQ 2,900, flanger 4,241, phaser 5,714 (4 stages) / 7,674 (8), tremolo 1,422, saturator
+  4,091, each stereo a block; in `tests/apps/bench`, so B1 times them on the unit next session.
+- **Tests** (`tests/dsp/host.cpp`, `new_effects`): the EQ's response against its biquads' product at five
+  frequencies; the saturator's level, symmetry, DC and dry mix; the tremolo's crest, trough, auto-pan sum and
+  square shape; the phaser's all-pass level, a notch where two stages meet, bounded at full feedback; the flanger's
+  impulse and echo; every effect the same in blocks of 17 and 64 and in place.
+
+### A streamed long-file player: `wav::StreamPlayer` (2026-12-08)
+
+Roadmap step 3.1's second half. The benchmark's stock-sized app streamed its 44.1 kHz file through two
+`Resampler`s, 51,778 cycles a block of its 239,005 at 10 x 4: the resampler is a load-time design (128 taps an
+output). Apps needed a player for long files that converts the rate cheaply.
+
+- **The conversion is `SamplePlayer`'s,** run on a sliding window of the file: the cl6x-built 4-point cubic, the
+  same frame for frame (the PC test checks it bit for bit against `SamplePlayer` over the whole file, at six rates).
+  A window of `64 x max_rate + 8` frames holds a step's taps; each step reads from the ring what the next 64
+  outputs need, renders, and drops the frames behind the position but one (the history tap). The player's
+  `enaga_sample` points at the window and its `frames`/`end` are set to what the window holds each step, so
+  `player_run`'s fast path covers every frame. A new C function would have duplicated that code; the struct's
+  fields are public and documented, so the C++ class drives them.
+- **The frames a step may play** are those whose taps the window holds (positions below `have - 2`, and below the
+  file's end once it's in), counted with a double division: the C674x has double hardware, and a 64-bit integer
+  division is a library call.
+- **A dry ring waits rather than skips:** the step plays what the window holds and the rest of the block is
+  silent. Inserting silence into the window would have shifted the file; skipping would lose it. So a slow card
+  shows as a gap, and `underruns()` counts blocks cut short.
+- **Started from the main context:** `ready()` arms the player once the stream is full. Audio reads before then
+  would count underruns and stutter. Main-context calls that change the window (`seek`, `close`) clear `armed_`
+  first, behind a signal fence: the audio interrupt can preempt the main context but not the reverse, so once the
+  store is done no render touches the window.
+- **The header is read in the background** (`File::read`, like `Loader`), so `open` costs the main loop nothing; a
+  file of more than two channels plays its first two, split frames from the ring wait in a carry as in `Writer`.
+- **Cost:** 3,500 cycles a block for 16-bit stereo 44.1 kHz to 48 kHz (`tests/apps/player`, emulator, 7 at once):
+  the interpolation, the format conversion and the ramp, with the C++ glue small. B4 gets three runs through it for
+  the unit's figure (8 players; with 4 recordings; with the callback at 80 %); its files gained a 44.1 kHz WAV
+  header in their first 44 bytes, so their size and the raw runs are unchanged.
+- **Tests:** `tests/test_stream_player.py`: on a PC (`tests/host/stream_player.cpp`: exact at its own rate, the
+  same as `SamplePlayer` at six rates, a dry ring, seek, the end, mono, four channels, errors, closed while
+  opening), plain and under the sanitizers; on the emulator (`tests/apps/player`: a 24-bit file through a 16 KiB
+  ring checked sample for sample, its 6-byte frames split by the ring; seven converted files timed; a seek).
+
 ### USB outputs in the stand-in host (2026-12-08)
 
 An app developer asked to test a Multitrack app's Outs on a PC; the stand-in host answered `usb_outputs` 0 and
@@ -4470,3 +4574,99 @@ environment, so a test can ask for either.
 `capacity.py --json` is byte-identical in all three. The suite gains little here: its longest file,
 `test_sdk`, sets the total and took 206 to 231 s in all three. `tests/test_compiled.py` plays the synth both ways and compares the CPU's state, the audio, the log, the screen
 and the inputs' blocks.
+
+### The SD card by EDMA, and at high speed (roadmap step 3.1, E15; 2026-12-07)
+
+**Why EDMA:** the CPU copied the card's FIFO in the main loop, 64 bytes at each DRRDY or DXRDY. While the app's audio
+callback runs, the main loop doesn't, so the FIFO sits full (or empty) and the card's clock stops: an app that takes
+80 % of each block left the card a fifth of its time. With EDMA the data keeps moving during the callback; the main
+loop only starts each command and waits for it. Benchmark B4 gains four runs with the callback spinning to 80 % of
+the block to show it.
+
+**What changed (`hal/mmcsd.c`):**
+- Reads and writes by EDMA in the stock firmware's sequence (hardware.md, "SD card"): PaRAM 16 and 17, 64 bytes an
+  event, DMATRIG on the command, completion by DATDNE and the channel's polled TCC.
+- Reads straight into buffers that start on a 128-byte line; other multi-sector reads through a 16 KiB aligned
+  buffer and a copy (an app's stream rings come from its heap, 8-byte aligned). Writes straight from any word-aligned
+  buffer after a write-back.
+- High speed: CMD6 (0x80FFFFF1), and if group 1 switched, the clock to 46.5 MHz (CLKRT 1), kept only if the card's
+  first 32 sectors read the same twice. An error at 46.5 MHz makes the next initialisation (the remount that follows
+  a failure) stay at 23.25 MHz.
+- EDMA that doesn't finish within 10 ms of DATDNE turns itself off for good (STATUS `SD_BUS ... DMA 0`).
+- STATUS gains `SD_BUS KHZ <clock> HIGH_SPEED <0/1> DMA <0/1> DMA_READ <sectors> DMA_WRITTEN <sectors>`; the log
+  says `SD 23 MHZ` once if the card stays at default speed.
+- The speed check reads only 8 sectors twice: it runs at start-up, before interrupts are on, and 32 sectors twice
+  delayed the first audio blocks enough for the emulator to count an overrun (test_usb_audio's heavy callback).
+
+**On the emulator:** its MMCSD model raises the EDMA events and takes CMD6, and refuses a clock above the card's
+mode; every card test passes, and test_streams checks the data went by EDMA at 46.5 MHz. Its card has no access or
+programming time, so the speeds are the unit's to give (unit session 26).
+
+**Risk on the unit:** the stock firmware's own writes go this way, so the sequence is known to suit the controller.
+Unit session 2 found that a write the controller refuses leaves the card silent until it is taken out; if that
+happens, the card is taken out and put back, and the previous build flashed.
+
+### The card layout stays as it is (roadmap step 5; 2026-12-08)
+
+**Decided (the user):** no new convention. An app keeps its own files, projects included, in `/ENAGA/DATA/<NAME>`;
+`/SAMPLES` and `/RECORD` stay the folders apps share; the write rule doesn't change. Enaga doesn't read or share the
+stock firmware's folders: a user who wants a sample in Enaga copies it into `/SAMPLES`. This keeps Enaga apart from
+the stock firmware's files and keeps the rule simple.
+
+### App help is a link on the Apps page (roadmap step 5; 2026-12-08)
+
+**Decided (the user):** an optional `documentation` field in an app's manifest (`enaga-app.json`), an `https://`
+link of up to 300 characters, which the catalogue copies and the Apps page shows on the app's card. No help in the
+package and nothing in Enaga's menu: an app that needs to explain itself on the unit does it on its own screens.
+`tools/enaga_app.py` refuses other schemes, spaces and hosts without a dot, so a manifest can't put a `javascript:`
+link on the page.
+
+### The SD card's EDMA failed on the unit; the CPU takes over (2026-12-09)
+
+Build `d0f12bf`, flashed before session 26: USB DRIVE at about 1 KB/s with `CARD ERRORS`. STATUS had `DMA_READ 0`, 308 of
+617 reads failed (-4, MMCST0 1410, 500 ms each), and nothing written since start-up. EDMA had not completed one
+transfer; the 309 good reads were single sectors, by the CPU. `SD 23 MHZ` followed from it: the speed check read by EDMA.
+
+- **Two faults.** EDMA failed (the likely cause is in hardware.md, "SD card": an event a CPU read left latched; not
+  confirmed). And the fallback covered only a transfer whose data was done but whose EDMA wasn't, so this kind was
+  tried again for ever.
+- **Not the bootloader's settings:** the same image through the real bootloader on the emulator moves data by EDMA.
+- **Why the tests passed:** the emulator raises the card's events only for a command with DMATRIG, so a CPU read leaves
+  none behind.
+- **Now:** ER cleared before each transfer; EDMA checked against the CPU's bytes at start-up; any EDMA fault handed to
+  the CPU, the clock not blamed for it; the registers kept for STATUS.
+- **Test:** `tests/test_sd_dma.py` blocks the channel (its queue's transfer controller has no power), which gives the
+  unit's symptoms with the old driver, for reads and for writes.
+
+### Unit session 26: the card by EDMA works (2026-12-09 to 10)
+
+Build `4219aff` against `1b5b26b` (before EDMA). `SD_BUS KHZ 46500 HIGH_SPEED 1 DMA 1` all session, `SD_DMA_FAULT` nine
+zeros, no card error in 9 hours, every copied file identical. Clearing ER is the only change to how a transfer is set
+up since `d0f12bf`, which supports the stale-event explanation; ER itself was never read while it failed.
+
+| B4 run | Underruns before | after | Frames lost before | after |
+|---|---:|---:|---:|---:|
+| 8 playing, 8 recording 16-bit | 20,650 | 0 | 1,113,688 | 0 |
+| 8 `StreamPlayer`, 4 recording 24-bit | 10,474 | 0 | 199,942 | 0 |
+| callback at 80 %: 8 playing | 34,246 | 0 | 0 | 0 |
+| callback at 80 %: 16 playing | 148,090 | 95,417 | 0 | 0 |
+| callback at 80 %: 8 playing, 2 recording 16-bit | 38,363 | 43,552 | 1,717,782 | 342,230 |
+| callback at 80 %: 8 playing, 4 recording 24-bit | 41,092 | 52,520 | 3,663,474 | 2,522,559 |
+| callback at 80 %: 8 `StreamPlayer`, 2 recording | 111,387 | 53,215 | 660,694 | 419,147 |
+
+The other 16 runs were clean on both builds.
+
+- **USB DRIVE:** 24.6 MB read in 4.04 s (from 4.21), written in 10.9 s (from 14.3). The card's share of a read fell
+  from 3.7 s to 2.3 s, but USB and the computer set the read's time.
+- **Still short with a heavy callback.** Not measured why. Likely: the main loop starts each card command, waits for it
+  and copies the data on, and at 80 % it runs only between callbacks, so each 8 KiB read (`FILES_CHUNK`) spends most
+  of its time waiting for the main loop. Bigger reads for big rings would be the first thing to try. No run was made
+  between an idle callback and 80 %, so where it starts isn't known.
+- **`StreamPlayer`:** 8 of them load 7.7 % of the block, about 0.8 % each, reading included.
+- **New effects (B1, cl6x):** within 1 % of the emulator, except the flanger (5,217 against 4,241) and the saturator
+  (4,285 against 4,091). api.md's table has the unit's figures.
+- **`call_packed8_warm`** 1,157, as `call_packed8` (1,158): the 6 cycles a call over the emulator aren't a cold start.
+- **The 4 audio overruns** in STATUS came with the crash script's deliberate crash and hang (3, 4 and 15 in earlier
+  sessions).
+- **B4 never kept its files:** it wrote whole 64 KiB chunks past the size it then looked for. Fixed.
+- 7 of 7 scripts passed, the synth sounded clean, and `apps` listed every app.

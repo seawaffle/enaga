@@ -299,3 +299,297 @@ void enaga_chorus_process(enaga_chorus *c, const float *in_l, const float *in_r,
     }
     c->phase = phase;
 }
+
+/* ---- Flanger ----
+ *
+ * As the chorus, in chunks of FLANGER_CHUNK: the delays for the chunk, the lines read, then the input plus the
+ * feedback written. The feedback sample written at i comes from a read at delay[i] >= the chunk, so it never needs
+ * a sample of its own chunk: the floor keeps every delay over FLANGER_CHUNK + 1. A tap read before its sample's
+ * write is one sample older than its delay says, so the reads take 1 off: the delay is what was set. */
+
+#define FLANGER_CHUNK 16
+
+static float flanger_floor(float rate) {
+    const float f = 0.0004f * rate;
+    return f > FLANGER_CHUNK + 2 ? f : FLANGER_CHUNK + 2;
+}
+static uint32_t flanger_size(float rate) { return enaga_delay_size((uint32_t)(0.020f * rate) + FLANGER_CHUNK + 4); }
+
+uint32_t enaga_flanger_memory(float rate) { return 2 * flanger_size(rate); }
+
+void enaga_flanger_init(enaga_flanger *f, float *memory, float rate) {
+    const uint32_t size = flanger_size(rate);
+    enaga_delay_init(&f->left, memory, size);
+    enaga_delay_init(&f->right, memory + size, size);
+    f->phase = f->step = 0;
+    f->rate = rate;
+    f->feedback = 0.0f;
+    f->depth = 0.0f;
+    f->centre = 0.002f * rate > flanger_floor(rate) ? 0.002f * rate : flanger_floor(rate);
+}
+
+void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_ms, float depth, float feedback) {
+    const float floor = flanger_floor(f->rate);
+    float centre = enaga_clamp(delay_ms, 0.5f, 10.0f) * 0.001f * f->rate;
+    centre = centre > floor ? centre : floor;
+    f->step = (uint32_t)(int32_t)(enaga_clamp(sweep_hz * enaga_reciprocal(f->rate), 0.0f, 20.0f / 8000.0f) * 4294967296.0f);
+    f->centre = centre;
+    f->depth = enaga_clamp(depth, 0.0f, 1.0f) * (centre - floor);
+    f->feedback = enaga_clamp(feedback, -0.95f, 0.95f);
+}
+
+void enaga_flanger_process(enaga_flanger *f, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
+                           float mix) {
+    const float centre = f->centre, depth = f->depth, fb = f->feedback;
+    const uint32_t step = f->step;
+    uint32_t phase = f->phase;
+    while (n > 0) {
+        const int m = n < FLANGER_CHUNK ? n : FLANGER_CHUNK;
+        float dl[FLANGER_CHUNK], dr[FLANGER_CHUNK], wl[FLANGER_CHUNK], wr[FLANGER_CHUNK], xl[FLANGER_CHUNK],
+            xr[FLANGER_CHUNK];
+        int i;
+        for (i = 0; i < m; i++) {               /* less 1: a read before the write already lags by one */
+            const float t = enaga_unipolar(phase + (uint32_t)i * step);
+            dl[i] = centre - 1.0f + depth * enaga_sin_turns(t);
+            dr[i] = centre - 1.0f + depth * enaga_sin_turns(t + 0.25f);
+        }
+        enaga_delay_read_linear(&f->left, dl, wl, m);
+        enaga_delay_read_linear(&f->right, dr, wr, m);
+        for (i = 0; i < m; i++) {
+            xl[i] = in_l[i] + fb * wl[i];
+            xr[i] = in_r[i] + fb * wr[i];
+        }
+        enaga_delay_write_block(&f->left, xl, m);
+        enaga_delay_write_block(&f->right, xr, m);
+        for (i = 0; i < m; i++) {
+            out_l[i] += mix * wl[i];
+            out_r[i] += mix * wr[i];
+        }
+        phase += (uint32_t)m * step;
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+    f->phase = phase;
+}
+
+/* ---- Phaser ----
+ *
+ * Each stage is a first-order all-pass in transposed form, y = a x + s, s = x - a y, with a = (t - 1) / (t + 1),
+ * t = tan(pi f / rate). The sweep is computed every PHASER_CONTROL samples (counted across calls, so the output
+ * doesn't depend on the block size), and the coefficient steps there in a straight line. The two channels go
+ * through the stages in one loop, so their dependency chains overlap. */
+
+#define PHASER_CONTROL 16
+
+static float phaser_coefficient(const enaga_phaser *p, float t) {
+    const float f = p->low * enaga_exp2(p->octaves * (0.5f + 0.5f * enaga_sin_turns(t)));
+    const float k = enaga_tan_pi(f);
+    return (k - 1.0f) * enaga_reciprocal(k + 1.0f);
+}
+
+void enaga_phaser_init(enaga_phaser *p, float rate) {
+    int i;
+    for (i = 0; i < ENAGA_PHASER_STAGES; i++) p->state_l[i] = p->state_r[i] = 0.0f;
+    p->last_l = p->last_r = 0.0f;
+    p->phase = p->step = 0;
+    p->rate = rate;
+    p->countdown = 0;
+    p->delta_l = p->delta_r = 0.0f;
+    enaga_phaser_set(p, 0.5f, 200.0f, 4000.0f, 0.0f, 4);
+    p->coef_l = phaser_coefficient(p, 0.0f);
+    p->coef_r = phaser_coefficient(p, 0.25f);
+}
+
+void enaga_phaser_set(enaga_phaser *p, float sweep_hz, float low_hz, float high_hz, float feedback, int stages) {
+    const float inv = enaga_reciprocal(p->rate);
+    const float low = enaga_clamp(low_hz * inv, 20.0f * inv, 0.45f);
+    const float high = enaga_clamp(high_hz * inv, low, 0.45f);
+    p->step = (uint32_t)(int32_t)(enaga_clamp(sweep_hz * inv, 0.0f, 20.0f / 8000.0f) * 4294967296.0f);
+    p->low = low;
+    p->octaves = enaga_log2(high * enaga_reciprocal(low));
+    p->feedback = enaga_clamp(feedback, -0.9f, 0.9f);
+    stages = stages < 2 ? 2 : stages > ENAGA_PHASER_STAGES ? ENAGA_PHASER_STAGES : stages;
+    p->stages = stages & ~1;
+}
+
+/* m samples through the stages with the coefficients stepping by dl, dr. One copy of the loop for each stage count,
+ * the stages written out (PHASER_STAGE), so each is a straight chain cl6x can pipeline across samples: a loop over
+ * the stages inside the sample loop ran its prologue and epilogue every sample. */
+#define PHASER_STAGE(k)                                                                                               \
+    {                                                                                                                 \
+        const float ol = al * xl + s##k##l, or_ = ar * xr + s##k##r;                                                  \
+        s##k##l = xl - al * ol;                                                                                       \
+        s##k##r = xr - ar * or_;                                                                                      \
+        xl = ol;                                                                                                      \
+        xr = or_;                                                                                                     \
+    }
+#define PHASER_LOOP(STAGES)                                                                                           \
+    for (i = 0; i < m; i++) {                                                                                         \
+        float xl = in_l[i] + fb * yl, xr = in_r[i] + fb * yr;                                                         \
+        al += dl;                                                                                                     \
+        ar += dr;                                                                                                     \
+        STAGES                                                                                                        \
+        yl = xl;                                                                                                      \
+        yr = xr;                                                                                                      \
+        out_l[i] += mix * yl;                                                                                         \
+        out_r[i] += mix * yr;                                                                                         \
+    }
+#define S2 PHASER_STAGE(0) PHASER_STAGE(1)
+#define S4 S2 PHASER_STAGE(2) PHASER_STAGE(3)
+#define S6 S4 PHASER_STAGE(4) PHASER_STAGE(5)
+#define S8 S6 PHASER_STAGE(6) PHASER_STAGE(7)
+#define S10 S8 PHASER_STAGE(8) PHASER_STAGE(9)
+#define S12 S10 PHASER_STAGE(10) PHASER_STAGE(11)
+
+static void phaser_run(enaga_phaser *p, const float *restrict in_l, const float *restrict in_r, float *out_l,
+                       float *out_r, int m, float mix, float dl, float dr) {
+    const float fb = p->feedback;
+    float al = p->coef_l, ar = p->coef_r, yl = p->last_l, yr = p->last_r;
+    float s0l = p->state_l[0], s1l = p->state_l[1], s2l = p->state_l[2], s3l = p->state_l[3], s4l = p->state_l[4],
+          s5l = p->state_l[5], s6l = p->state_l[6], s7l = p->state_l[7], s8l = p->state_l[8], s9l = p->state_l[9],
+          s10l = p->state_l[10], s11l = p->state_l[11];
+    float s0r = p->state_r[0], s1r = p->state_r[1], s2r = p->state_r[2], s3r = p->state_r[3], s4r = p->state_r[4],
+          s5r = p->state_r[5], s6r = p->state_r[6], s7r = p->state_r[7], s8r = p->state_r[8], s9r = p->state_r[9],
+          s10r = p->state_r[10], s11r = p->state_r[11];
+    int i;
+    switch (p->stages) {
+    case 2: PHASER_LOOP(S2) break;
+    case 4: PHASER_LOOP(S4) break;
+    case 6: PHASER_LOOP(S6) break;
+    case 8: PHASER_LOOP(S8) break;
+    case 10: PHASER_LOOP(S10) break;
+    default: PHASER_LOOP(S12) break;
+    }
+    p->state_l[0] = s0l; p->state_l[1] = s1l; p->state_l[2] = s2l; p->state_l[3] = s3l; p->state_l[4] = s4l;
+    p->state_l[5] = s5l; p->state_l[6] = s6l; p->state_l[7] = s7l; p->state_l[8] = s8l; p->state_l[9] = s9l;
+    p->state_l[10] = s10l; p->state_l[11] = s11l;
+    p->state_r[0] = s0r; p->state_r[1] = s1r; p->state_r[2] = s2r; p->state_r[3] = s3r; p->state_r[4] = s4r;
+    p->state_r[5] = s5r; p->state_r[6] = s6r; p->state_r[7] = s7r; p->state_r[8] = s8r; p->state_r[9] = s9r;
+    p->state_r[10] = s10r; p->state_r[11] = s11r;
+    p->coef_l = al;
+    p->coef_r = ar;
+    p->last_l = yl;
+    p->last_r = yr;
+}
+#undef S2
+#undef S4
+#undef S6
+#undef S8
+#undef S10
+#undef S12
+#undef PHASER_LOOP
+#undef PHASER_STAGE
+
+void enaga_phaser_process(enaga_phaser *p, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
+                          float mix) {
+    while (n > 0) {
+        int m;
+        if (p->countdown == 0) {                /* a control point: aim at the next one */
+            const float t = enaga_unipolar(p->phase + (uint32_t)PHASER_CONTROL * p->step);
+            p->countdown = PHASER_CONTROL;
+            p->delta_l = (phaser_coefficient(p, t) - p->coef_l) * (1.0f / PHASER_CONTROL);
+            p->delta_r = (phaser_coefficient(p, t + 0.25f) - p->coef_r) * (1.0f / PHASER_CONTROL);
+        }
+        m = n < p->countdown ? n : p->countdown;
+        phaser_run(p, in_l, in_r, out_l, out_r, m, mix, p->delta_l, p->delta_r);
+        p->phase += (uint32_t)m * p->step;
+        p->countdown -= m;
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+}
+
+/* ---- Tremolo ----
+ *
+ * The gain is 1 - depth (1 - v) / 2 for the sweep's v in -1..1, so depth 1 reaches silence at the trough; v is the
+ * sine times `sharpness`, clamped, which squares it off. With spread 0.5 the channels' gains add to 2 - depth: an
+ * auto-pan whose sum stays level. */
+
+void enaga_tremolo_init(enaga_tremolo *t) {
+    t->phase = t->step = t->spread = 0;
+    t->depth = 0.0f;
+    t->sharpness = 1.0f;
+}
+
+void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread, float rate) {
+    t->step = (uint32_t)(int32_t)(enaga_clamp(rate_hz * enaga_reciprocal(rate), 0.0f, 40.0f / 8000.0f) * 4294967296.0f);
+    t->depth = enaga_clamp(depth, 0.0f, 1.0f);
+    t->sharpness = 1.0f + 9.0f * enaga_clamp(shape, 0.0f, 1.0f);
+    t->spread = (uint32_t)(enaga_clamp(spread, 0.0f, 1.0f) * 4294967295.0f);
+}
+
+void enaga_tremolo_process(enaga_tremolo *t, const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+    const float half = 0.5f * t->depth, sharp = t->sharpness, base = 1.0f - half;
+    const uint32_t step = t->step, spread = t->spread, phase = t->phase;
+    int i;
+    for (i = 0; i < n; i++) {
+        const uint32_t at = phase + (uint32_t)i * step;
+        const float vl = enaga_clamp(sharp * enaga_sin_turns(enaga_unipolar(at)), -1.0f, 1.0f);
+        const float vr = enaga_clamp(sharp * enaga_sin_turns(enaga_unipolar(at + spread)), -1.0f, 1.0f);
+        out_l[i] = in_l[i] * (base + half * vl);
+        out_r[i] = in_r[i] * (base + half * vr);
+    }
+    t->phase = phase + (uint32_t)n * step;
+}
+
+/* ---- Saturator ----
+ *
+ * y = makeup (tanh(drive x + bias) - tanh(bias)), then a DC blocker at 10 Hz (the bias makes the curve
+ * asymmetric, which shifts a signal's mean), then dry and wet mixed. makeup is 1 / (tanh(drive + bias) - offset),
+ * so a full-scale input comes out at full scale. */
+
+void enaga_saturator_init(enaga_saturator *s, float rate) {
+    s->dc_l.x1 = s->dc_l.y1 = s->dc_r.x1 = s->dc_r.y1 = 0.0f;
+    s->dc = enaga_dc_blocker_coefficient(10.0f, rate);
+    enaga_saturator_set(s, 6.0f, 0.0f, 1.0f);
+}
+
+void enaga_saturator_set(enaga_saturator *s, float drive_db, float bias, float mix) {
+    s->drive = enaga_db_to_gain(enaga_clamp(drive_db, 0.0f, 40.0f));
+    s->bias = enaga_clamp(bias, 0.0f, 1.0f);
+    s->offset = enaga_tanh(s->bias);
+    s->makeup = enaga_reciprocal(enaga_tanh(s->drive + s->bias) - s->offset);
+    s->mix = enaga_clamp(mix, 0.0f, 1.0f);
+}
+
+#define SATURATOR_CHUNK 64
+
+void enaga_saturator_process(enaga_saturator *s, const float *in_l, const float *in_r, float *out_l, float *out_r,
+                             int n) {
+    const float drive = s->drive, bias = s->bias, offset = s->offset, wet = s->mix * s->makeup, dry = 1.0f - s->mix;
+    const float r = s->dc;
+    float xl = s->dc_l.x1, yl = s->dc_l.y1, xr = s->dc_r.x1, yr = s->dc_r.y1;
+    while (n > 0) {
+        const int m = n < SATURATOR_CHUNK ? n : SATURATOR_CHUNK;
+        float cl[SATURATOR_CHUNK], cr[SATURATOR_CHUNK];
+        int i;
+        for (i = 0; i < m; i++) {               /* the curve: no dependency between samples, so it pipelines */
+            cl[i] = enaga_tanh(drive * in_l[i] + bias) - offset;
+            cr[i] = enaga_tanh(drive * in_r[i] + bias) - offset;
+        }
+        for (i = 0; i < m; i++) {               /* the DC blocker, as enaga_dc_blocker_step, and the mix */
+            const float a = cl[i], b = cr[i];
+            yl = a - xl + r * yl;
+            yr = b - xr + r * yr;
+            xl = a;
+            xr = b;
+            out_l[i] = dry * in_l[i] + wet * yl;
+            out_r[i] = dry * in_r[i] + wet * yr;
+        }
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+    s->dc_l.x1 = xl;
+    s->dc_l.y1 = yl;
+    s->dc_r.x1 = xr;
+    s->dc_r.y1 = yr;
+}

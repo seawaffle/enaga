@@ -142,6 +142,49 @@ private:
     Memory memory_;
 };
 
+// A stereo four-band EQ: a low shelf, two peaks (parametric) and a high shelf, each a biquad (the Audio EQ
+// Cookbook's), run as two cascades a channel. A band at 0 dB passes the signal unchanged. Set between blocks; a
+// big jump in one setting can click, so glide a knob's value (Smoothed) rather than jumping.
+class Eq {
+public:
+    enum Band { low = 0, mid1 = 1, mid2 = 2, high = 3 };
+
+    // Flat, with the bands at 100 Hz, 500 Hz, 2.5 kHz and 8 kHz.
+    explicit Eq(float sample_rate = 48000.0f) : rate_(sample_rate) {
+        set_low(100.0f, 0.0f);
+        set_mid(mid1, 500.0f, 0.7071f, 0.0f);
+        set_mid(mid2, 2500.0f, 0.7071f, 0.0f);
+        set_high(8000.0f, 0.0f);
+    }
+    // The shelves: their corner frequency and gain (+-24 dB), at the cookbook's steepest slope without overshoot.
+    void set_low(float hz, float gain_db) { design(low, BiquadCoefficients::low_shelf, hz, 0.7071f, gain_db); }
+    void set_high(float hz, float gain_db) { design(high, BiquadCoefficients::high_shelf, hz, 0.7071f, gain_db); }
+    // A peak (mid1 or mid2): centre, q (0.3 wide to 10 narrow) and gain (+-24 dB).
+    void set_mid(Band band, float hz, float q, float gain_db) {
+        design(band == mid2 ? mid2 : mid1, BiquadCoefficients::peak, hz, clamp(q, 0.3f, 10.0f), gain_db);
+    }
+    void reset() {
+        for (auto &b : left_) b.reset();
+        for (auto &b : right_) b.reset();
+    }
+    // Filters both channels; out may be in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+        Biquad::cascade(left_[0], c_[0], left_[1], c_[1], in_l, out_l, n);
+        Biquad::cascade(left_[2], c_[2], left_[3], c_[3], out_l, out_l, n);
+        Biquad::cascade(right_[0], c_[0], right_[1], c_[1], in_r, out_r, n);
+        Biquad::cascade(right_[2], c_[2], right_[3], c_[3], out_r, out_r, n);
+    }
+    const BiquadCoefficients &coefficients(Band band) const { return c_[band]; }
+
+private:
+    void design(int band, BiquadCoefficients::Type type, float hz, float q, float gain_db) {
+        c_[band] = BiquadCoefficients::make(type, hz, q, rate_, clamp(gain_db, -24.0f, 24.0f));
+    }
+    float rate_;
+    BiquadCoefficients c_[4];
+    Biquad left_[4], right_[4];
+};
+
 static_assert(int(BiquadCoefficients::high_shelf) == ENAGA_BIQUAD_HIGH_SHELF);
 
 }  // namespace enaga::dsp

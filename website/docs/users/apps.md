@@ -43,6 +43,11 @@ When the browser asks whether the page may use MIDI devices, allow it.
 The page shows which apps run on the Enaga on your unit. An app built for a newer Enaga than yours isn't offered:
 install the newer release of Enaga to use it.
 
+**Updates.** Once connected, the page also checks which apps are on the unit's card. Each one listed shows
+whether it's installed and up to date, or whether the page has a newer build of it. Those say so, and their
+**Install** button becomes **Update**, which installs the new build over the old one and keeps the app's saved
+files. This needs a release of Enaga after 0.6.0.
+
 ## Where apps keep their files
 
 An app writes only in its own folder, `/ENAGA/DATA/NAME`, and in `/SAMPLES` and `/RECORD`, which apps share. Other

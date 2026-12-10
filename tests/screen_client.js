@@ -28,8 +28,14 @@ async function main() {
     out({ result: { hello, before, after: await client.fileInfo(target) } });
     return;
   }
-  if (process.env.SEND_APP) {                                                      /* an app, run from RAM */
-    out({ result: { hello, sent: await client.sendApp(fs.readFileSync(process.env.SEND_APP)) } });
+  if (process.env.LIST_APPS) {                                     /* the apps installed, as the Apps page asks */
+    out({ result: { hello, apps: await client.apps() } });
+    return;
+  }
+  if (process.env.SEND_APP) {                    /* an app, run from RAM, or installed in SEND_FOLDER and run */
+    const folder = process.env.SEND_FOLDER || "";
+    try { out({ result: { hello, sent: await client.sendApp(fs.readFileSync(process.env.SEND_APP), { folder }) } }); }
+    catch (e) { out({ result: { hello, refused: String(e.message || e) } }); }
     return;
   }
   const first = await client.screen();

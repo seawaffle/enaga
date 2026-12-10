@@ -30,6 +30,19 @@ Hold <kbd>F1</kbd> while switching on to get the menu whatever happened last.
 An app that fails while starting isn't started again at the next power-on: the menu says `NAME DID NOT START`, and
 you can choose it again from there.
 
+## When an app won't start
+
+The menu names the app and says what to do:
+
+| The menu says | What to do |
+|---|---|
+| `NAME NEEDS AN UPDATE` | It was built for an older Enaga. Install its newer version from the [Apps page](pathname:///enaga/apps/). If there isn't one yet, its author has to build it again. |
+| `NAME NEEDS NEWER ENAGA` | It was built for a later Enaga than yours. Update Enaga. |
+| `REINSTALL NAME` | Its file on the card is damaged or incomplete. Install it again. |
+| `NAME TOO LARGE` | It doesn't fit in the unit's memory. Tell its author. |
+| `NAME FAILED TO START` | It refused to start, often because something it needs isn't on the card. See its own help, or tell its author. |
+| `NAME MISSING` | Its file has gone from the card. Install it again. |
+
 ## When an app crashes
 
 Enaga stops it and carries on. The screen shows the status page with the reason (`APP NOT RESPONDING`, say).
