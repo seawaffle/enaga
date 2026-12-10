@@ -65,7 +65,7 @@ class Cli(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "sends the interrupt as a terminal does on Unix")
     def test_ctrl_c_lets_the_script_finish(self):
-        child = ("import sys, time\nprint('up', flush=True)\ntry: time.sleep(30)\n"
+        child = ("import sys, time\ntry: print('up', flush=True); time.sleep(30)\n"
                  "except KeyboardInterrupt: time.sleep(1); print('finished'); sys.exit(0)")
         parent = ("import sys; sys.path.insert(0, %r); import enaga_cli\n"
                   "enaga_cli.resolve = lambda argv: [sys.executable, '-c', %r]\nsys.exit(enaga_cli.main([]))"
