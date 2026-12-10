@@ -150,5 +150,18 @@
     };
   }
 
-  root.EnagaPanel = { build, FKEYS, KNOBS };
+  /* The checkbox that doubles the screen's size (connect.css .panel.big), kept for both pages. It gives up the focus, as
+   * the pages leave the keyboard to a focused input. */
+  function bigScreen(panel, box) {
+    const apply = () => panel.classList.toggle("big", box.checked);
+    try { box.checked = localStorage.getItem("bigScreen") === "1"; } catch (e) { box.checked = false; }
+    apply();
+    box.addEventListener("change", () => {
+      try { localStorage.setItem("bigScreen", box.checked ? "1" : "0"); } catch (e) { /* not kept: still switched */ }
+      apply();
+      box.blur();
+    });
+  }
+
+  root.EnagaPanel = { build, bigScreen, FKEYS, KNOBS };
 })(typeof self !== "undefined" ? self : this);
