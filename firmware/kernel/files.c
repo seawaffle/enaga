@@ -297,7 +297,7 @@ static void log_card_size(void)
     files_log_card();
 }
 
-static int logged_slow;
+static int logged_slow, logged_dma;
 
 int files_mount(void)                         /* FR_OK or the FatFs error */
 {
@@ -316,6 +316,10 @@ int files_mount(void)                         /* FR_OK or the FatFs error */
     if (mounted && !sd_high_speed && !logged_slow) {   /* once: the card stayed at default speed (STATUS SD_BUS) */
         logged_slow = 1;
         log_line("SD 23 MHZ");
+    }
+    if (!sd_dma && !logged_dma) {              /* once: EDMA failed, the CPU moves the data (STATUS SD_DMA_FAULT) */
+        logged_dma = 1;
+        log_line("SD DMA OFF");
     }
     return r;
 }

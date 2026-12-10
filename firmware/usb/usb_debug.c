@@ -256,7 +256,10 @@ static int status_line(u32 step)
              add_text(" DMA "); add_dec((u32)sd_dma); add_text(" DMA_READ "); add_dec(sd_dma_reads);
              add_text(" DMA_WRITTEN "); add_dec(sd_dma_writes);
              break;
-    case 28: break;                            /* the end: the command alone */
+    case 28: add_text("SD_DMA_FAULT");
+             for (u32 k = 0; k < 9; k++) { add_text(" "); add_hex(sd_dma_fault[k]); }
+             break;
+    case 29: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

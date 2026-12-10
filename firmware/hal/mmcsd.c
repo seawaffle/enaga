@@ -63,8 +63,22 @@
  * card keeps moving while interrupts (the app's audio) run, where the CPU copying the FIFO stalled it. The channels'
  * completions (TCC 16, 17) are polled, never enabled as interrupts. Reads go straight into a buffer that starts on a
  * cache line (128 bytes), invalidated around the transfer; any other buffer of several sectors goes through an aligned
- * buffer and is copied. Writes come straight from any word-aligned buffer, written back from the caches first. A
- * transfer whose EDMA never finishes turns EDMA off for good (sd_dma 0), and the CPU moves the data from then on. */
+ * buffer and is copied. Writes come straight from any word-aligned buffer, written back from the caches first.
+ *
+ * On a unit the first version never completed a transfer (2026-12-09): every read timed out with DRRDY and TRNDNE
+ * set, the last of the data still in the FIFO. Probably an event left over from a read by the CPU, which the channel
+ * takes as its first as soon as it is enabled: ER keeps events of channels that are off. So ER is cleared before
+ * each transfer. And a transfer that fails without the controller reporting an error on the bus is done again by the
+ * CPU; if that works, EDMA is at fault and stays off until the next start (sd_dma 0, its registers in sd_dma_fault).
+ * Writes go by EDMA only after a read has. A write command waits in the controller until its FIFO has data, and given
+ * up there it leaves the card silent: if EDMA hasn't moved anything in WRITE_START_MS, the CPU fills the FIFO of the
+ * command under way instead, and EDMA stays off. */
+#define WRITE_START_MS 50u
+#define EDMA_EMR     (EDMA + 0x0300)
+#define EDMA_S1_ER   (EDMA + 0x2200)
+#define EDMA_S1_ECR  (EDMA + 0x2208)
+#define EDMA_S1_EER  (EDMA + 0x2220)
+#define EDMA_S1_SER  (EDMA + 0x2238)
 #define EDMA_EMCR    (EDMA + 0x0308)
 #define EDMA_DRAE1   (EDMA + 0x0348)
 #define EDMA_S1_EECR (EDMA + 0x2228)
@@ -93,7 +107,9 @@ u32 sd_io_status;
 u32 sd_write_slowest;
 u32 sd_reads, sd_writes;                   /* sectors moved without error since start-up */
 u32 sd_last_command;                       /* the index of the last command sent */
-int sd_dma = 1;                            /* 1: data by EDMA; 0 once a transfer's EDMA never finished */
+int sd_dma = 1;                            /* 1: data by EDMA; 0 once EDMA failed where the CPU succeeded */
+u32 sd_dma_fault[9];                       /* the last transfer EDMA failed: code (9: wrong data) << 16 | command, MMCST0, MMCST1, ER, EER,
+                                            * EMR, SER, the CCNT left and the data address reached */
 u32 sd_dma_reads, sd_dma_writes;           /* sectors moved by EDMA */
 int sd_high_speed;                         /* the card switched to high speed and clocked at 46.5 MHz */
 u32 sd_clock_khz;                          /* the data clock now */
@@ -118,16 +134,17 @@ static u32 wait_status(u32 want, u32 timeout_ms)
 }
 
 /* Send a command; returns the MMCST0 bits seen, with ST0_RSPDNE set and no error on success. */
-static u32 command(u32 index, u32 arg, u32 flags)
+static u32 command_within(u32 index, u32 arg, u32 flags, u32 timeout_ms)
 {
     status = 0;
     sd_last_command = index;
     (void)REG32(MMC + MMCST0);                 /* drop what the previous transaction left behind */
     REG32(MMC + MMCARGHL) = arg;
     REG32(MMC + MMCCMD) = (index & 0x3F) | flags;
-    last_st = wait_status(ST0_RSPDNE, 500);
+    last_st = wait_status(ST0_RSPDNE, timeout_ms);
     return last_st;
 }
+static u32 command(u32 index, u32 arg, u32 flags) { return command_within(index, arg, flags, 500); }
 
 static int ok(u32 st) { return (st & ST0_RSPDNE) && !(st & ST0_ERRORS); }
 /* A data-phase flag counts only without an error: a CRC error or time-out can come in the same MMCST0 read. */
@@ -241,7 +258,7 @@ static int switch_high_speed(void)
 #define BOUNCE 32u
 static u32 bounce[BOUNCE * 128] __attribute__((aligned(128)));
 
-#define CHECK 8u                                     /* sectors the speed check reads, twice */
+#define CHECK 8u                                     /* sectors the start-up checks read */
 
 static u32 bounce_sum(void)
 {
@@ -250,16 +267,29 @@ static u32 bounce_sum(void)
     return sum;
 }
 
-/* At 46.5 MHz, read the card's first 8 sectors twice and compare; a CRC error, a time-out or a difference means the
- * board's lines don't carry the faster clock. Short, because it runs at start-up before interrupts are on. */
-static int speed_check(void)
+static int read_by(u32 dma, u32 *out, u32 sector, u32 run);
+static int dma_ready(void);
+
+/* The card's first sectors read by the CPU at 23 MHz: what the checks below compare with. */
+static u32 check_sum;
+static int check_read(void)
 {
-    u32 first;
-    if (sd_read((u8 *)bounce, 0, CHECK)) return 0;
-    first = bounce_sum();
-    if (sd_read((u8 *)bounce, 0, CHECK)) return 0;
-    return bounce_sum() == first;
+    if (read_by(0, bounce, 0, CHECK)) return 0;
+    check_sum = bounce_sum();
+    return 1;
 }
+
+/* EDMA must bring the same bytes as the CPU did, or it stays off: a transfer out of step would hand over shifted
+ * data and report no error. (One that fails, sd_read does again by the CPU and turns EDMA off itself.) */
+static void dma_check(void)
+{
+    if (!dma_ready() || sd_read((u8 *)bounce, 0, CHECK) || !sd_dma) return;
+    if (bounce_sum() != check_sum) { sd_dma = 0; sd_dma_fault[0] = 9u << 16 | sd_last_command; }
+}
+
+/* At 46.5 MHz, the same again: a CRC error, a time-out or a difference means the board's lines don't carry the faster
+ * clock. Short, because it runs at start-up before interrupts are on. */
+static int speed_check(void) { return sd_read((u8 *)bounce, 0, CHECK) == 0 && bounce_sum() == check_sum; }
 
 int sd_init(void)
 {
@@ -318,6 +348,8 @@ int sd_init(void)
     sd_clock_khz = 23250;
     sd_high_speed = 0;
     card_ready = 1;
+    if (!check_read()) return fail(-10);             /* no transfer at all: not a card to mount */
+    dma_check();
     if (!high_speed_failed && (REG32(MMC + MMCCTL) & 4) && switch_high_speed()) {
         REG32(MMC + MMCCLK) = 0x100 | 1;             /* 186 MHz / 4 = 46.5 MHz */
         sd_clock_khz = 46500;
@@ -371,6 +403,7 @@ static void dma_disarm(u32 ch)
 {
     u32 bit = 1u << ch;
     REG32(EDMA_S1_EECR) = bit;
+    REG32(EDMA_S1_ECR) = bit;                  /* an event the channel didn't take (a CPU read's) */
     REG32(EDMA_S1_SECR) = bit;
     REG32(EDMA_EMCR) = bit;
     REG32(EDMA_S1_ICR) = bit;
@@ -395,13 +428,40 @@ static int dma_finished(u32 ch)                /* its last transfer done (DATDNE
 {
     u32 start = timer_ticks();
     while (!(REG32(EDMA_S1_IPR) & (1u << ch)))
-        if (timer_ticks() - start > 10u * TICKS_PER_MS) { sd_dma = 0; return 0; }
+        if (timer_ticks() - start > 10u * TICKS_PER_MS) return 0;
     return 1;
 }
 
-static int read_run(u32 *out, u32 sector, u32 run)   /* one command's sectors, by the CPU or EDMA */
+static void dma_failed(u32 ch, int code, u32 st)      /* the registers as the transfer left them, then the channel off */
 {
-    u32 i, st, dma = dma_ready() && !((u32)out & (LINE - 1));
+    sd_dma_fault[0] = (u32)-code << 16 | sd_last_command;
+    sd_dma_fault[1] = st;
+    sd_dma_fault[2] = REG32(MMC + MMCST1);
+    sd_dma_fault[3] = REG32(EDMA_S1_ER);
+    sd_dma_fault[4] = REG32(EDMA_S1_EER);
+    sd_dma_fault[5] = REG32(EDMA_EMR);
+    sd_dma_fault[6] = REG32(EDMA_S1_SER);
+    sd_dma_fault[7] = REG32(PARAM(ch) + 0x1C);
+    sd_dma_fault[8] = REG32(PARAM(ch) + (ch == CH_RX ? 0x0C : 0x04));
+    dma_disarm(ch);
+}
+
+/* Whether channel `ch` has made its first transfer of `bursts`, within WRITE_START_MS. */
+static int dma_started(u32 ch, u32 bursts)
+{
+    u32 start = timer_ticks();
+    while (REG32(PARAM(ch) + 0x1C) == bursts)
+        if (timer_ticks() - start > WRITE_START_MS * TICKS_PER_MS) return 0;
+    return 1;
+}
+
+/* Whether a transfer that failed with `st` may be EDMA's doing: no error on the bus reported (a wait of ours that ran
+ * out sets TOUTRS, so that one says nothing). */
+static int dma_suspect(u32 st) { return !(st & (ST0_TOUTRD | ST0_CRCWR | ST0_CRCRD | ST0_CRCRS)); }
+
+static int read_by(u32 dma, u32 *out, u32 sector, u32 run)   /* one command's sectors, by EDMA or the CPU */
+{
+    u32 i, st;
     fifo_setup(0);
     REG32(MMC + MMCBLEN) = 512;
     REG32(MMC + MMCNBLK) = run;
@@ -411,22 +471,32 @@ static int read_run(u32 *out, u32 sector, u32 run)   /* one command's sectors, b
     }
     st = command(run > 1 ? 18 : 17, high_capacity ? sector : sector * 512,
                  RSP_48 | CMD_WDATX | CMD_DCLR | (dma ? CMD_DMATRIG : 0));
-    if (!ok(st)) { if (dma) dma_disarm(CH_RX); return read_fail(-2, st, 1); }
+    if (!ok(st)) { if (dma) dma_failed(CH_RX, -2, st); return read_fail(-2, st, 1); }
     if (!dma)
         for (i = 0; i < run * 512 / 4; i += 16) {    /* 64-byte FIFO fills */
             u32 k;
             if (!data_ok(st = wait_status(ST0_DRRDY, 500), ST0_DRRDY)) return read_fail(-3, st, run);
             for (k = 0; k < 16; k++) *out++ = REG32(MMC + MMCDRR);
         }
-    if (!data_ok(st = wait_status(ST0_DATDNE, 500), ST0_DATDNE)) { if (dma) dma_disarm(CH_RX); return read_fail(-4, st, run); }
+    if (!data_ok(st = wait_status(ST0_DATDNE, 500), ST0_DATDNE)) { if (dma) dma_failed(CH_RX, -4, st); return read_fail(-4, st, run); }
     if (dma) {
-        int done = dma_finished(CH_RX);
+        if (!dma_finished(CH_RX)) { dma_failed(CH_RX, -8, st); return read_fail(-8, st, run); }
         dma_disarm(CH_RX);
-        if (!done) return read_fail(-8, st, run);
         cache_inv(out, run * 512);                 /* in case anything read a line of it meanwhile */
         sd_dma_reads += run;
     }
     if (run > 1 && !stop()) return io_fail(-7, last_st);
+    return 0;
+}
+
+static int read_run(u32 *out, u32 sector, u32 run)
+{
+    int r, slow = high_speed_failed;
+    if (!dma_ready() || ((u32)out & (LINE - 1))) return read_by(0, out, sector, run);
+    r = read_by(1, out, sector, run);
+    if (r == 0 || r == -7 || !dma_suspect(sd_io_status) || read_by(0, out, sector, run)) return r;
+    sd_dma = 0;                                /* the CPU could: the card and its clock are fine */
+    high_speed_failed = slow;
     return 0;
 }
 
@@ -456,53 +526,79 @@ int sd_read(u8 *buffer, u32 sector, u32 count)
  * until its FIFO has data (so the command first, as with EDMA, is never answered), and DCLR after the FIFO is primed
  * leaves the controller dropping out of the transfer short of DATDNE; either way the card then stays silent until
  * it is taken out. (Waiting for MMCST1 FIFOEMP instead of DXRDY also works on a unit.) */
+static int write_run(u32 dma, const u32 *in, u32 sector, u32 run)   /* one command's sectors, by EDMA or the CPU */
+{
+    u32 i, k, st, taken = 0, programming, begin = timer_ticks();
+    fifo_setup(1);
+    REG32(MMC + MMCBLEN) = 512;
+    REG32(MMC + MMCNBLK) = run;
+    if (dma) {                                   /* EDMA reads DDR: the caches' copy goes there first */
+        cache_wbinv((void *)in, run * 512);
+        dma_arm(CH_TX, (u32)in, MMC + MMCDXR, 4, 0, run);
+        st = command_within(run > 1 ? 25 : 24, high_capacity ? sector : sector * 512,
+                            RSP_48 | CMD_WDATX | CMD_DTRW | CMD_DCLR | CMD_DMATRIG, WRITE_START_MS);
+        if (!(status & ST0_ERRORS) && !dma_started(CH_TX, run * 8)) {    /* answered or not: the CPU takes it over */
+            dma_failed(CH_TX, -2, st);
+            sd_dma = 0;
+            dma = 0;
+            taken = 1;
+        } else if (!ok(st)) { dma_failed(CH_TX, -2, st); return write_fail(-2, st); }
+    }
+    if (!dma) {
+        if (taken) {                             /* room for the first 64 bytes: DXRDY counts from after them */
+            status |= REG32(MMC + MMCST0);
+            status &= ~ST0_DXRDY;
+        }
+        for (k = 0; k < 16; k++) REG32(MMC + MMCDXR) = *in++;
+        if (!taken)
+            st = command(run > 1 ? 25 : 24, high_capacity ? sector : sector * 512, RSP_48 | CMD_WDATX | CMD_DTRW);
+        else if (!(st & ST0_RSPDNE))
+            st = last_st = wait_status(ST0_RSPDNE, 500);
+        if (!ok(st)) return write_fail(-2, st);
+        for (i = 16; i < run * 512 / 4; i += 16) {
+            if (!data_ok(st = wait_status(ST0_DXRDY, 500), ST0_DXRDY)) { if (run > 1) stop(); return write_fail(-3, st); }
+            for (k = 0; k < 16; k++) REG32(MMC + MMCDXR) = *in++;
+        }
+    }
+    /* DATDNE waits for the card's CRC status and its programming (busy); the SD limit for that is 250 ms (SDSC)
+     * to 500 ms (SDHC/SDXC) a block, and 2 s leaves room. */
+    if (!data_ok(st = wait_status(ST0_DATDNE, 2000), ST0_DATDNE)) {
+        if (dma) dma_failed(CH_TX, -4, st);
+        if (run > 1) stop();
+        return write_fail(-4, st);
+    }
+    if (dma) {
+        if (!dma_finished(CH_TX)) { dma_failed(CH_TX, -8, st); if (run > 1) stop(); return write_fail(-8, st); }
+        dma_disarm(CH_TX);
+        sd_dma_writes += run;
+    }
+    if (run > 1 && !stop()) return write_fail(-7, last_st);
+    programming = timer_ticks();                 /* CMD13 until the card is back in tran (state 4) */
+    for (;;) {
+        if (!ok(st = command(13, rca << 16, RSP_48))) return write_fail(-5, st);
+        if ((response() & 0x1E00) == 0x800) break;
+        if (timer_ticks() - programming > 1000u * TICKS_PER_MS) return write_fail(-6, response());
+    }
+    if (timer_ticks() - begin > sd_write_slowest) sd_write_slowest = timer_ticks() - begin;
+    return 0;
+}
+
 int sd_write(const u8 *buffer, u32 sector, u32 count)
 {
-    const u32 *in = (const u32 *)buffer;
     if (!card_ready || ((u32)buffer & 3)) return -1;
     while (count) {
-        u32 i, k, st, programming, begin = timer_ticks(), run = count > SD_RUN ? SD_RUN : count, dma = dma_ready();
-        fifo_setup(1);
-        REG32(MMC + MMCBLEN) = 512;
-        REG32(MMC + MMCNBLK) = run;
-        if (dma) {                                   /* EDMA reads DDR: the caches' copy goes there first */
-            cache_wbinv((void *)in, run * 512);
-            dma_arm(CH_TX, (u32)in, MMC + MMCDXR, 4, 0, run);
-            st = command(run > 1 ? 25 : 24, high_capacity ? sector : sector * 512,
-                         RSP_48 | CMD_WDATX | CMD_DTRW | CMD_DCLR | CMD_DMATRIG);
-            if (!ok(st)) { dma_disarm(CH_TX); return write_fail(-2, st); }
-            in += run * 128;
-        } else {
-            for (k = 0; k < 16; k++) REG32(MMC + MMCDXR) = *in++;
-            st = command(run > 1 ? 25 : 24, high_capacity ? sector : sector * 512, RSP_48 | CMD_WDATX | CMD_DTRW);
-            if (!ok(st)) return write_fail(-2, st);
-            for (i = 16; i < run * 512 / 4; i += 16) {
-                if (!data_ok(st = wait_status(ST0_DXRDY, 500), ST0_DXRDY)) { if (run > 1) stop(); return write_fail(-3, st); }
-                for (k = 0; k < 16; k++) REG32(MMC + MMCDXR) = *in++;
-            }
+        u32 run = count > SD_RUN ? SD_RUN : count;
+        int r, slow = high_speed_failed, dma = sd_dma_reads && dma_ready();
+        r = write_run((u32)dma, (const u32 *)buffer, sector, run);
+        if (r && dma && (r == -4 || r == -8) && dma_suspect(sd_io_status)
+            && write_run(0, (const u32 *)buffer, sector, run) == 0) {
+            sd_dma = 0;                        /* as read_run */
+            high_speed_failed = slow;
+            r = 0;
         }
-        /* DATDNE waits for the card's CRC status and its programming (busy); the SD limit for that is 250 ms (SDSC)
-         * to 500 ms (SDHC/SDXC) a block, and 2 s leaves room. */
-        if (!data_ok(st = wait_status(ST0_DATDNE, 2000), ST0_DATDNE)) {
-            if (dma) dma_disarm(CH_TX);
-            if (run > 1) stop();
-            return write_fail(-4, st);
-        }
-        if (dma) {
-            int done = dma_finished(CH_TX);
-            dma_disarm(CH_TX);
-            if (!done) { if (run > 1) stop(); return write_fail(-8, st); }
-            sd_dma_writes += run;
-        }
-        if (run > 1 && !stop()) return write_fail(-7, last_st);
-        programming = timer_ticks();                 /* CMD13 until the card is back in tran (state 4) */
-        for (;;) {
-            if (!ok(st = command(13, rca << 16, RSP_48))) return write_fail(-5, st);
-            if ((response() & 0x1E00) == 0x800) break;
-            if (timer_ticks() - programming > 1000u * TICKS_PER_MS) return write_fail(-6, response());
-        }
-        if (timer_ticks() - begin > sd_write_slowest) sd_write_slowest = timer_ticks() - begin;
+        if (r) return r;
         sd_writes += run;
+        buffer += run * 512;
         sector += run;
         count -= run;
     }

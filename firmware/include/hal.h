@@ -115,7 +115,8 @@ extern u32 sd_write_slowest;          /* the longest write command so far (up to
 extern u32 sd_reads, sd_writes;      /* sectors moved without error since start-up */
 extern u32 sd_io_command;            /* the command index in flight at the last sd_read / sd_write failure */
 extern u32 sd_io_status1;            /* MMCST1 when a write failed (BUSY 1, CLKSTP 2, DXEMP 4, FIFOEMP 0x20, FIFOFUL 0x40) */
-extern int sd_dma;                   /* 1: data by EDMA (0 once a transfer's EDMA never finished: the CPU then) */
+extern int sd_dma;                   /* 1: data by EDMA (0 once EDMA failed where the CPU succeeded: the CPU then) */
+extern u32 sd_dma_fault[9];          /* the last transfer EDMA failed (mmcsd.c), for STATUS SD_DMA_FAULT */
 extern u32 sd_dma_reads, sd_dma_writes; /* sectors moved by EDMA */
 extern int sd_high_speed;            /* 1: the card in high-speed mode, clocked at 46.5 MHz */
 extern u32 sd_clock_khz;             /* the data clock: 23,250 or 46,500 */
