@@ -12,7 +12,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category', label: 'For developers', collapsed: false,
       link: { type: 'doc', id: 'developers/index' },
-      items: ['developers/first-app', 'developers/emulator', 'developers/debug-port', 'developers/publishing'],
+      items: ['developers/first-app', 'developers/emulator', 'developers/debug-port', 'developers/cl6x', 'developers/publishing'],
     },
   ],
 };

@@ -87,6 +87,8 @@ template, it's already in your repository; otherwise copy it in. On every tag st
 3. attaches each to the tag's GitHub release as `<FOLDER>.ENA`, with the data files that have a `source`, creating
    the release if there isn't one.
 
+It builds with GCC only. If your app has `.ti.c` files, [add cl6x to it](./cl6x.md#when-you-publish).
+
 So publishing a version is:
 
 ```sh
