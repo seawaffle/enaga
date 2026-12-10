@@ -46,7 +46,7 @@ The app was built for an older Enaga, from before a change in how apps and Enaga
 on later releases, for example). Install its newer version from the [Apps page](pathname:///enaga/apps/), which
 offers only builds that run on your Enaga. If there isn't one yet, its author has to build it again. Enaga 0.6.0
 said `APP ABI MISMATCH` for this. The other messages are listed under
-[When an app won't start](menu#when-an-app-wont-start).
+[When an app won't start](./menu.mdx#when-an-app-wont-start).
 
 ## Who makes Enaga?
 
