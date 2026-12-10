@@ -3414,6 +3414,9 @@ from the emulator.
   copies in (one client, still tested by `test_screen_page`), through `static/shared/unit.js` (finding the debug
   port, in words for an owner). The plain pages share the docs' look and theme choice (`static/shared/site.css`,
   `site.js`, Docusaurus's `theme` key).
+  **Double-size screen**, a checkbox here and on the Try page (`panel.js` `bigScreen`, one remembered choice for
+  both), keeps the screen's bottom right corner where it is, so it covers only the jacks and gain knobs drawn for
+  orientation and rises out of the panel's top; every control stays clear.
 - **The catalogue**: `catalogue/<FOLDER>.json` per app (the five examples to start with), its source an in-repository
   path or a repository and a pinned commit. `tools/catalogue.py check` validates and starts each on the emulator
   (`test_catalogue`, so pull requests run it); `site OUT` builds every app for the newest three releases from

@@ -84,6 +84,7 @@
     turn: (index, detents) => { if (client()) send(client().turn(index, detents)); },
     pad: (index, down) => { if (client()) send(client().pad(index, down ? +$("velocity").value : 0)); },
   });
+  window.EnagaPanel.bigScreen(panelEl, $("bigScreen"));
   $("menu").onclick = menu;
   $("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
 
