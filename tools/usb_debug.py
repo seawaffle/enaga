@@ -135,10 +135,10 @@ class Client:
         lines = self.answer(STATUS, lambda got: got and got[-1] == b"")
         return [line.decode("ascii", "replace") for line in lines[:-1]]
 
-    def screen(self):
+    def screen(self, timeout=10.0):
         """128 rows of 128 greys (0-15)."""
         self.ask(SCREEN)
-        rows = self.answer(SCREEN, lambda got: len(got) >= 128, timeout=10.0)
+        rows = self.answer(SCREEN, lambda got: len(got) >= 128, timeout)
         frame = [None] * 128
         for row in rows:
             frame[row[0]] = list(row[1:129])

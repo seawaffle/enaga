@@ -145,6 +145,38 @@ browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works onl
 The page's protocol code, `tools/screen/debug_port.js`, also runs under Node. `tests/test_screen_page.py` drives it
 against the firmware on the emulator.
 
+## Recording a video
+
+`enaga video` (`tools/video.py`) records what the unit shows and plays, as a video to share. It takes the sound from the
+unit's USB audio input **Main**, as it left the app, and the display from the debug port:
+
+```sh
+python3 -B tools/video.py jam.mp4                 # records until Ctrl-C, then writes the video
+python3 -B tools/video.py jam.mp4 --seconds 60    # or for a minute
+python3 -B tools/video.py jam.mp4 --shape tall    # for a phone: 1080 x 1920, the display in the middle
+```
+
+It needs ffmpeg on the PATH and two Python packages, `pip install python-rtmidi sounddevice`.
+
+| Option | Does |
+|---|---|
+| `--shape square` | the display alone, 1024 x 1024 (the default) |
+| `--shape wide`, `--shape tall` | the display on black in 1920 x 1080, or 1080 x 1920 |
+| `--scale 4`, `--scale 16` | half or twice those sizes; each of the display's pixels is that many of the video's, with sharp edges |
+| `--keep` | keeps the take, `jam.take`: `sound.wav` (48 kHz, 16-bit, not compressed) and the display as it came |
+| `--take jam.take` | makes a video from a kept take instead of recording, in another shape for example |
+| `--sync MS` | shows the picture that much later, or earlier if negative |
+| `--input`, `--port` | a part of the audio input's or the debug port's name, if the wrong one is picked |
+
+- **The video is made after the recording,** so encoding can't disturb it. If that fails, the take stays and `--take`
+  tries again.
+- **Frames:** an app draws 20 times a second, and the display is fetched a little faster than that.
+- **One program at a time:** on Windows' older MIDI stack, close the Connect page first.
+- **WSL** doesn't see the unit: run it with Windows' own Python.
+- **Silence:** Windows and macOS only let programs record if they may use the microphone (Privacy settings). On macOS
+  that permission is the terminal's.
+- **A busy app:** if it was late with blocks of sound while recording, the tool says so at the end.
+
 ## Scripts
 
 `usb_debug.py` is also a Python module. Put the folder holding it on the path (for example

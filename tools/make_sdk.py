@@ -28,7 +28,7 @@ ROOT = paths.ROOT
 TREES = ["include", "runtime", "template", "examples/tone", "examples/widgets", "examples/synth", "examples/sampler",
          "examples/recorder"]
 FILES = ["LICENSE", "enaga", "tools/enaga_cli.py", "tools/build_app.py", "tools/host_test.py", "tools/objcache.py", "tools/paths.py", "tools/usb_debug.py",
-         "tools/release_app.py", "tools/enaga_app.py",
+         "tools/video.py", "tools/release_app.py", "tools/enaga_app.py",
          "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md"]
 README = """Enaga SDK {tag}
 
@@ -41,6 +41,7 @@ CyDrums. Start with docs/getting-started.md.
   tools/        build_app.py, which builds an app folder into APP.ENA (unpack the toolchain here, tools/tic6x);
                 host_test.py, which runs an app's tests on a PC; usb_debug.py, which follows a unit's log, takes
                 screenshots and presses its keys over USB (Windows, macOS or Linux; docs/usb-debug.md);
+                video.py, which records a unit's screen and sound as a video;
                 release_app.py, which builds the apps an enaga-app.json lists, for a release on GitHub that
                 Enaga's Apps page picks up (docs/getting-started.md, "Publish it")
   template/     a small app to copy and start from, with its enaga-app.json and a GitHub workflow that publishes

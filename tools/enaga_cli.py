@@ -100,6 +100,11 @@ def _unit(args):
     return tool("usb_debug") + args
 
 
+@command("video", "unit", "a video of the unit: its screen, enlarged, and its sound")
+def _video(args):
+    return tool("video") + args
+
+
 @command("doctor", "app", "what is set up here, and what each part is for")
 def _doctor(args):
     sys.path.insert(0, str(HERE))
@@ -109,7 +114,9 @@ def _doctor(args):
             ("TI cl6x", paths.ti_present(), "faster *.ti.c loops and DSP library", "optional: tools/paths.py, TI_CGT"),
             ("g++ and gcc", bool(shutil.which("g++") and shutil.which("gcc")), "enaga test on this PC",
              "install your system's C++ compiler"),
-            ("python-rtmidi", _module("rtmidi"), "the unit over USB (send, install, unit)", "pip install python-rtmidi")]
+            ("python-rtmidi", _module("rtmidi"), "the unit over USB (send, install, unit)", "pip install python-rtmidi"),
+            ("sounddevice", _module("sounddevice"), "the unit's sound, for enaga video", "pip install sounddevice"),
+            ("ffmpeg", bool(shutil.which("ffmpeg")), "enaga video", "install ffmpeg, on the PATH")]
     if REPO:
         rows += [("emulator", paths.emulator_present(), "the test suite, enaga emulate and panel",
                   "clone smpltrek-re and set ENAGA_EMULATOR to its emulator folder"),
@@ -248,10 +255,14 @@ def main(argv=None):
     cmd = resolve(sys.argv[1:] if argv is None else argv)
     if cmd is None:
         return 0
-    try:
-        return subprocess.run(cmd).returncode
-    except KeyboardInterrupt:
-        return 130
+    interrupted = False
+    with subprocess.Popen(cmd) as process:
+        while True:
+            try:
+                code = process.wait()
+                return 130 if interrupted and code else code
+            except KeyboardInterrupt:          # the script has it too, and ends by itself: video finishes its file
+                interrupted = True
 
 
 if __name__ == "__main__":

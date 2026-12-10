@@ -4673,3 +4673,23 @@ The other 16 runs were clean on both builds.
   sessions).
 - **B4 never kept its files:** it wrote whole 64 KiB chunks past the size it then looked for. Fixed.
 - 7 of 7 scripts passed, the synth sounded clean, and `apps` listed every app.
+
+### enaga video: a unit's screen and sound as a video (2026-12-10)
+
+`tools/video.py`, for users and developers showing what an app does. No firmware change: Main by USB audio and SCREEN
+requests one after another on the debug port.
+
+- **The sound is the clock.** A block's arrival less its samples at 48 kHz is the delay; the least in every 10 s, with
+  straight lines between, turns a screen's request time into a place in the sound. So the two clocks' difference and
+  sound lost on the way move nothing. SCREEN copies the frame when asked, so its time is the request's.
+- **Record first, encode after:** `NAME.take` holds sound.wav, screen.bin (changed frames, 4 bits a pixel, with their
+  times) and clock.txt. A failed encode loses nothing. A minute takes about 7 s to encode.
+- **60 frames a second,** 3 for each of an app's 20. Scaled by whole numbers, nearest neighbour.
+- **WASAPI only on Windows:** a WDM-KS program has crashed Windows' usbaudio2 ("UAC2" above). Main is the Enaga input
+  with the fewest channels.
+- **`enaga` and Ctrl-C:** subprocess.run kills the script a quarter of a second after Ctrl-C, before a video could be
+  written; `enaga` now waits for the script to end by itself.
+- **Sync:** `tests/apps/avsync` clicks and flashes together and `tests/av_sync.py` measures a take. On the emulator at
+  high speed, with about 40 screens a second, a flash comes 14-69 ms after its click (drawing is every 50 ms). A
+  computer's audio input adds its own delay to the sound, so `SYNC_MS` is 0 until it is measured on a unit.
+- **Later:** a Record button on the Connect page, for users without the command.

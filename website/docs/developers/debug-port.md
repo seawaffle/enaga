@@ -39,6 +39,21 @@ the MIDI ports, and `--port NAME` picks one.
   SDK's folder.
 - **Matching versions:** the tool needs the firmware it came with.
 
+## Recording a video
+
+`enaga video jam.mp4` records the unit's display, enlarged, and its stereo output over the same cable, until Ctrl-C, and
+writes a video. `--shape wide` and `--shape tall` put the display in a 1920 × 1080 or 1080 × 1920 frame, and `--keep`
+keeps the sound as a WAV file too. It needs [ffmpeg](https://ffmpeg.org/download.html) and one more package:
+
+```bash
+pip install sounddevice
+enaga video jam.mp4
+```
+
+It is newer than release 0.6.0: until the next release, run it from
+[Enaga's repository](https://github.com/seawaffle/enaga), as `./enaga video` (`python enaga video` on Windows). The
+guide has [all its options](https://github.com/seawaffle/enaga/blob/main/docs/usb-debug.md#recording-a-video).
+
 ## Commands
 
 | Command | Does |
