@@ -109,5 +109,7 @@ Things to try in `app.cpp`, building and sending again after each:
   card, `sampler` WAV files on the pads with its sound tested on a PC, `recorder` the input to WAV files.
 - To test sound code on your PC: tests in a `tests/` folder in your app, run with
   `enaga test ~/my-synth`. It needs only g++ and gcc.
+- If your app does heavy sound processing of its own, [TI's compiler](./cl6x.md) makes those loops 2 to 10 times
+  faster than GCC. It's free and optional.
 - To share it: the template already has an `enaga-app.json` and a release workflow. [Publishing an
   app](./publishing.md) puts it on the Apps page from your own GitHub repository.

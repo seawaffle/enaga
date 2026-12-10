@@ -15,7 +15,9 @@ an SDK and a prebuilt compiler for Linux.
    controls and the sound in a browser.
 3. **[The debug port](./debug-port.md):** the unit's log, screen and controls from your computer, and apps sent
    straight to it.
-4. **[Publishing an app](./publishing.md):** your app on the Apps page, released from your own GitHub repository,
+4. **[Faster code with cl6x](./cl6x.md):** TI's free compiler, optional, for an app with heavy sound processing of
+   its own.
+5. **[Publishing an app](./publishing.md):** your app on the Apps page, released from your own GitHub repository,
    with no request or review.
 
 The full reference is in the repository: [`docs/api.md`](https://github.com/seawaffle/enaga/blob/main/docs/api.md),
