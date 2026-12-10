@@ -62,6 +62,7 @@ folder first and then send it.
 | `push LOCAL PATH` | writes a data file to the card under `/ENAGA/DATA/<FOLDER>/` (only there): written as `PATH.NEW` and renamed once whole. The running app stops first |
 | `profile --app APP.ELF` | where the CPU spends its time, by function, from samples on the unit (below). `--seconds` (5), `--interval US` (1013), `--elf enaga.elf` for Enaga's own functions |
 | `apps` | the apps installed: each folder, which build its package is (the payload's CRC-32) and its name (protocol 9) |
+| `drive on`, `drive off` | opens USB DRIVE from wherever the unit is (the running app stops), and ends it once the computer has finished writing |
 | `ports` | the MIDI ports the system shows |
 
 Key names are those of `enaga_key` without the prefix: `STEP1`-`STEP16`, `F1`-`F8`, `OK`, `CLR`, `UP`, `DOWN`, `LEFT`,

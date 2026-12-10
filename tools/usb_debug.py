@@ -308,6 +308,34 @@ class Client:
         """Every key and pad held from here let go; the unit's mark goes."""
         self._input(RELEASE)
 
+    def drive(self, on):
+        """USB DRIVE opened from wherever the unit is (a running app stops), or ended; nothing to do if it is so already.
+        The unit ends it once the computer has written nothing for 2 s. For a SmplTrek, whose menu ends USB DRIVE,
+        STOCK FIRMWARE, STATUS."""
+        def latest(seconds, wanted=None):      # the last USB DRIVE line logged, waiting for one of `wanted`
+            found, end = None, self.clock() + seconds
+            while self.clock() < end:
+                for _, text in self.log_lines(0.1):
+                    if text.startswith("USB DRIVE ") or text == "USB UNPLUGGED":
+                        found = text
+                if wanted and found in wanted:
+                    break
+            return found
+        self.log(True)                         # the unit sends the lines it kept first
+        if (latest(0.5) == "USB DRIVE ON") == on:
+            return
+        if on:
+            self.press("CLR")                  # out of any page, then of the menu: now closed, if an app runs
+            self.press("CLR")
+            if "APP_STATUS APP RUNNING" in self.status():
+                self.press("F1", "POWER")
+            self.turn(ENCODERS["VALUE"], 60)   # the menu's last line, STATUS
+            self.turn(ENCODERS["VALUE"], -2)
+        self.press("OK")
+        self.release()
+        if latest(5.0 if on else 60.0, ["USB DRIVE ON"] if on else ["USB DRIVE ENDED", "USB DRIVE EJECTED"]) is None:
+            raise RuntimeError(f"USB DRIVE didn't {'open' if on else 'end'}: see the unit's screen (screen command)")
+
     def log(self, on=True):
         self.ask(1 if on else 2)
 
@@ -590,6 +618,8 @@ def main(argv=None):
     pad.add_argument("pad", type=int, choices=range(15), metavar="PAD", help="0-14")
     pad.add_argument("--velocity", type=int, default=100, choices=range(1, 128), metavar="1-127")
     pad.add_argument("--hold", type=int, default=0, help="milliseconds to hold it")
+    drive = sub.add_parser("drive", help="the card as a drive on the computer (the running app stops), or back")
+    drive.add_argument("state", choices=("on", "off"))
     sub.add_parser("release", help="everything held from the computer let go")
     sub.add_parser("ports", help="the MIDI ports seen")
     push = sub.add_parser("push", help="a data file to /ENAGA/DATA/<FOLDER>/... (the running app stops)")
@@ -633,6 +663,9 @@ def run(client, args):
     elif args.command == "apps":
         for app in client.apps():
             print(f"{app['folder']:31} {app['crc'] or '-':8} {app['name']}")
+    elif args.command == "drive":
+        client.drive(args.state == "on")
+        print(f"USB DRIVE {args.state}")
     elif args.command == "screen":
         args.png.write_bytes(png(client.screen()))
         print(f"wrote {args.png}")

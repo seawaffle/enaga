@@ -314,6 +314,25 @@ class SendApps(Emulated):
         self.transport.run_ms(2100)
         self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
 
+    def test_drive_on_and_off(self):
+        """USB DRIVE opened over a running app, again once open, ended, and opened from the menu and a page of it."""
+        self.client.drive(True)
+        self.assertEqual(self.emu.word("menu_drive"), 1)
+        self.client.drive(True)                                              # open already: left alone
+        self.assertEqual((self.emu.word("menu_drive"), self.emu.log().count("USB DRIVE ON")), (1, 1))
+        self.client.drive(False)
+        self.assertEqual((self.emu.word("menu_drive"), self.emu.text("menu_message", 40)), (0, "USB DRIVE ENDED"))
+        self.client.drive(False)
+        self.client.turn(4, 60)
+        self.client.press("OK")                                              # the STATUS page, no app running
+        self.client.drive(True)
+        self.assertEqual(self.emu.word("menu_drive"), 1)
+        self.client.drive(False)
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")
+        self.client.press("F1", "POWER")                                     # the menu open over an app
+        self.client.drive(True)
+        self.assertEqual(self.emu.word("menu_drive"), 1)
+
     def test_install_in_a_31_character_folder(self):
         """Folders up to 31 characters (kernel.h APPS_FOLDER): installed, started, remembered, and its data folder
         named after it (the battery app saves STOP.TXT there when it stops)."""
