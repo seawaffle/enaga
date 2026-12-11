@@ -649,7 +649,70 @@ static void test_waveform() {
     check(lit_rows(5, 0, 64) == "0-0" && lit_rows(127, 0, 64) == "0-0", "scope: full scale at the top");
 }
 
+// Canvas's own drawing. A picture as text: '.' for 0, else the grey in hex.
+std::string picture(int x, int y, int w, int h) {
+    std::string out;
+    for (int j = y; j < y + h; j++) {
+        for (int i = x; i < x + w; i++) out += g_pixels[j * 128 + i] ? "0123456789ABCDEF"[g_pixels[j * 128 + i] & 15] : '.';
+        out += '/';
+    }
+    return out;
+}
+int lit() { int n = 0; for (uint8_t p : g_pixels) n += p != 0; return n; }
+
+void test_canvas() {
+    enaga::Canvas canvas(g_pixels);
+    canvas.clear();
+    canvas.line(1, 1, 5, 3, 7);
+    check(picture(0, 0, 7, 5) == "......./.7...../..777../.....7./......./" ||
+          picture(0, 0, 7, 5) == "......./.77..../...77../.....7./......./", "line: shallow");
+    check(lit() == 5, "line: one pixel a column");
+    canvas.clear(); canvas.line(2, 6, 2, 2, 4);
+    check(lit() == 5 && g_pixels[2 * 128 + 2] == 4 && g_pixels[6 * 128 + 2] == 4, "line: straight up, both ends");
+    canvas.clear(); canvas.line(9, 9, 9, 9, 4);
+    check(lit() == 1, "line: a point");
+    canvas.clear(); canvas.line(-10, -10, 200, 200, 4);
+    check(lit() == 128, "line: cut off at the edges");
+
+    canvas.clear(); canvas.frame(1, 1, 4, 3, 5);
+    check(picture(0, 0, 6, 5) == "....../.5555./.5..5./.5555./....../", "frame");
+    canvas.clear(); canvas.frame(1, 1, 1, 1, 5); canvas.frame(9, 9, 0, 4, 5); canvas.frame(9, 9, 4, -1, 5);
+    check(lit() == 1, "frame: one pixel, and none");
+
+    canvas.clear(); canvas.circle(3, 3, 3, 1);
+    check(picture(0, 0, 7, 7) == "..111../.1...1./1.....1/1.....1/1.....1/.1...1./..111../", "circle");
+    canvas.clear(); canvas.disc(3, 3, 3, 1);
+    check(picture(0, 0, 7, 7) == "..111../.11111./1111111/1111111/1111111/.11111./..111../", "disc");
+    canvas.clear(); canvas.circle(60, 60, 0, 3); canvas.disc(70, 60, 0, 3); canvas.circle(80, 60, -2, 3);
+    check(lit() == 2, "circle and disc: radius 0 is a point, less is nothing");
+    bool round = true, filled = true;
+    for (int r = 1; r < 60; r++) {                            // every radius: near the true circle, and the disc is
+        canvas.clear(); canvas.circle(64, 64, r, 1);          // the circle with its inside
+        uint8_t outline[sizeof g_pixels];
+        std::memcpy(outline, g_pixels, sizeof outline);
+        canvas.clear(); canvas.disc(64, 64, r, 1);
+        for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++) {
+                const int d = (x - 64) * (x - 64) + (y - 64) * (y - 64);
+                if (outline[y * 128 + x]) round = round && d > (r - 1) * (r - 1) && d < (r + 1) * (r + 1) && g_pixels[y * 128 + x];
+                if (d <= (r - 1) * (r - 1)) filled = filled && g_pixels[y * 128 + x];
+                if (d >= (r + 1) * (r + 1)) filled = filled && !g_pixels[y * 128 + x];
+            }
+    }
+    check(round, "circle: every radius");
+    check(filled, "disc: every radius");
+    canvas.clear(); canvas.disc(0, 0, 10, 2); canvas.circle(127, 127, 10, 2);
+    check(g_pixels[0] == 2 && lit() > 20, "circles are cut off at the edges");
+
+    static const uint8_t face[] = {0xFF, 9, 0, 15, 16, 1};
+    canvas.clear(2); canvas.image(1, 1, 3, 2, face);
+    check(picture(0, 0, 5, 4) == "22222/229.2/2F212/22222/", "image: greys over, the rest left");
+    canvas.clear(); canvas.image(126, 127, 3, 2, face);
+    check(lit() == 1, "image: cut off at the edges");
+}
+
 int main() {
+    test_canvas();
     test_waveform();
     test_line();
     test_param_steps_and_speed();

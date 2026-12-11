@@ -58,12 +58,23 @@ inline bool headphones() { return host().headphones() != 0; }
 // silent unless headphones are in. The input is quiet for about 10 ms around the change. Back to LINE_STEREO, NORMAL
 // when the app stops.
 inline int input(int source, int level = ENAGA_INPUT_NORMAL) { return host().input(uint32_t(source), uint32_t(level)); }
+// Extra gain on the input in dB, 0 to 59.5 in steps of 0.5, added to what the source and level set (59.5 in all at
+// most). Moves without a break in the sound, so a knob can drive it. 0 on success, -1 out of range, -2 if the codec did
+// not answer. Kept when input() changes, so set it again for a source that wants another; no effect on
+// ENAGA_INPUT_USB; back to 0 when the app stops.
+inline int input_gain(float db) {
+    return db >= 0.0f && db <= 59.5f ? int(host().input_gain(uint32_t(db * 2.0f + 0.5f))) : -1;   // NaN: -1
+}
 // Which device Enaga runs on: ENAGA_DEVICE_SMPLTREK, _LOFI12XT, _CYDRUMS or _UNKNOWN (enaga_device in abi.h).
 // Same board and controls in the same places; use it for what differs, such as the labels printed on the panel.
 inline int device() { return int(host().device()); }
 // The battery: 0-4 (4 full) on batteries, -1 on USB or adapter power. Changes slowly (several seconds); poll it.
 // At 0 Enaga warns and then switches the unit off, stopping the app as POWER does: save what matters in stop().
 inline int battery() { return int(host().battery()); }
+// How often draw() is called, at most: 20 times a second unless the app asks for more, up to 60. 0, or -1 out of
+// range. Each draw() takes time from update(), the worker and the card, so ask where it shows (a scope, meters) and go
+// back to 20 after. Frames beyond 20 a second are left out while a stream runs low. Back to 20 when the app stops.
+inline int frame_rate(int fps) { return host().frame_rate(uint32_t(fps)); }
 }  // namespace system
 
 // USB outputs. At high speed a computer records 9 stereo pairs from the unit: Main (the app's `out`, as always) and
@@ -101,6 +112,18 @@ inline bool yield() { return host().worker_yield() != 0; }
 inline bool running() { return host().worker_running() != 0; }
 }  // namespace worker
 
+namespace detail {
+template <class Plot> void arc(int r, Plot plot) {             // an eighth of a circle: (a, b), a >= b, from (r, 0)
+    int a = r, b = 0, error = 1 - r;
+    while (a >= b) {
+        plot(a, b);
+        b++;
+        if (error < 0) error += 2 * b + 1;
+        else { a--; error += 2 * (b - a) + 1; }
+    }
+}
+}  // namespace detail
+
 // The draw target: ENAGA_SCREEN_W x ENAGA_SCREEN_H bytes, row-major, grey 0-15.
 class Canvas {
 public:
@@ -113,7 +136,55 @@ public:
     void rect(int x, int y, int w, int h, uint8_t grey) {
         for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) pixel(i, j, grey);
     }
-    void text(int x, int y, const char *s, uint8_t grey = 15) { host().text(pixels_, x, y, s, grey); }
+    // size 2-8: larger, each of the font's pixels a block that size (characters 6 x size apart, 7 x size high).
+    void text(int x, int y, const char *s, uint8_t grey = 15, int size = 1) {
+        if (size == 1) host().text(pixels_, x, y, s, grey);
+        else host().text_scaled(pixels_, x, y, s, grey, uint32_t(size));
+    }
+    void frame(int x, int y, int w, int h, uint8_t grey) {     // a rectangle's outline, 1 pixel wide
+        if (w <= 0 || h <= 0) return;
+        rect(x, y, w, 1, grey);
+        rect(x, y + h - 1, w, 1, grey);
+        rect(x, y, 1, h, grey);
+        rect(x + w - 1, y, 1, h, grey);
+    }
+    void line(int x0, int y0, int x1, int y1, uint8_t grey) {  // both ends drawn
+        const int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y1 - y0 : y0 - y1;
+        const int step_x = x1 > x0 ? 1 : -1, step_y = y1 > y0 ? 1 : -1;
+        for (int error = dx - dy;;) {
+            pixel(x0, y0, grey);
+            if (x0 == x1 && y0 == y1) return;
+            const int twice = 2 * error;
+            if (twice > -dy) { error -= dy; x0 += step_x; }
+            if (twice < dx) { error += dx; y0 += step_y; }
+        }
+    }
+    void circle(int x, int y, int r, uint8_t grey) {           // the outline, 2 r + 1 across, centred on (x, y)
+        const auto plot = [&](int a, int b) {
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2) {
+                    pixel(x + sx * a, y + sy * b, grey);
+                    pixel(x + sx * b, y + sy * a, grey);
+                }
+        };
+        detail::arc(r, plot);
+    }
+    void disc(int x, int y, int r, uint8_t grey) {             // the same, filled
+        const auto plot = [&](int a, int b) {
+            rect(x - a, y - b, 2 * a + 1, 1, grey);
+            rect(x - a, y + b, 2 * a + 1, 1, grey);
+            rect(x - b, y - a, 2 * b + 1, 1, grey);
+            rect(x - b, y + a, 2 * b + 1, 1, grey);
+        };
+        detail::arc(r, plot);
+    }
+    // A picture: w x h greys row by row, one byte each, 0-15. Any other value (clear_pixel) leaves what is there.
+    static constexpr uint8_t clear_pixel = 0xFF;
+    void image(int x, int y, int w, int h, const uint8_t *greys) {
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < w; i++)
+                if (const uint8_t grey = greys[j * w + i]; grey <= 15) pixel(x + i, y + j, grey);
+    }
     uint8_t *data() { return pixels_; }
 
 private:

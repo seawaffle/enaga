@@ -156,6 +156,30 @@ private:
         check("folder_remove", files::remove("/RECORD/takes/one"));
         check("remove_missing", files::remove("/RECORD/takes/one"));
 
+        check("rename_save", files::save("/RECORD/Take one.wav", "take", 4));
+        check("rename_file", files::rename("/RECORD/Take one.wav", "/RECORD/Best.wav"));
+        check("rename_gone", files::read_all("/RECORD/Take one.wav", back, sizeof back));
+        check("rename_read", files::read_all("/RECORD/Best.wav", back, sizeof back));
+        check("rename_case", files::rename("/RECORD/BEST.WAV", "/RECORD/best.wav"));
+        check("rename_exists", files::rename("/RECORD/best.wav", "/RECORD/odd.bin"));
+        check("rename_missing", files::rename("/RECORD/nope.wav", "/RECORD/none/nope.wav"));
+        check("rename_missing_no_folder", files::info("/RECORD/none", info));
+        check("rename_move", files::rename("/RECORD/best.wav", "/SAMPLES/Long folder name/mine/best.wav"));
+        check("rename_folder", files::rename("/SAMPLES/Long folder name", "/RECORD/kept"));
+        check("rename_folder_read", files::read_all("/RECORD/kept/mine/best.wav", back, sizeof back));
+        check("rename_into_itself", files::rename("/RECORD/kept", "/RECORD/kept/mine/kept"));
+        check("rename_into_itself_case", files::rename("/RECORD/kept", "/Record/KEPT/new/kept"));
+        check("rename_make_long", files::make_folder("/RECORD/a long folder"));
+        check("rename_into_itself_short", files::rename("/RECORD/a long folder", "/RECORD/ALONGF~1/x"));
+        check("rename_lookalike", files::rename("/RECORD/kept", "/RECORD/kept2/kept"));
+        check("rename_lookalike_read", files::read_all("/RECORD/kept2/kept/mine/best.wav", back, sizeof back));
+        check("rename_deny_from", files::rename("/ENAGA/APPS/FILES", "/RECORD/FILES"));
+        check("rename_deny_to", files::rename("/RECORD/odd.bin", "/ENAGA/APPS/odd.bin"));
+        {
+            files::File held("/RECORD/odd.bin", ENAGA_FILE_READ);
+            check("rename_open", files::rename("/RECORD/odd.bin", "/RECORD/odd2.bin"));
+        }
+
         {
             files::File open[ENAGA_FILES_OPEN];
             int32_t worst = 0;

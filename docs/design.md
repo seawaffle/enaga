@@ -428,27 +428,11 @@ E6, 1.0: a review of the whole API before freezing it (names, the C interface, w
 exit test of the SDK, the pid.codes USB IDs, the Lofi-12 XT and CyDrums run by someone with one, and the public
 release.
 
-## 1.0 addition: input gain (draft, 2026-11-24)
+## 1.0 addition: input gain (drafted 2026-11-24, built 2026-12-11)
 
-Something the hardware has that apps cannot reach yet: a draft for the API review, not built.
-
-**Input gain.** The codec's input amplifiers (registers 15 and 16, the left and right ADC PGAs) go from 0 to 59.5
-dB in 0.5 dB steps. Enaga uses 0 except HIZ HIGH (+10 dB) and DYNAMIC_MIC HIGH (+21 dB), so an app has three levels
-per source and nothing between them. The draft:
-- `int enaga::system::input_gain(float db)`: extra gain on top of what the source and level set, 0 to 59.5 dB,
-  rounded to 0.5 dB, the total capped at 59.5. Returns 0, -1 out of range, -2 if the codec did not answer.
-  `float enaga::system::input_gain()` reads it back. C: `input_gain(half_db)`, an integer 0-119, and its getter.
-- **No break in the sound:** unlike `input()`, which silences `in` for about 10 ms, the gain changes live. The
-  codec steps its amplifier 0.5 dB a sample (soft-stepping: bits 1-0 of registers 19 and 22, 00 in every route,
-  per the data sheet, SLAS509; to be heard on the unit), so a knob can drive it. Main context: one I2C write each side, well under a millisecond.
-- The gain stays through `input()` changes of source or level and goes back to 0 when the app stops, as the
-  input does. It has no effect on `ENAGA_INPUT_USB`; for that an app scales `in` itself.
-- One value for both channels. A pair (`input_gain(left, right)`) is an open question: the stereo line input is
-  the only source where the two sides could want different gains.
-- Testable on the emulator, which models the codec's registers. On the unit: a quiet source with the gain swept,
-  listening for steps or clicks.
-- Not in the draft: the codec's automatic gain control (registers 26-31), for recording at a steady level. It could
-  follow as `input_agc(target_db)` if an app asks.
+`enaga::system::input_gain(db)`, 0 to 59.5 dB on top of the source's and level's own gain, both channels alike
+(api.md, "The input"; log, "The app interface's last basics"). Not built: the codec's automatic gain control
+(registers 26-31), for recording at a steady level. It could follow as `input_agc(target_db)` if an app asks.
 
 ## Phases
 
@@ -543,7 +527,7 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
 - **From the code review (2026-11-25, log), left open:** a short SCSI answer stalled while its packet may still be in
   the FIFO (`dcd_musb.c`, with the double-buffered FIFOs of `usb-drive-speed`; settle with a capture of one mount);
   the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip).
-- Input gain ("1.0 addition: input gain"): one value or a left/right pair; build before or at the API review.
+- Input gain on a unit: that the codec's soft-stepping makes a turned knob free of clicks (checklist step 7).
 - **Library additions before the API review (2026-11-24), one branch each:** (1) math: fast functions and libm
   (log, 2026-11-24); (2) a sample player with a WAV loader, a main-to-audio message queue, voice allocation (the
   synth's, made generic) (log, 2026-11-24); (3) step-sequencing helpers (swing, note lengths with their note-offs, probability),
@@ -4673,3 +4657,26 @@ The other 16 runs were clean on both builds.
   sessions).
 - **B4 never kept its files:** it wrote whole 64 KiB chunks past the size it then looked for. Fixed.
 - 7 of 7 scripts passed, the synth sounded clean, and `apps` listed every app.
+
+### The app interface's last basics: input gain, renaming, drawing, the frame rate (2026-12-11)
+
+Four things most apps want, added before the interface is frozen for 1.0. All are new entries at the host table's end
+(`input_gain`, `file_rename`, `text_scaled`, `frame_rate`), so installed apps keep running; an app built with them needs
+this Enaga or later. Tested on the emulator, not on a unit.
+
+- **Input gain.** As drafted, but one value for both channels and no getter: the app knows what it set. The sum with
+  the route's own gain is held at 119 (59.5 dB), since bit 7 of the register mutes.
+- **Renaming.** Both paths must be where the app may write, and nothing is replaced. FatFs's `f_rename` moves a folder
+  into itself without a word, which cuts it off from the card. Enaga refuses that by comparing the first cluster
+  of each folder above the new name with the moved folder's, because a folder can be spelled several ways (case, FAT's
+  short names).
+- **Drawing.** Lines, frames, circles, discs and images are in `Canvas` itself, in the app, so the host table needn't
+  carry them. Large text is the host's, since the font is. `gfx_scale`, which nothing used any more, is gone.
+- **The frame rate.** 20 a second unless the app asks, to 60. The main loop does the drawing, and also feeds the card, so the
+  extra frames stop while a stream has under half its ring left; one being kept up with stays over three quarters. A
+  quarter was tried first: a starved stream passes it for a moment after each read, and the frames went on.
+- **An app that wants more than this Enaga has** (its SDK's host table is longer) said `REINSTALL NAME`, which wouldn't
+  help. It now says `NAME NEEDS NEWER ENAGA`. 0.6.0 says `APP ENTRY FAILED`.
+- **Its cost** (emulator, a background job counting the time left): about 0.1 ms a frame for Enaga's conversion and
+  0.5 ms with a simple picture drawn, so 3 % of the processor at 60 a second. To measure on a unit, where the canvas's
+  cache misses cost more: `tests/apps/drawing` (STEP 6 starts the counter, 1-3 set the rate).

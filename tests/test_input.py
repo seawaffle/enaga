@@ -90,6 +90,30 @@ class Input(unittest.TestCase):
         self.assertEqual(self.emu.report()["log"][-1], "I-1")
         self.assertEqual((self.codec(), self.pins()), ROUTES[8][:2])
 
+    def gain(self, detents):                          # knob A, 5.5 dB (11 steps) a detent; the codec's two amplifiers
+        self.emu.turn(0, detents)
+        self.assertIsNone(self.emu.run(30 * MS)["error"])
+        return self.codec()[:2], self.emu.report()["log"][-1]
+
+    def test_the_gain_goes_on_top_of_the_route(self):
+        before = len(self.frames())
+        self.assertEqual(self.gain(1), ((11, 11), "G0"))
+        self.assertEqual(self.gain(2), ((33, 33), "G0"))
+        self.assertNotIn((0, 0), self.frames()[before:])   # live: no silence as with a switch
+        self.assertEqual(self.codec()[2:], DEFAULT[0][2:])
+        self.press(8)                                 # dynamic mic HIGH has 42 of its own
+        self.assertEqual(self.codec()[:2], (33, 75))
+        self.assertEqual(self.gain(5), ((88, 119), "G0"))   # held at 59.5 dB, never the mute bit
+        self.assertEqual(self.gain(3), ((110, 119), "G-1"))  # 55 dB, then 60.5 refused: nothing changes
+        self.assertEqual(self.gain(-11), ((0, 42), "G0"))
+        self.assertEqual(self.gain(-1), ((0, 42), "G-1"))
+
+    def test_the_gain_ends_with_the_app(self):
+        self.gain(4)
+        self.emu.key(STEP1 + 11, True)                # STEP 12: the app stops itself
+        self.assertIsNone(self.emu.run(100 * MS)["error"])
+        self.assertEqual((self.codec(), self.pins()), DEFAULT[:2])
+
     def test_built_in_mic_is_silent_without_headphones(self):
         self.press(1)
         self.assertEqual(self.heard(), (LEFT_IN, LEFT_IN))

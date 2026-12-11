@@ -29,6 +29,10 @@ EXPECTED = {
     "bad_dotdot": -9, "bad_dot": -9, "bad_relative": -9, "bad_trailing_slash": -9, "bad_empty_part": -9,
     "unaligned": 1, "save_shared": 0, "read_shared": 4, "tmp_fallback": 7, "too_big": -11, "not_found": -2,
     "folder_make": 0, "folder_again": 0, "folder_remove": 0, "remove_missing": -2,
+    "rename_save": 0, "rename_file": 0, "rename_gone": -2, "rename_read": 4, "rename_case": 0, "rename_exists": -3,
+    "rename_missing": -2, "rename_missing_no_folder": -2, "rename_move": 0, "rename_folder": 0, "rename_folder_read": 4,
+    "rename_into_itself": -9, "rename_into_itself_case": -9, "rename_make_long": 0, "rename_into_itself_short": -9,
+    "rename_lookalike": 0, "rename_lookalike_read": 4, "rename_deny_from": -5, "rename_deny_to": -5, "rename_open": -12,
     "open_eight": 0, "open_ninth": -6, "size": 1 << 20,
     "open_write": 0, "save_over_open": -12, "write_on_read_handle": -5, "bad_handle": -10,
     "load_queued": 0, "load_result": 1 << 20, "load_intact": 1,
@@ -103,7 +107,8 @@ class Files(unittest.TestCase):
 
     def test_exfat_card(self):
         results, image, folder, out, patch = self.run_app("exfat")
-        self.check(results, {**EXPECTED, "list_count": 3})
+        self.check(results, {**EXPECTED, "list_count": 3,
+                             "rename_into_itself_short": 0})      # exFAT has no short names: another folder
         self.assertNotIn("card_removed", results)
         self.common(results, folder, out, patch)
         self.assertEqual(out, BIG[:4 * 65536])

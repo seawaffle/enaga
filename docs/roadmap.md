@@ -97,7 +97,7 @@ smpltrek-re `docs/19-unused-chip-features.md` lists what the stock firmware neve
 - **Not checked:** DIN MIDI, the clock and SYNC, and the battery thresholds.
 - **Unconfirmed:** three input routes, pad velocity and calibration, the LED brightness steps, and the channels'
   timing.
-- **No API:** input gain.
+- **Built, not checked on a unit:** input gain (2026-12-11).
 
 A product app relies on all of them.
 
@@ -183,7 +183,7 @@ of streams works on a unit.
 
 - One or two unit sessions with the equipment: DIN MIDI, clock and SYNC, battery, input routes, pad calibration,
   LEDs and channel timing.
-- Input gain in the API.
+- Input gain in the API: built 2026-12-11, to hear on a unit.
 
 **Exit:** hardware.md's open checks are closed, and every input and output the panel has is in docs/api.md.
 

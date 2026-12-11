@@ -604,6 +604,8 @@ and `synth`, and look at the screenshots.
    - **STEP 12, LINE ST:** INPUT L moves IN L and INPUT R moves IN R. LOW (the PAD) is about 20 dB quieter than
      NORM.
    - **STEP 13, LINE MONO:** INPUT L moves both meters, and INPUT R does nothing. LOW is quieter, as above.
+   - **Extra gain:** on any of them, C raises the gain 1 dB a detent (the line shows `+dB`). IN L / IN R rise with it,
+     doubling every 6 dB, with no click, step or gap in the sound; back at `+0` they read as before.
    Any meter moving for the wrong jack, or a level step that changes nothing, means that route's pins differ
    from the stock code's reading. Note which.
 8. **Audio load with caches (LOAD page), the E1 exit measurement:** STEP 1 (SYNTH), then STEP 5, 6, 7, 8 (16, 64,
