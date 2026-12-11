@@ -33,7 +33,8 @@ import usb_debug  # noqa: E402
 
 RATE, FPS, SIDE = 48000, 60, 128               # 60: an app's 20 frames a second are 3 each
 SHAPES = {"square": (128, 128), "wide": (240, 135), "tall": (135, 240)}   # in screen pixels, times --scale
-SYNC_MS = 0                                    # how much later than its sample a frame is shown
+SCREENS = 30                                   # asked for a second, at most: more would take the app's time on the unit
+SYNC_MS = -35                                  # how much later than its sample a frame is shown: measured on a unit
 HEX = "0123456789abcdef"
 TO_HEX = bytes(ord(HEX[min(i, 15)]) for i in range(256))
 TO_GREY = bytes(17 * HEX.index(chr(i)) if chr(i) in HEX else 0 for i in range(256))
@@ -171,7 +172,9 @@ class Main:
                 callback=lambda data, frames, when, status: sound(bytes(data), status.input_overflow))
             self.stream.start()
         except self.sd.PortAudioError as e:
-            raise Failed(f"can't record from {self.name}: {e}") from e
+            hint = ("; is microphone access on in Windows' privacy settings, for desktop apps too?"
+                    if sys.platform == "win32" else "")
+            raise Failed(f"can't record from {self.name}: {e}{hint}") from e
 
     def stop(self):
         if self.stream:
@@ -219,6 +222,9 @@ def record(client, source, take, seconds=None, say=lambda text: None):
                 shown = now
                 say(f"\r{take.written / RATE:6.0f} s   {take.frames / (now - began):4.1f} frames a second   "
                     f"{'sound' if take.peak else 'silence so far'}   Ctrl-C ends it ")
+            early = at + 1 / SCREENS - take.clock()
+            if early > 0:
+                client.wait(early)
     except KeyboardInterrupt:
         pass
     except ConnectionError as e:

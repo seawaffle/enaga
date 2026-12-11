@@ -7,7 +7,7 @@
  * end. Cable 0 stays the app's MIDI port, untouched: the debug port sends only when cable 0 has nothing waiting,
  * and only after the computer has asked for something, so a computer that never opens the port never gets its
  * traffic. It never fills more than DEBUG_SHARE bytes of TinyUSB's MIDI IN buffer, so MIDI waits behind at
- * most that much debug data (two full-speed packets) and the two packets the FIFO holds: about 0.3 ms.
+ * most that much debug data (two packets) and the two packets the FIFO holds: about 0.3 ms at full speed, less at high.
  *
  * Every message is SysEx with the non-commercial ID: F0 7D 45 <command> <data> F7 (45 is 'E'). Data bytes are
  * 7-bit: text as it is (log lines are ASCII; anything above 7F goes as '?'), numbers as groups of 7 bits, lowest
@@ -52,6 +52,9 @@
  *                                                APPS_LISTED), crc the package header's (8 hex digits; "-" if the
  *                                                folder holds no package), then 13 alone (the end); refused NO
  *                                                CARD. For the Apps page's update notices
+ *   14 SCREEN_CHANGED <screen, 0-127>         14 <row> <128 pixels, 0-15> for each row that differs from that screen,
+ *                                                then 14 <screen>: the number of this one, for the next request.
+ *                                                Every row if it isn't the last one sent (0 never is)
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -69,19 +72,22 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  9                    /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
-                                                * 7: the APP commands; 8: PROFILE and the FILE commands; 9: APPS */
+#define DEBUG_PROTOCOL  10                   /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
+                                                * 7: the APP commands; 8: PROFILE and the FILE commands; 9: APPS; 10: SCREEN_CHANGED */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
-#define DEBUG_SHARE     128u                   /* bytes of TinyUSB's MIDI IN buffer the debug port may fill */
+/* Bytes of TinyUSB's MIDI IN buffer the debug port may fill: two packets. A pass of the main loop fills it once, and
+ * under a heavy app there is about one a block, so this sets how fast a screen goes out then. */
+#define DEBUG_SHARE     (usb_speed_high() ? 1024u : 128u)
+#define PACKETS_MAX     32u                    /* handed to TinyUSB at a time: one by one, a screen costs 9 ms more */
 #define REQUEST_MAX     320                    /* an APP_DATA of APP_CHUNK bytes, encoded */
 #define APP_CHUNK       256u
 #define MESSAGE_MAX     (8 + 5 + 5 * PEEK_MAX + 2)   /* the longest: a full PEEK (a screen row is 8 + 128 + 2) */
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, LOST = 2, ERROR = 0x7F };
+       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, SCREEN_CHANGED, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -101,7 +107,9 @@ static int log_on;
 static u32 log_next;                           /* the next log line to send: an index into log_count's count */
 static int answering = -1;                     /* the request being answered, or -1 */
 static u32 answer_step;                        /* how far: the status line or screen row */
-static u8 screen[CANVAS_W * CANVAS_H];         /* the frame being sent, copied when asked for */
+static u8 screen[CANVAS_W * CANVAS_H] __attribute__((aligned(4)));   /* the frame being sent, copied when asked for */
+static u8 row_changed[CANVAS_H];               /* SCREEN_CHANGED's answer: the rows to send */
+static u32 screen_number;                      /* which screen `screen` is, 1-127, for SCREEN_CHANGED; 0: none of its */
 static u32 peek_address, peek_words;
 static u32 app_next;                           /* APP_DATA's answer: the offset it expects next */
 static int file_there;                         /* FILE_INFO's answer */
@@ -174,19 +182,26 @@ static void error(int command, const char *reason)
 
 static int send_some(void)                     /* 1 when the whole message has gone */
 {
+    u32 kept = CFG_TUD_MIDI_TX_BUFSIZE - DEBUG_SHARE;
     while (message_sent < message_bytes) {
-        u32 left = message_bytes - message_sent, n = left > 3 ? 3 : left;
-        u8 packet[4] = {0, 0, 0, 0};
-        u32 i;
-        int ends = message[message_sent + n - 1] == 0xF7;
-        /* Leave the rest of the buffer to MIDI: what cable 0 sends waits behind at most DEBUG_SHARE bytes of ours
-         * (two full-speed packets), even during a screen. */
-        if (tud_midi_n_write_available(0) < CFG_TUD_MIDI_TX_BUFSIZE - DEBUG_SHARE + 4) return 0;   /* only the last byte is F7: data bytes are 7-bit */
-        /* CIN 4: SysEx starts or continues (3 bytes); 5, 6, 7: it ends with 1, 2 or 3 bytes. */
-        packet[0] = (u8)(DEBUG_CABLE << 4 | (ends ? 4 + n : 4));
-        for (i = 0; i < n; i++) packet[1 + i] = message[message_sent + i];
-        if (!tud_midi_packet_write(packet)) return 0;
-        message_sent += n;
+        u8 packets[4 * PACKETS_MAX];
+        u32 free = tud_midi_n_write_available(0), room, count = 0, from = message_sent, i;
+        /* Leave the rest of the buffer to MIDI: what cable 0 sends waits behind at most DEBUG_SHARE bytes of ours,
+         * even during a screen. */
+        if (free < kept + 4) return 0;
+        room = (free - kept) / 4;
+        if (room > PACKETS_MAX) room = PACKETS_MAX;
+        for (; count < room && from < message_bytes; count++) {
+            u32 left = message_bytes - from, n = left > 3 ? 3 : left;
+            u8 *packet = packets + 4 * count;
+            /* CIN 4: SysEx starts or continues (3 bytes); 5, 6, 7: it ends with 1, 2 or 3 bytes. Only the last byte
+             * is F7: data bytes are 7-bit. */
+            packet[0] = (u8)(DEBUG_CABLE << 4 | (message[from + n - 1] == 0xF7 ? 4 + n : 4));
+            for (i = 0; i < 3; i++) packet[1 + i] = i < n ? message[from + i] : 0;
+            from += n;
+        }
+        if (tud_midi_packet_write_n(packets, count) != count) return 0;
+        message_sent = from;
         progress_ms = timer_ms();
     }
     return 1;
@@ -273,11 +288,25 @@ static int status_line(u32 step)
     return 1;
 }
 
-static int screen_row(u32 row)
+/* Takes the canvas into `screen`, and marks the rows that differ from the screen numbered `since` (all, if the last
+ * one sent wasn't that). */
+static void screen_changes(u32 since)
+{
+    u32 row, x, all = !since || since != screen_number;
+    for (row = 0; row < CANVAS_H; row++) {
+        const u32 *now = (const u32 *)(const void *)(canvas + row * CANVAS_W);
+        u32 *was = (u32 *)(void *)(screen + row * CANVAS_W), differs = all;
+        for (x = 0; x < CANVAS_W / 4; x++) { differs |= now[x] ^ was[x]; was[x] = now[x]; }
+        row_changed[row] = differs != 0;
+    }
+    screen_number = screen_number % 127 + 1;
+}
+
+static int screen_row(int command, u32 row)
 {
     u32 x;
     if (row >= CANVAS_H) return 0;
-    begin(SCREEN);
+    begin(command);
     add((u8)row);
     for (x = 0; x < CANVAS_W; x++) add(screen[row * CANVAS_W + x]);
     finish();
@@ -318,7 +347,15 @@ static int next_answer(void)
         finish();
         return 1;
     case STATUS: return status_line(answer_step++);
-    case SCREEN: return screen_row(answer_step++);
+    case SCREEN: return screen_row(SCREEN, answer_step++);
+    case SCREEN_CHANGED:
+        while (answer_step < CANVAS_H && !row_changed[answer_step]) answer_step++;
+        if (answer_step < CANVAS_H) return screen_row(SCREEN_CHANGED, answer_step++);
+        if (answer_step++ > CANVAS_H) return 0;
+        begin(SCREEN_CHANGED);
+        add((u8)screen_number);
+        finish();
+        return 1;
     case PEEK: if (answer_step++) return 0; peek_message(); return 1;
     case APPS: {
         u32 crc = 0;
@@ -417,6 +454,12 @@ static void start(const u8 *request, u32 request_bytes)
         break;
     case SCREEN:
         memcpy(screen, canvas, sizeof screen);
+        screen_number = 0;
+        answering = command;
+        answer_step = 0;
+        break;
+    case SCREEN_CHANGED:
+        screen_changes(request_bytes == 2 ? request[1] : 0);
         answering = command;
         answer_step = 0;
         break;

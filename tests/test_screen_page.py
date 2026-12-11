@@ -84,8 +84,14 @@ class ScreenPage(Emulated):
                                                                {"there": True, "size": len(data)}))
         self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), data)
 
+    def test_the_page_client_with_an_enaga_before_screen_changed(self):
+        result = self.drive({"OLD_UNIT": "1"})
+        self.assertEqual(result["repeat"], {"whole": 128, "rows": 128, "same": True, "old": True})
+        self.assertGreater(result["changed"], 1000)
+
     def test_the_page_client_against_the_firmware(self):
         result = self.drive()
+        self.assertEqual(result["repeat"], {"whole": 128, "rows": 0, "same": True, "old": False})
         self.assertEqual(result["first"]["length"], 128 * 128)
         self.assertLessEqual(result["first"]["max"], 15)
         self.assertEqual(result["order"], ["screen", "key", "screen"])             # the input before the next screen

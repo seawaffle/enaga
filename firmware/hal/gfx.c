@@ -7,7 +7,7 @@
  * per row, two horizontal neighbours per byte) scrambles every glyph.
  * Enaga draws on `canvas` instead and converts on present, so neither apps nor Enaga see the panel order. */
 u8 framebuffer[8192];
-u8 canvas[CANVAS_W * CANVAS_H];          /* Enaga: row-major, one byte (grey 0-15) per pixel */
+u8 canvas[CANVAS_W * CANVAS_H] __attribute__((aligned(4)));   /* Enaga: row-major, one byte (grey 0-15) per pixel */
 
 void gfx_clear(u8 grey)
 {

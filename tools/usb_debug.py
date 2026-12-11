@@ -41,6 +41,7 @@ APP_BEGIN, APP_DATA, APP_END = 11, 12, 13
 PROFILE = 14
 FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
 APPS = 19
+SCREEN_CHANGED = 20
 APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
@@ -97,6 +98,8 @@ class Client:
         self.transport = transport
         self.clock = clock
         self.waiting = []                      # messages received but not yet asked for
+        self.shown, self.shown_number = None, 0    # the last screen and its number on the unit, for screen()
+        self.whole_screens = False             # the unit's Enaga is older than SCREEN_CHANGED
 
     def messages(self, timeout):
         """The next messages: those kept aside, then the port's (waiting up to timeout seconds if none were)."""
@@ -136,7 +139,26 @@ class Client:
         return [line.decode("ascii", "replace") for line in lines[:-1]]
 
     def screen(self, timeout=10.0):
-        """128 rows of 128 greys (0-15)."""
+        """128 rows of 128 greys (0-15). Only the rows that changed since the last call cross the cable."""
+        if not self.whole_screens:
+            since, self.shown_number = self.shown_number, 0      # none, unless this answer comes whole
+            self.ask(SCREEN_CHANGED, bytes([since]))
+
+            def whole(got):                    # ended by the screen's number; a late answer to another may come first
+                return got and len(got[-1]) == 1 and (since or len(got) > 128)
+            try:
+                got = self.answer(SCREEN_CHANGED, whole, timeout)
+            except RuntimeError as e:
+                if "UNKNOWN" not in str(e):
+                    raise
+                self.whole_screens = True
+            else:
+                rows = {m[0]: list(m[1:]) for m in got if len(m) == 129}
+                if not since and len(rows) < 128:
+                    raise TimeoutError(f"a screen with {len(rows)} of its 128 rows")
+                self.shown = [rows.get(y) or self.shown[y] for y in range(128)]
+                self.shown_number = got[-1][0]
+                return [list(row) for row in self.shown]
         self.ask(SCREEN)
         rows = self.answer(SCREEN, lambda got: len(got) >= 128, timeout)
         frame = [None] * 128

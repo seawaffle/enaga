@@ -12,10 +12,10 @@
   const HEADER = [0xF0, 0x7D, 0x45];
   const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10,
     APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, FILE_INFO: 15, FILE_BEGIN: 16, FILE_DATA: 17, FILE_END: 18,
-    APPS: 19, ERROR: 0x7F };
+    APPS: 19, SCREEN_CHANGED: 20, ERROR: 0x7F };
   const APP_HEADER = 64, APP_CHUNK = 256;      /* enaga_package_header_t's bytes; APP_DATA's most */
   const SIZE = 128;                            /* the display: 128 x 128, greys 0-15 */
-  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000,
+  const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.SCREEN_CHANGED]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000,
     [CMD.FILE_BEGIN]: 10000, [CMD.FILE_END]: 10000 };   /* others 2000 */
 
   /* enaga_key (include/enaga/abi.h), and POWER as the debug port numbers it (only with F1 held) */
@@ -84,12 +84,15 @@
       this.queue = [];
       this.current = null;
       this.frame = new Uint8Array(SIZE * SIZE);   /* the last whole screen */
+      this.frameNumber = 0;                    /* its number on the unit, for SCREEN_CHANGED; 0: ask for every row */
+      this.wholeScreens = false;               /* the unit's Enaga is older than SCREEN_CHANGED (protocol 10) */
     }
 
     /* "ENAGA <version> <protocol>" */
     hello() { return this._ask(CMD.HELLO, [], false); }
-    /* the screen: SIZE * SIZE greys, rows top first, a fresh array each time */
-    screen() { return this._ask(CMD.SCREEN, [], false); }
+    /* the screen: SIZE * SIZE greys, rows top first, a fresh array each time; only the rows that changed since the
+     * last one cross the cable */
+    screen() { return this._ask(this.wholeScreens ? CMD.SCREEN : CMD.SCREEN_CHANGED, [], false); }
     /* each input resolves once the unit has delivered it and drawn a frame after it */
     key(name, down) {
       const key = typeof name === "number" ? name : KEYS[name];
@@ -168,7 +171,12 @@
       const r = this.current;
       if (!m || !r) return;
       const [command, data] = m;
-      if (command === CMD.ERROR && data[0] === r.command) {
+      if (command === CMD.ERROR && data[0] === CMD.SCREEN_CHANGED && r.command === data[0] &&
+          text(data.slice(1)) === "UNKNOWN") {
+        this.wholeScreens = true;              /* the same request the old way */
+        r.command = CMD.SCREEN;
+        this._start(r);
+      } else if (command === CMD.ERROR && data[0] === r.command) {
         this._finish(new Error("the unit refused command " + r.command + ": " + text(data.slice(1))));
       } else if (command !== r.command) {
         return;                                /* a late answer to something that timed out, or the log */
@@ -196,6 +204,15 @@
           this.frame = r.frame;
           this._finish(null, r.frame);
         }
+      } else if (command === CMD.SCREEN_CHANGED) {
+        if (data.length === 1 + SIZE && data[0] < SIZE) {
+          r.frame.set(data.slice(1), data[0] * SIZE);
+          r.rows++;
+        } else if (data.length === 1 && (r.data[0] || r.rows >= SIZE)) {   /* the end; all rows, if all were asked for */
+          this.frame = r.frame;
+          this.frameNumber = data[0];
+          this._finish(null, r.frame);
+        }
       } else {
         this._finish(null, command === CMD.HELLO ? text(data) : data);
       }
@@ -207,9 +224,18 @@
         this._finish(new Error("no answer to command " + this.current.command));
       if (!this.current && this.queue.length) {
         this.current = this.queue.shift();
-        this.current.sent = this.now();
-        this.send(request(this.current.command, this.current.data));
+        this._start(this.current);
       }
+    }
+
+    _start(r) {
+      r.sent = this.now();
+      if (r.command === CMD.SCREEN || r.command === CMD.SCREEN_CHANGED) {
+        r.data = r.command === CMD.SCREEN ? [] : [this.frameNumber];
+        r.frame = this.frame.slice();
+        this.frameNumber = 0;                  /* until this answer is whole */
+      }
+      this.send(request(r.command, r.data));
     }
 
     /* drop everything waiting (the port went away) */
@@ -225,10 +251,9 @@
     }
 
     _request(command, data, input, resolve, reject) {
-      const r = { command, data, resolve, reject, rows: 0, lines: [],
-                  frame: command === CMD.SCREEN ? new Uint8Array(SIZE * SIZE) : null };
+      const r = { command, data, resolve, reject, rows: 0, lines: [], frame: null };
       if (input) {                             /* before any screen still waiting */
-        const at = this.queue.findIndex((q) => q.command === CMD.SCREEN);
+        const at = this.queue.findIndex((q) => q.command === CMD.SCREEN || q.command === CMD.SCREEN_CHANGED);
         this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
       } else this.queue.push(r);
       this.tick();

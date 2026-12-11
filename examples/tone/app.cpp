@@ -89,7 +89,10 @@ public:
         canvas.text(0, 32, line, 10);
         out = line;
         for (const char *t = "LOAD "; *t; t++) *out++ = *t;
-        append_number(out, enaga::audio_load_peak());
+        append_number(out, enaga::audio_load_peak() / 10);      // it counts thousandths of the block
+        *out++ = '.';
+        append_number(out, enaga::audio_load_peak() % 10);
+        *out++ = '%';
         *out = 0;
         canvas.text(0, 44, line, 10);
         canvas.rect(0, 60, int(level_percent_), 4, 15);

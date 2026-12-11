@@ -261,6 +261,18 @@ class OnTheEmulator(Folder):
         self.assertGreaterEqual(len(got), 4)
         self.assertEqual(av_sync.uneven(av_sync.sound(take.folder)), [])
         self.assertTrue(all(-20 < d < 120 for d in got), got)
+        self.assertLess(take.frames, 5.2 * video.SCREENS)
+
+        client.turn("A", 8)                   # audio() at 80 %: 208 ms a screen on a unit before DEBUG_SHARE went by speed
+        client.release()
+        transport.run_ms(300)
+        before = transport.clock()
+        for _ in range(5):
+            client.screen()
+            emu.cpu.usb_iso_collect(0x83)
+        a_screen = (transport.clock() - before) / 5 * 1000
+        print(f"a screen at 80 %: {a_screen:.0f} ms")
+        self.assertLess(a_screen, 60)
 
 
 if __name__ == "__main__":

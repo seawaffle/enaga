@@ -49,7 +49,9 @@ class Unit:
         self.script, self.passed, self.failed, self.lines = "", 0, 0, []
         self.log_seen = []                       # log lines since the script began
         client.log(True)
-        client.log_lines(0.5)                    # the lines the unit kept from before: not this run's
+        for _ in range(20):                      # the lines the unit kept from before: not this run's
+            if not client.log_lines(0.5):
+                break
 
     # ---- the transcript and checks ----
 

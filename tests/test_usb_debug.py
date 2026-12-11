@@ -58,14 +58,22 @@ class Emulated(unittest.TestCase):
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class UsbDebug(Emulated):
+    AHEAD = 128 + 2 * 64                         # DEBUG_SHARE and the FIFO's two packets, in bytes
+
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 9")
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 10")
+
+    def kept_lines(self):
+        lines = []
+        while more := self.client.log_lines(0.2):
+            lines += more
+        return lines
 
     def test_the_log_kept_and_as_it_happens(self):
         self.client.log(True)
-        lines = self.client.log_lines(0.2)
+        lines = self.kept_lines()
         log = self.emu.report()["log"]
         self.assertEqual([text for _, text in lines][-len(log):], log[-len(lines):])
         self.assertEqual([s for s, _ in lines], list(range(lines[0][0], lines[0][0] + len(lines))))   # in order
@@ -81,7 +89,7 @@ class UsbDebug(Emulated):
 
     def test_cable_0_stays_intact_while_the_log_streams(self):
         self.client.log(True)
-        self.client.log_lines(0.2)
+        self.kept_lines()
         self.press(1)                                                    # note on, to USB
         self.press(2)                                                    # a 300-byte SysEx and a clock
         for i in range(20):                                              # MIDI in: log lines, while it goes out
@@ -98,7 +106,7 @@ class UsbDebug(Emulated):
 
     def test_midi_waits_behind_little_debug_data(self):
         """During a screen (about 23 KB on the debug cable), a note on cable 0 waits behind at most DEBUG_SHARE bytes
-        of it in TinyUSB's buffer and the FIFO's two packets: 64 event packets, not the buffer's 128 and more."""
+        of it in TinyUSB's buffer and the FIFO's two packets, not the whole buffer."""
         self.client.ask(usb_debug.SCREEN)
         self.transport.run_ms(5)                                         # the screen starts going
         self.press(1)                                                    # a note on, while nobody reads
@@ -112,7 +120,7 @@ class UsbDebug(Emulated):
         packets = [data[i:i + 4] for i in range(0, len(data), 4)]
         ahead = packets.index(bytes([0x09, 0x90, 60, 100]))
         self.assertGreater(ahead, 0)                                     # the screen was going
-        self.assertLessEqual(ahead, (128 + 2 * 64) // 4)
+        self.assertLessEqual(ahead, self.AHEAD // 4)
 
     def test_status(self):
         status = dict(line.split(" ", 1) for line in self.client.status())
@@ -130,6 +138,39 @@ class UsbDebug(Emulated):
         shown = pixels(self.emu.cpu.oled_frame()[0])
         self.assertEqual([g for row in frame for g in row], [p // 17 for p in shown])
         self.assertTrue(usb_debug.png(frame).startswith(b"\x89PNG"))
+
+    def test_only_changed_rows_cross_the_cable(self):
+        from display import pixels
+        shown = lambda: [p // 17 for p in pixels(self.emu.cpu.oled_frame()[0])]  # noqa: E731
+        sent = []
+        decode = usb_debug.decode
+        self.addCleanup(setattr, usb_debug, "decode", decode)
+        usb_debug.decode = lambda sysex: sent.append(decode(sysex)) or sent[-1]
+
+        def rows():
+            sent.clear()
+            frame = self.client.screen()
+            self.assertEqual([g for row in frame for g in row], shown())
+            return sum(c == usb_debug.SCREEN_CHANGED and len(d) == 129 for c, d in sent)
+        self.assertEqual(rows(), 128)                                    # the first is whole
+        self.transport.run_ms(60)                                        # (the app draws the same again)
+        self.assertEqual(rows(), 0)
+        self.client.key("F1", True)                                      # the menu, over the app's screen
+        for down in (True, False):
+            self.client.key("POWER", down)
+        self.client.key("F1", False)
+        self.client.release()
+        self.transport.run_ms(100)
+        self.assertGreater(rows(), 5)
+        self.client.turn("VALUE", 1)                                     # the menu's line moves, if it has two
+        self.client.release()
+        self.transport.run_ms(100)
+        self.assertLess(rows(), 128)
+        self.client.shown_number = 100                                   # not the last one sent: all of it
+        self.assertEqual(rows(), 128)
+        self.client.ask(usb_debug.SCREEN)                                # another program's whole screen between
+        self.client.answer(usb_debug.SCREEN, lambda got: len(got) >= 128)
+        self.assertEqual(rows(), 128)
 
     def test_peek(self):
         address = usb_debug.elf_symbol(paths.BUILD / "firmware" / "enaga.elf", "log_count")
@@ -161,7 +202,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 9")           # and the port still answers
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 10")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -270,6 +311,7 @@ class UsbDebugHighSpeed(UsbDebug):
     """The same at high speed (USB SPEED HIGH): MIDI's bulk packets are up to 512 bytes, so STATUS, the screen and
     the log come in large packets."""
     SETTINGS = "USB SPEED=HIGH\n"
+    AHEAD = 1024 + 2 * 512
 
     def test_status(self):
         super().test_status()
@@ -338,7 +380,7 @@ class SendApps(Emulated):
         self.assertEqual(apps["TONE3"], {"folder": "TONE3", "name": "TONE",
                                          "crc": f"{int.from_bytes(package[28:32], 'little'):08x}"})
         self.assertTrue(all(a["crc"] and len(a["crc"]) == 8 for a in apps.values()), apps)
-        self.assertEqual(self.client.hello().split()[-1], "9")
+        self.assertGreaterEqual(int(self.client.hello().split()[-1]), 9)
 
     def test_install_only(self):
         package = self.package()
@@ -471,6 +513,14 @@ class FakeTransport:
 
 
 class ClientChecks(unittest.TestCase):
+    def test_a_unit_without_screen_changed_sends_whole_screens(self):
+        refusal = [usb_debug.request(usb_debug.ERROR, bytes([usb_debug.SCREEN_CHANGED]) + b"UNKNOWN")]
+        rows = [usb_debug.request(usb_debug.SCREEN, bytes([y]) + bytes([y % 16]) * 128) for y in range(128)]
+        client = usb_debug.Client(FakeTransport([refusal, rows, rows]))
+        for _ in range(2):
+            self.assertEqual(client.screen(), [[y % 16] * 128 for y in range(128)])
+        self.assertTrue(client.whole_screens)
+
     def test_log_lines_keep_reading_past_other_messages(self):
         log = [usb_debug.request(usb_debug.LOG, usb_debug.number(n, 3) + f"LINE {n}".encode()) for n in range(3)]
         status = usb_debug.request(usb_debug.STATUS, b"X")
