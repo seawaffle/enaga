@@ -291,6 +291,8 @@ range, or -2 if the codec did not answer. Main context.
 - **It stays when `input()` changes.** Set it again when the new source wants another: 40 dB for a microphone is far too
   much for a line input.
 - **It's 0 when an app starts,** and has no effect on `ENAGA_INPUT_USB` (scale `in` for that).
+- **The noise rises with it.** On a unit with nothing plugged in, the input's noise was about -92 dB at no gain, -76 at 24 dB
+  and -42 at 59.5. The built-in microphone is usable at 40 dB, with clear hiss.
 - Watch the level as it rises (`enaga::ui::meter`): past full scale the converters clip, and no later gain mends that.
 
 **USB audio.** Plugged into a computer, the unit is also a class-compliant USB audio interface: 48 kHz, 16-bit,
@@ -418,8 +420,8 @@ void show_page(int page) { page_ = page; enaga::system::frame_rate(page == kScop
 ```
 
 - **What it costs:** each frame is a `draw` and Enaga's conversion of the canvas, in the main context, so it takes
-  time from `update`, the background job and the card, never from `audio`. On the emulator a simple picture took
-  about 0.5 ms a frame, 3 % of the processor at 60; a unit will be slower.
+  time from `update`, the background job and the card, never from `audio`. On a unit a frame took about 0.2 ms with an empty
+  `draw` and 0.75 ms with a simple picture: 5 % of the processor at 60 a second, against 1.5 % at 20.
 - **The card comes first:** frames beyond 20 a second are left out while a stream has less than half its ring left.
 - It's the most `draw` is called, not a promise. A slow `draw` gets fewer. Move things by `ms()`, not by counting frames.
 - The Enaga menu always draws at 20.

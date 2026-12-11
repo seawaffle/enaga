@@ -527,7 +527,6 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
 - **From the code review (2026-11-25, log), left open:** a short SCSI answer stalled while its packet may still be in
   the FIFO (`dcd_musb.c`, with the double-buffered FIFOs of `usb-drive-speed`; settle with a capture of one mount);
   the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip).
-- Input gain on a unit: that the codec's soft-stepping makes a turned knob free of clicks (checklist step 7).
 - **Library additions before the API review (2026-11-24), one branch each:** (1) math: fast functions and libm
   (log, 2026-11-24); (2) a sample player with a WAV loader, a main-to-audio message queue, voice allocation (the
   synth's, made generic) (log, 2026-11-24); (3) step-sequencing helpers (swing, note lengths with their note-offs, probability),
@@ -4662,7 +4661,7 @@ The other 16 runs were clean on both builds.
 
 Four things most apps want, added before the interface is frozen for 1.0. All are new entries at the host table's end
 (`input_gain`, `file_rename`, `text_scaled`, `frame_rate`), so installed apps keep running; an app built with them needs
-this Enaga or later. Tested on the emulator, not on a unit.
+this Enaga or later. Checked on a unit in session 27 (below).
 
 - **Input gain.** As drafted, but one value for both channels and no getter: the app knows what it set. The sum with
   the route's own gain is held at 119 (59.5 dB), since bit 7 of the register mutes.
@@ -4678,5 +4677,20 @@ this Enaga or later. Tested on the emulator, not on a unit.
 - **An app that wants more than this Enaga has** (its SDK's host table is longer) said `REINSTALL NAME`, which wouldn't
   help. It now says `NAME NEEDS NEWER ENAGA`. 0.6.0 says `APP ENTRY FAILED`.
 - **Its cost** (emulator, a background job counting the time left): about 0.1 ms a frame for Enaga's conversion and
-  0.5 ms with a simple picture drawn, so 3 % of the processor at 60 a second. To measure on a unit, where the canvas's
-  cache misses cost more: `tests/apps/drawing` (STEP 6 starts the counter, 1-3 set the rate).
+  0.5 ms with a simple picture drawn, so 3 % of the processor at 60 a second.
+
+**On the unit** (session 27, `tests/apps/basics`):
+- **Input gain:** smooth by ear from 0 to 40 dB and back, no click or step heard. The noise with nothing plugged in rises 48 to
+  50 dB for 59.5 dB of gain, the first 12 dB adding only 4 or 5: the converters' own noise is the floor there.
+- **Frame rate:** 40, 61 and 125 draws in 2 s for 20, 30 and 60. A frame takes 0.2 ms with an empty `draw`, 0.75 ms with the
+  picture: 5 % of the processor at 60 a second.
+- **Renaming** works on the card.
+
+### The USB port gives no power as a host (unit session 27, 2026-12-11)
+
+`tests/apps/usbhost`, with the cable out: host mode forced and a session started, the controller raised USB0_DRVVBUS
+(STATR 1), and the PHY sensed nothing on VBUS in half a second, nor right after with the override off. The pin has no other
+function on this chip, so no pin setting is in the way. So the usual way to switch the board's 5 V on does nothing; that the
+board has another switch, on a GPIO, isn't excluded, but the stock firmware shows no sign of one.
+
+**So** a USB keyboard would need its own power (a powered hub), besides an adapter and a host driver. Data as a host is untested.
