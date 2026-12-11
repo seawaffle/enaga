@@ -123,7 +123,7 @@ same without the site, served from your own machine:
 python3 -B tools/screen/serve.py                 # serves the page on http://localhost:8765/ and opens it
 ```
 
-Use Chrome or Edge: the page talks to the unit with Web MIDI. Click **Connect** and allow MIDI access when the
+Use Chrome, Edge or Firefox: the page talks to the unit with Web MIDI. Click **Connect** and allow MIDI access when the
 browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works only on a secure page, which
 `localhost` is; that is why the page is served rather than opened as a file.
 

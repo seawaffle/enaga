@@ -15,6 +15,8 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 
 - **The Connect page's screen is smoother, and costs the unit less:** only the rows that changed cross the cable. With a heavy app a whole screen used to take a fifth of a second.
 
+- **The Apps and Connect pages work in Firefox,** as well as Chrome and Edge. Firefox asks the first time whether to allow MIDI devices for the site.
+
 ## For app developers
 
 - **Video of an app: `enaga video jam.mp4`** records the unit's screen, enlarged with sharp pixels, and its sound over USB, and makes an MP4 when you press Ctrl-C (`--shape wide` or `tall` for other shapes). It needs ffmpeg and two Python packages: see the debug port guide, "Recording a video".

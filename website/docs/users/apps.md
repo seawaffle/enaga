@@ -25,8 +25,7 @@ saves is gone when it restarts. It doesn't show how heavy an app is for a unit e
 ## On the unit
 
 You need:
-- Chrome or Edge on a computer. The page talks to the unit with Web MIDI, which Safari and Firefox don't offer for
-  this.
+- Chrome, Edge or Firefox on a computer. The page talks to the unit with Web MIDI, which Safari doesn't offer.
 - The unit on USB, running a release of Enaga after 0.4.0. Enaga 0.4.0 can't receive apps over USB: download
   them from the page instead and [copy them to the card](./copying-apps.md).
 

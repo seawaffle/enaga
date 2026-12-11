@@ -6,7 +6,7 @@
 <title>Connect · Enaga</title>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- The unit in the browser: its screen, live, its keys, knobs and pads, and apps sent to it, over Enaga's debug
-     port with Web MIDI (tools/screen/debug_port.js, copied in by the site's build). Chrome or Edge, over https. -->
+     port with Web MIDI (tools/screen/debug_port.js, copied in by the site's build). Chrome, Edge or Firefox, over https. -->
 <link rel="icon" href="../img/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@300..700&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -47,8 +47,8 @@
         <p>See the unit's screen here, play it with the mouse or keyboard, and send it apps. Switch on the unit,
           plug it into this computer by USB, then:</p>
         <p><button id="connect" class="button primary" type="button">Connect</button></p>
-        <p class="muted small">The browser asks whether this site may use MIDI devices: allow it. This needs Chrome
-          or Edge; Safari and Firefox can't reach the unit.</p>
+        <p class="muted small">The browser asks whether this site may use MIDI devices: allow it. This needs Chrome,
+          Edge or Firefox; Safari can't reach the unit.</p>
       </div>
       <div id="online" hidden>
         <p>Connected to <span id="unitVersion"></span>. <button id="disconnect" class="linklike" type="button">Disconnect</button></p>

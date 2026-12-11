@@ -25,7 +25,7 @@
 
     /* true once connected */
     async connect() {
-      if (!navigator.requestMIDIAccess) { this.say("This browser can't reach the unit. Open this page in Chrome or Edge."); return false; }
+      if (!navigator.requestMIDIAccess) { this.say("This browser can't reach the unit. Open this page in Chrome, Edge or Firefox."); return false; }
       if (!window.isSecureContext) { this.say("The page must be opened over https to reach the unit."); return false; }
       this.say("Asking the browser for MIDI access…");
       try { this.access = this.access || await navigator.requestMIDIAccess({ sysex: true }); }

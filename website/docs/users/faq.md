@@ -32,8 +32,9 @@ has installed one yet, so it's untested: try it only if you're ready to restore 
 
 ## Which browsers work with the Apps and Connect pages?
 
-Chrome and Edge, on Windows, macOS, Linux and ChromeOS. The pages need Web MIDI with SysEx, which Safari and Firefox
-don't offer for this.
+Chrome, Edge and Firefox, on Windows, macOS, Linux and ChromeOS. The pages need Web MIDI with SysEx, which Safari
+doesn't offer. Firefox asks the first time whether to allow the site to use MIDI devices, as a small add-on to install:
+allow it.
 
 ## An app stopped and the screen shows a reason. What now?
 
