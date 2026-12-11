@@ -854,16 +854,12 @@ int32_t files_stream_status(int32_t id, enaga_stream_status_t *status)
     return ENAGA_FILE_OK;
 }
 
-/* How playback reads, chosen by the debug port for unit session 27 (STREAM_READS), to go with it: 0 as before (8 KiB,
- * ending anywhere), 1 8 KiB ending on a sector, 2 up to FILES_READ_CHUNK ending on a chunk or a sector. */
-u32 files_stream_reads = 2;
-
 /* The work a stream wants now: playback, room for a chunk (a quarter of the ring, at most FILES_READ_CHUNK); a
  * recording, a chunk waiting (a quarter of the ring, at most FILES_WRITE_CHUNK; or, when closing, anything). As a
  * share of the ring, so the neediest goes first. */
 static u32 stream_chunk(const stream_t *s)
 {
-    u32 q = (s->mask + 1) / 4, most = s->writing ? FILES_WRITE_CHUNK : files_stream_reads == 2 ? FILES_READ_CHUNK : FILES_CHUNK;
+    u32 q = (s->mask + 1) / 4, most = s->writing ? FILES_WRITE_CHUNK : FILES_READ_CHUNK;
     return q < most ? q : most;
 }
 
@@ -879,7 +875,7 @@ static u32 stream_need(const stream_t *s)    /* 0 = nothing to do; else higher i
 /* One FatFs call for a stream: a chunk into a playback ring, or out of a recording one, up to the ring's end. */
 static void stream_step(stream_t *s, int flush)
 {
-    u32 size = s->mask + 1, used = s->in - s->out, at, want;
+    u32 size = s->mask + 1, used = s->in - s->out, at, want, end, past;
     UINT got;
     FRESULT f;
     if (s->writing) {
@@ -897,11 +893,10 @@ static void stream_step(stream_t *s, int flush)
         at = s->in & s->mask;
         want = size - used < size - at ? size - used : size - at;
         if (want > stream_chunk(s)) want = stream_chunk(s);
-        if (files_stream_reads) {
-            u32 end = (u32)f_tell(&s->fil) + want, past = end % stream_chunk(s);
-            if (past >= want) past = end % SECTOR_BYTES;   /* no chunk ends in this piece: a sector, if one does */
-            if (past < want) want -= past;
-        }
+        end = (u32)f_tell(&s->fil) + want;
+        past = end % stream_chunk(s);
+        if (past >= want) past = end % SECTOR_BYTES;   /* no chunk ends in this piece: a sector, if one does */
+        if (past < want) want -= past;
         if (!want) return;
         f = f_read(&s->fil, s->ring + at, want, &got);
         s->in += got;

@@ -530,8 +530,9 @@ writes the ring, which never waits. Measured on a unit (benchmark B4, unit sessi
 16-bit stereo at once, the most an app has, with no underruns and 64 KiB rings; one stream is ready about 8 ms after
 `open` with a 64 KiB ring, 16 opened together in 130 ms (450 ms with 256 KiB). With recordings (256 KiB rings): 8
 playing with 8 16-bit or 4 24-bit stereo recordings lost nothing. **A heavy `audio` leaves the card less time,** since
-the main loop moves its data: with `audio` at 80 % of the block, 8 playing had no underruns, but 16 did, and 8 playing
-with 2 recording had underruns and lost frames.
+the main loop starts each transfer (unit session 27, WAV files, 256 KiB rings): with `audio` at 50 % of the block, 16 playing
+were clean; at 65 %, 8 playing with 2 16-bit recordings; at 80 %, 8 playing alone. Beyond that, streams underrun and
+recordings lose frames. `update` can wait 10 to 20 ms behind a read then, and up to a quarter of a second while recording.
 
 **`enaga::files::Stream`**: closed when the object goes; not copyable. Up to `ENAGA_STREAMS` (16) per app, besides
 the 16 files. `open`, `create`, `status` and `close` are for the main context; `read` and `write` for either, one
@@ -595,8 +596,8 @@ is 0.9 s of 24-bit stereo, and the card has paused for 0.37 s on a unit). When i
 fit are dropped whole and counted; a frame the ring took only part of is finished next time, so the file is always
 whole frames. Close it in `stop()` as well: a file the app never closes keeps an empty header. Each Writer is
 one of the app's 16 streams. On a unit (benchmark B4, unit session 26), with 256 KiB rings: four 24-bit stereo
-recordings, or eight 16-bit ones, with eight files playing lost nothing; with `audio` at 80 % of the block, two
-16-bit ones with eight files playing lost a sixth of their frames. One file alone writes at about 2,580 KiB/s. Open
+recordings, or eight 16-bit ones, with eight files playing lost nothing; with `audio` at 65 % of the block, two
+16-bit ones with eight files playing still lost nothing; at 80 % they did, and so did four 24-bit ones at 50 %. One file alone writes at about 2,580 KiB/s. Open
 streams cost the audio path nothing; frames the card can't take in time are counted in `frames_lost()`.
 
 ```cpp

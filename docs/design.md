@@ -4690,9 +4690,30 @@ their bytes.
   reads past a cluster in one command, so a card with 4 KiB clusters gains only the first part.
 - **Not done:** avoiding the copy from the aligned buffer (a WAV's 44 bytes put its data off the cache lines), and FatFs's
   fast seek, which would save the FAT sector read at each new cluster when many files play.
-- **To be measured (unit session 27):** `tests/apps/cardload`, B4's app with the callback at 50, 65 and 80 % and streams
-  from byte 44, logging the longest gap between `update` calls. The debug port's `STREAM_READS` (14) picks the old
-  reads, the sector ends alone, or both, so one build gives all three. The switch goes once one is chosen.
+
+**On the unit (session 27, 2026-12-11),** one build with the old reads, the sector ends alone, and both, 18 runs each
+(`tests/apps/cardload`):
+
+| Stereo WAV files, 256 KiB rings | Old: underruns | Sector ends | Both (kept) |
+|---|---:|---:|---:|
+| 8 playing, 8 recording 16-bit, light callback | 3,471 | 0 | 0 |
+| 50 %: 16 playing; 8 playing with 2 recording 16-bit | 0 | 0 | 0 |
+| 50 %: 8 playing, 4 recording 24-bit | 36,411 | 28,251 | 11,718 |
+| 65 %: 16 playing | 16,995 | 23,757 | 18,388 |
+| 65 %: 8 playing with 2 recording 16-bit | 0 | 0 | 0 |
+| 80 %: 8 playing | 0 | 0 | 0 |
+| 80 %: 16 playing | 86,296 | 96,086 | 52,128 |
+| 80 %: 8 playing, 2 recording 16-bit | 38,780 | 46,808 | 15,019 |
+
+- **Kept: both.** About half the underruns in five of the six runs that had any, streams ready a sixth sooner, and recordings beside
+  full playback clean again. It moves no other run from failing to clean.
+- **The recordings' lost frames** didn't improve with it where playback fails too: 2.3 million against 1.9 at 65 % with 4
+  24-bit recordings, 0.26 against 0.30 at 80 % with 2.
+- **`update` waits longer:** 14 to 19 ms at most against 6 to 10, playing under load. With recordings all three ways have gaps of
+  140 to 230 ms.
+- **The card's share is the limit:** at 80 % about 2.2 MB/s reaches the rings (1.8 before), of some 10 MB/s with an idle callback.
+- **Decided beforehand (the user): stop here.** A card driver that runs from interrupts only if a real app needs it.
+- Three runs had one peak near 91 % at a 50 % setting. Not explained; no overrun.
 
 ### The emulator's reply on session 26 (2026-12-10)
 

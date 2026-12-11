@@ -52,8 +52,6 @@
  *                                                APPS_LISTED), crc the package header's (8 hex digits; "-" if the
  *                                                folder holds no package), then 13 alone (the end); refused NO
  *                                                CARD. For the Apps page's update notices
- *   14 STREAM_READS <mode>                    14: how playback streams read the card (files.c, files_stream_reads),
- *                                                0-2; for unit session 27 only, to be removed after it
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -83,7 +81,7 @@
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, STREAM_READS, LOST = 2, ERROR = 0x7F };
+       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, LOST = 2, ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -268,8 +266,7 @@ static int status_line(u32 step)
     case 28: add_text("SD_DMA_FAULT");
              for (u32 k = 0; k < 9; k++) { add_text(" "); add_hex(sd_dma_fault[k]); }
              break;
-    case 29: add_text("STREAM_READS "); add_dec(files_stream_reads); break;
-    case 30: break;                            /* the end: the command alone */
+    case 29: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();
@@ -361,11 +358,6 @@ static int next_answer(void)
         add_number((u32)profile_samples, 5);
         add_number(PROFILE_SAMPLES, 3);
         add_number(profile_interval_us, 3);
-        finish();
-        return 1;
-    case STREAM_READS:
-        if (answer_step++) return 0;
-        begin(STREAM_READS);
         finish();
         return 1;
     case APP_BEGIN: case APP_END: case APP_DATA:
@@ -519,12 +511,6 @@ static void start(const u8 *request, u32 request_bytes)
         answer_step = 0;
         break;
     }
-    case STREAM_READS:                         /* 14 mode */
-        if (request_bytes != 2 || request[1] > 2) { error(command, "BAD REQUEST"); answering = -1; return; }
-        files_stream_reads = request[1];
-        answering = command;
-        answer_step = 0;
-        break;
     case PROFILE:                              /* 0E op [interval: 2 x 7 bits]: op 1 start, 0 stop, 2 ask */
         if (request_bytes >= 2 && request[1] == 1)
             profile_start(request_bytes >= 4 ? (u32)request[2] | (u32)request[3] << 7 : 1013u);

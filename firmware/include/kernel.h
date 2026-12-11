@@ -255,7 +255,6 @@ void files_write_probe(void);                /* /ENAGA/SDTEST.BIN: the SD write 
 void files_app_stopped(void);                  /* main context, after the app's stop() */
 void files_release(void);                      /* unmount the card (USB DRIVE); apps_mount takes it back */
 extern volatile int files_reset_pending;      /* set when an app is dropped: the next pass resets and remounts */
-extern u32 files_stream_reads;                  /* how playback streams read the card, for unit session 27 (files.c) */
 extern u32 files_requests_done;
 int32_t files_open(const char *path, uint32_t mode);
 int32_t files_close(int32_t file);
