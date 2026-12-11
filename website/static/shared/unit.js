@@ -4,8 +4,10 @@
  * (debug_port.js) for it. Messages are written for the person using the page. */
 (function (root) {
   "use strict";
-  const { DebugClient, decode, request } = root.EnagaDebug;
+  const { DebugClient, decode, request, protocolOf } = root.EnagaDebug;
   const debugFirst = (p) => /debug/i.test(p.name) ? 0 : /2/.test(p.name) ? 1 : 2;
+  /* for whoever helps debug a connection: the browser's developer console (debug lines show at its Verbose level) */
+  const log = (level, text) => console[level]("[Enaga] " + text);
 
   class Unit {
     /* say(text): progress and problems. lost(why): the unit went away or stopped answering. */
@@ -28,6 +30,7 @@
       this.say("Asking the browser for MIDI access…");
       try { this.access = this.access || await navigator.requestMIDIAccess({ sysex: true }); }
       catch (e) {
+        log("warn", "MIDI access refused: " + e);
         this.say("The browser blocked MIDI access. Allow MIDI devices for this site in the browser's site settings, then reload the page.");
         return false;
       }
@@ -36,6 +39,8 @@
       };
       const enaga = (p) => /enaga/i.test(p.name || "");
       const outs = [...this.access.outputs.values()].filter(enaga), ins = [...this.access.inputs.values()].filter(enaga);
+      log("info", "MIDI outputs: " + ([...this.access.outputs.values()].map((p) => p.name).join(", ") || "none") +
+        "; inputs: " + ([...this.access.inputs.values()].map((p) => p.name).join(", ") || "none"));
       if (!outs.length || !ins.length) {
         this.say("No Enaga unit found. Check the USB cable, and that the unit is on and running Enaga.");
         return false;
@@ -45,6 +50,7 @@
       for (const out of outs) {
         const found = await this.probe(out, ins);
         if (found) { this.attach(out, found.port, found.hello); this.say(""); return true; }
+        log("info", "no answer to HELLO on " + out.name);
       }
       this.say("The unit didn't answer. Close other programs that use its MIDI ports (a music program, usb_debug.py), then try again.");
       return false;
@@ -80,14 +86,18 @@
       this.input = inp;
       const parts = hello.split(" ");          /* "ENAGA <version> <protocol>" */
       this.version = parts[1] || "";
-      this.protocol = parseInt(parts[2], 10) || 0;
+      this.protocol = protocolOf(hello);
       this.client = new DebugClient((bytes) => {
-        try { this.output.send(bytes); } catch (e) { this.lost("Sending to the unit failed."); }
-      }, () => performance.now());
+        try { this.output.send(bytes); } catch (e) { log("warn", "sending failed: " + e); this.lost("Sending to the unit failed."); }
+      }, () => performance.now(), log);
+      this.client.wholeScreens = this.protocol < 10;   /* SCREEN_CHANGED came with protocol 10 */
+      log("info", "connected: \"" + hello + "\" on " + out.name + " / " + inp.name +
+        (this.client.wholeScreens ? "; whole screens" : "; changed rows only"));
       this.input.onmidimessage = (ev) => this.client && this.client.receive(ev.data);
     }
 
     lost(why) {
+      if (why) log("warn", "lost: " + why);
       if (this.client) this.client.reset(why);
       this.client = null;
       if (this.input) this.input.onmidimessage = null;

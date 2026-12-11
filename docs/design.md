@@ -4782,7 +4782,12 @@ Unit session 27 recorded an app whose callback takes 80 % of the block at 4.8 fr
 - **`SCREEN_CHANGED`** sends only the rows that differ from the last screen, which the computer names by its number, so a
   lost answer or a second program gets whole screens again. In the session's recording of TONE being played, 7 rows
   of 128 changed in a frame that changed at all, and 12 of 13 fetches found nothing changed. An unchanged screen takes 1.1 ms.
-  The Connect page uses it too. With an older Enaga both ask the old way.
+  The Connect page uses it too. With an older Enaga both ask the old way, chosen by the protocol in HELLO's answer
+  (below 10), with `UNKNOWN` as a second check. The answer alone wasn't enough: session 27's test build took `14` for
+  `STREAM_READS`, answered it with no rows, and the page waited until it said the unit had stopped answering.
+- **The pages log to the browser's developer console,** each line starting `[Enaga]`: the MIDI ports seen, HELLO's
+  answer, timeouts with what came instead, refusals and losses (warnings), and stray messages (at Verbose level). That
+  timeout line names the mistake above at once.
 - **The recorder asks 30 times a second at most,** not as fast as it can: the time saved goes to the app, and it is the
   rate the sync was measured at.
 - **The recording's cost to `audio`:** none to speak of. At 80 % load on the unit, 60 s of recording added no overrun; TONE's

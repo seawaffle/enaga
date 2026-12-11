@@ -76,16 +76,25 @@
     return String.fromCharCode.apply(null, data);
   }
 
+  /* the debug protocol in HELLO's answer, "ENAGA <version> <protocol>"; 0 if none */
+  function protocolOf(hello) {
+    return parseInt(String(hello).split(" ")[2], 10) || 0;
+  }
+
   class DebugClient {
-    /* send(bytes): to the port. now(): milliseconds, for timeouts. */
-    constructor(send, now) {
+    /* send(bytes): to the port. now(): milliseconds, for timeouts. log(level, text): what went wrong or was odd, for a
+     * page's developer console (level "warn" or "debug"); optional. */
+    constructor(send, now, log) {
       this.send = send;
       this.now = now;
+      this.log = log || (() => {});
       this.queue = [];
       this.current = null;
       this.frame = new Uint8Array(SIZE * SIZE);   /* the last whole screen */
       this.frameNumber = 0;                    /* its number on the unit, for SCREEN_CHANGED; 0: ask for every row */
-      this.wholeScreens = false;               /* the unit's Enaga is older than SCREEN_CHANGED (protocol 10) */
+      this.wholeScreens = false;               /* the unit's Enaga is older than SCREEN_CHANGED (protocol 10): set from
+                                                * HELLO's protocol, as some development builds used its number for
+                                                * something else; else found from its UNKNOWN */
     }
 
     /* "ENAGA <version> <protocol>" */
@@ -173,13 +182,18 @@
       const [command, data] = m;
       if (command === CMD.ERROR && data[0] === CMD.SCREEN_CHANGED && r.command === data[0] &&
           text(data.slice(1)) === "UNKNOWN") {
+        this.log("warn", "the unit doesn't know SCREEN_CHANGED: asking for whole screens");
         this.wholeScreens = true;              /* the same request the old way */
         r.command = CMD.SCREEN;
         this._start(r);
       } else if (command === CMD.ERROR && data[0] === r.command) {
+        this.log("warn", "the unit refused command " + r.command.toString(16) + ": " + text(data.slice(1)));
         this._finish(new Error("the unit refused command " + r.command + ": " + text(data.slice(1))));
-      } else if (command !== r.command) {
-        return;                                /* a late answer to something that timed out, or the log */
+      } else if (command !== r.command) {    /* a late answer to something that timed out, or the log */
+        r.others++;
+        r.other = command.toString(16) + " with " + data.length + " data bytes";
+        this.log("debug", "while waiting for command " + r.command.toString(16) + ": command " + r.other);
+        return;
       } else if (command === CMD.STATUS) {
         if (data.length) r.lines.push(text(data));
         else {
@@ -212,16 +226,28 @@
           this.frame = r.frame;
           this.frameNumber = data[0];
           this._finish(null, r.frame);
+        } else {                               /* neither a row nor the end */
+          r.others++;
+          r.other = "14 with " + data.length + " data bytes, not a row or the end";
+          this.log("debug", "while waiting for a screen: command " + r.other);
         }
+      } else if (command === CMD.HELLO) {
+        this.wholeScreens = protocolOf(text(data)) < 10;
+        this._finish(null, text(data));
       } else {
-        this._finish(null, command === CMD.HELLO ? text(data) : data);
+        this._finish(null, data);
       }
     }
 
     /* timeouts, and the next request: call often (each frame on a page) */
     tick() {
-      if (this.current && this.now() - this.current.sent > (TIMEOUT_MS[this.current.command] || 2000))
-        this._finish(new Error("no answer to command " + this.current.command));
+      if (this.current && this.now() - this.current.sent > (TIMEOUT_MS[this.current.command] || 2000)) {
+        const r = this.current;
+        this.log("warn", "no answer to command " + r.command.toString(16) + " after " +
+          Math.round(this.now() - r.sent) + " ms" + (r.rows ? " (" + r.rows + " screen rows)" : "") +
+          (r.others ? "; meanwhile " + r.others + " other message(s), the last command " + r.other : "; nothing else came"));
+        this._finish(new Error("no answer to command " + r.command));
+      }
       if (!this.current && this.queue.length) {
         this.current = this.queue.shift();
         this._start(this.current);
@@ -251,7 +277,7 @@
     }
 
     _request(command, data, input, resolve, reject) {
-      const r = { command, data, resolve, reject, rows: 0, lines: [], frame: null };
+      const r = { command, data, resolve, reject, rows: 0, lines: [], frame: null, others: 0, other: "" };
       if (input) {                             /* before any screen still waiting */
         const at = this.queue.findIndex((q) => q.command === CMD.SCREEN || q.command === CMD.SCREEN_CHANGED);
         this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
@@ -268,7 +294,7 @@
     }
   }
 
-  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode, pack8, number, unnumber, crc32 };
+  const api = { DebugClient, KEYS, ENCODERS, CMD, SIZE, request, decode, pack8, number, unnumber, crc32, protocolOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.EnagaDebug = api;
 })(typeof self !== "undefined" ? self : this);

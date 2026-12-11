@@ -325,7 +325,7 @@ bytes, a 14-bit value in 2.
 | `12` | FILE_END | `12` once its size and CRC are right; it is written as `<path>.NEW` and only then renamed, so a transfer cut short leaves no half file |
 | `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 | `13` | APPS | `13` "<crc> <folder>/<name>" for each app installed (up to 48), crc the package header's payload CRC-32 in 8 hex digits (`-` if the folder holds no package), then `13` alone; refused NO CARD (protocol 9). The Apps page compares the CRC with its build's to mark apps with newer builds |
-| `14` | SCREEN_CHANGED <screen: 0-127> | `14` <row> <128 greys> for each row that differs from that screen, then `14` <screen>: this one's number, for the next request. Every row if that wasn't the last screen sent; 0 asks for all (protocol 10). `usb_debug.py`, the Connect page and `enaga video` use it, and `04` with an older Enaga |
+| `14` | SCREEN_CHANGED <screen: 0-127> | `14` <row> <128 greys> for each row that differs from that screen, then `14` <screen>: this one's number, for the next request. Every row if that wasn't the last screen sent; 0 asks for all (protocol 10). `usb_debug.py`, the Connect page and `enaga video` use it, and `04` with an older Enaga (protocol below 10 in HELLO's answer) |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
 bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`

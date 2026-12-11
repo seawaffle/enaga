@@ -13,6 +13,8 @@ let rows = 0;                                  /* of screens, received */
 const client = new DebugClient((bytes) => {
   if (process.env.OLD_UNIT && bytes[3] === CMD.SCREEN_CHANGED)     /* as an Enaga before protocol 10 answers */
     setImmediate(() => client.receive([0xF0, 0x7D, 0x45, CMD.ERROR, CMD.SCREEN_CHANGED, ...Buffer.from("UNKNOWN"), 0xF7]));
+  else if (process.env.TEST_BUILD && bytes[3] === CMD.SCREEN_CHANGED)   /* session 27's build: its 14 was STREAM_READS */
+    setImmediate(() => client.receive([0xF0, 0x7D, 0x45, CMD.SCREEN_CHANGED, 0xF7]));
   else out({ send: bytes });
 }, () => now);
 
@@ -20,6 +22,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
   if (m.recv) {
     if (m.recv.length > SIZE && (m.recv[3] === CMD.SCREEN || m.recv[3] === CMD.SCREEN_CHANGED)) rows++;
+    if (process.env.TEST_BUILD && m.recv[3] === CMD.HELLO)          /* "ENAGA <version> 9" */
+      m.recv = [...m.recv.slice(0, 4), ...Buffer.from(Buffer.from(m.recv.slice(4, -1)).toString().replace(/ \d+$/, " 9")), 0xF7];
     client.receive(m.recv);
   }
   if (m.now !== undefined) { now = m.now; client.tick(); }

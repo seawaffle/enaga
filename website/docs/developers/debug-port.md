@@ -38,6 +38,8 @@ the MIDI ports, and `--port NAME` picks one.
 - **WSL** doesn't see the PC's MIDI ports: run the tool with Windows' own Python, as `python enaga unit status` in the
   SDK's folder.
 - **Matching versions:** the tool needs the firmware it came with.
+- **The Connect and Apps pages** log what goes wrong to the browser's developer console (F12, then Console), each
+  line starting `[Enaga]`. Choose the Verbose level to also see messages the page didn't expect.
 
 ## Recording a video
 

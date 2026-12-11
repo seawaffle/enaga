@@ -89,6 +89,12 @@ class ScreenPage(Emulated):
         self.assertEqual(result["repeat"], {"whole": 128, "rows": 128, "same": True, "old": True})
         self.assertGreater(result["changed"], 1000)
 
+    def test_the_page_client_goes_by_the_protocol_in_hello(self):
+        """Session 27's test build said protocol 9 and took SCREEN_CHANGED's number for something else, answering it
+        with no rows: a client that asked for changed rows waited for ever."""
+        result = self.drive({"TEST_BUILD": "1"})
+        self.assertEqual(result["repeat"], {"whole": 128, "rows": 128, "same": True, "old": True})
+
     def test_the_page_client_against_the_firmware(self):
         result = self.drive()
         self.assertEqual(result["repeat"], {"whole": 128, "rows": 0, "same": True, "old": False})

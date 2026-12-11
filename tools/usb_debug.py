@@ -130,8 +130,17 @@ class Client:
             self.waiting = others + self.waiting
 
     def hello(self, timeout=1.0):
+        """"ENAGA <version> <protocol>". Also sets whole_screens by the protocol: SCREEN_CHANGED came with 10, and
+        some development builds before it used its number for something else."""
         self.ask(HELLO)
-        return self.answer(HELLO, lambda got: got, timeout)[0].decode("ascii", "replace")
+        text = self.answer(HELLO, lambda got: got, timeout)[0].decode("ascii", "replace")
+        self.heard(text)
+        return text
+
+    def heard(self, hello):
+        """HELLO's answer, however it came: whether to ask for whole screens."""
+        parts = hello.split()
+        self.whole_screens = not (len(parts) > 2 and parts[2].isdigit() and int(parts[2]) >= 10)
 
     def status(self):
         self.ask(STATUS)
@@ -576,6 +585,7 @@ def open_port(choice=None):
                         for j, m in opened:
                             if j != i:
                                 m.close_port()
+                        client.heard(data.decode("ascii", "replace"))
                         print(f"usb_debug: {data.decode('ascii', 'replace')} on {outs[o]} / {ins[i]}", file=sys.stderr)
                         return client
         for _, m in opened:

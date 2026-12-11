@@ -540,6 +540,17 @@ class ClientChecks(unittest.TestCase):
             self.assertEqual(client.screen(), [[y % 16] * 128 for y in range(128)])
         self.assertTrue(client.whole_screens)
 
+    def test_hello_from_protocol_9_means_whole_screens(self):
+        hello = [usb_debug.request(usb_debug.HELLO, b"ENAGA 0.6.0 9")]
+        rows = [usb_debug.request(usb_debug.SCREEN, bytes([y]) + bytes([y % 16]) * 128) for y in range(128)]
+        transport = FakeTransport([hello, rows])
+        client = usb_debug.Client(transport)
+        client.hello()
+        self.assertEqual(client.screen(), [[y % 16] * 128 for y in range(128)])
+        self.assertEqual([usb_debug.decode(s)[0] for s in transport.sent], [usb_debug.HELLO, usb_debug.SCREEN])
+        client.heard("ENAGA 0.7.0 10")
+        self.assertFalse(client.whole_screens)
+
     def test_log_lines_keep_reading_past_other_messages(self):
         log = [usb_debug.request(usb_debug.LOG, usb_debug.number(n, 3) + f"LINE {n}".encode()) for n in range(3)]
         status = usb_debug.request(usb_debug.STATUS, b"X")

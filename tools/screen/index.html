@@ -208,7 +208,9 @@ function probe(out, ins) {
 function attach(out, inp, hello) {
   output = out; input = inp;
   client = new DebugClient((bytes) => { try { output.send(bytes); } catch (e) { lost("Sending failed: " + e.message); } },
-                           () => performance.now());
+                           () => performance.now(), (level, text) => console[level]("[Enaga] " + text));
+  client.wholeScreens = window.EnagaDebug.protocolOf(hello) < 10;   /* SCREEN_CHANGED came with protocol 10 */
+  console.info("[Enaga] connected: \"" + hello + "\" on " + output.name);
   input.onmidimessage = (ev) => client && client.receive(ev.data);
   status(hello + " on " + output.name, "live");
   $("connect").textContent = "Disconnect";
