@@ -72,7 +72,7 @@ constexpr uint32_t kInFlight = 4;                   // requests queued at a time
 constexpr uint32_t kScatterBytes = 4096, kScatterReads = 256;
 
 const char *const kKeyNames[ENAGA_KEY_COUNT] = {
-    "PUSH B", "PUSH A", "PUSH C", "PUSH D", "PUSH VALUE", nullptr, nullptr, nullptr,
+    "PUSH A", "PUSH B", "PUSH C", "PUSH D", "PUSH VALUE", nullptr, nullptr, nullptr,
     "SELECT L", "SELECT R", nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
     "OCTAVE L", "UP", "RIGHT", "F1", "F3", "F7", "F5", "OK",
     "LEFT", "DOWN", "F2", "F4", "F8", "F6", "CLR", "OCTAVE R",
