@@ -13,7 +13,11 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 - **The Apps page says when an installed app has a newer build.** Connected to the unit, it marks each listed app that's on the card as up to date or as having a newer build, whose **Install** button becomes **Update**.
 - **When an app won't start, the menu names it and says what to do:** `TONE NEEDS AN UPDATE` (built for an older Enaga; 0.6.0 said `APP ABI MISMATCH`), `TONE NEEDS NEWER ENAGA`, `REINSTALL TONE` (its file is damaged), `TONE TOO LARGE`, `TONE FAILED TO START` or `TONE MISSING`. The users' guide lists them, under the menu.
 
+- **The Connect page's screen is smoother, and costs the unit less:** only the rows that changed cross the cable. With a heavy app a whole screen used to take a fifth of a second.
+
 ## For app developers
+
+- **Video of an app: `enaga video jam.mp4`** records the unit's screen, enlarged with sharp pixels, and its sound over USB, and makes an MP4 when you press Ctrl-C (`--shape wide` or `tall` for other shapes). It needs ffmpeg and two Python packages: see the debug port guide, "Recording a video".
 
 - **A link to your app's documentation on the Apps page:** add `"documentation": "https://..."` to your app in `enaga-app.json`, and the page shows it beside the source link.
 

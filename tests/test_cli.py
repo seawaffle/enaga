@@ -7,6 +7,7 @@ test_sdk.py. Host-only, apart from the build (the tic6x toolchain).
 import contextlib
 import io
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,6 +52,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(runs("build", "examples/tone"), ["tools/build_app.py", "examples/tone"])
         self.assertEqual(runs("release", "--check"), ["tools/release_app.py", "--check"])
         self.assertEqual(runs("unit", "log"), ["tools/usb_debug.py", "log"])
+        self.assertEqual(runs("video", "jam.mp4"), ["tools/video.py", "jam.mp4"])
         self.assertEqual(runs("emulate", "examples/tone", "--cycles", "1"),
                          ["tools/emulate.py", "examples/tone", "--cycles", "1"])
         self.assertEqual(runs("firmware"), ["firmware/build.py"])
@@ -60,6 +62,20 @@ class Cli(unittest.TestCase):
         self.assertEqual(runs("install", "drums.ena"), ["tools/usb_debug.py", "install", "drums.ena", "DRUMS", "--run"])
         self.assertEqual(runs("install", "drums.ena", "beats"), ["tools/usb_debug.py", "install", "drums.ena", "BEATS",
                                                                  "--run"])
+
+    @unittest.skipIf(os.name == "nt", "sends the interrupt as a terminal does on Unix")
+    def test_ctrl_c_lets_the_script_finish(self):
+        child = ("import sys, time\ntry: print('up', flush=True); time.sleep(30)\n"
+                 "except KeyboardInterrupt: time.sleep(1); print('finished'); sys.exit(0)")
+        parent = ("import sys; sys.path.insert(0, %r); import enaga_cli\n"
+                  "enaga_cli.resolve = lambda argv: [sys.executable, '-c', %r]\nsys.exit(enaga_cli.main([]))"
+                  % (str(ENAGA / "tools"), child))
+        with subprocess.Popen([sys.executable, "-c", parent], stdout=subprocess.PIPE, text=True,
+                              start_new_session=True) as process:
+            self.assertEqual(process.stdout.readline(), "up\n")
+            os.killpg(process.pid, signal.SIGINT)
+            self.assertEqual(process.communicate(timeout=20)[0], "finished\n")
+            self.assertEqual(process.returncode, 0)
 
     def test_test_chooses_an_app_or_the_suite(self):
         with cwd(ENAGA):

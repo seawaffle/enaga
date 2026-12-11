@@ -28,6 +28,6 @@
 #define CFG_TUD_AUDIO              0
 #define CFG_TUD_MIDI               1
 #define CFG_TUD_MIDI_RX_BUFSIZE    1024          /* a receive starts only with a whole packet's room: 512 at high speed */
-#define CFG_TUD_MIDI_TX_BUFSIZE    512
+#define CFG_TUD_MIDI_TX_BUFSIZE    2048          /* the debug port fills at most half (usb_debug.c DEBUG_SHARE) */
 
 #endif

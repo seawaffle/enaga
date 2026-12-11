@@ -5,15 +5,23 @@
 const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
-const { DebugClient, SIZE } = require(path.join(__dirname, "..", "tools", "screen", "debug_port.js"));
+const { DebugClient, SIZE, CMD } = require(path.join(__dirname, "..", "tools", "screen", "debug_port.js"));
 
 let now = 0;
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
-const client = new DebugClient((bytes) => out({ send: bytes }), () => now);
+let rows = 0;                                  /* of screens, received */
+const client = new DebugClient((bytes) => {
+  if (process.env.OLD_UNIT && bytes[3] === CMD.SCREEN_CHANGED)     /* as an Enaga before protocol 10 answers */
+    setImmediate(() => client.receive([0xF0, 0x7D, 0x45, CMD.ERROR, CMD.SCREEN_CHANGED, ...Buffer.from("UNKNOWN"), 0xF7]));
+  else out({ send: bytes });
+}, () => now);
 
 readline.createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
-  if (m.recv) client.receive(m.recv);
+  if (m.recv) {
+    if (m.recv.length > SIZE && (m.recv[3] === CMD.SCREEN || m.recv[3] === CMD.SCREEN_CHANGED)) rows++;
+    client.receive(m.recv);
+  }
   if (m.now !== undefined) { now = m.now; client.tick(); }
 });
 
@@ -39,6 +47,9 @@ async function main() {
     return;
   }
   const first = await client.screen();
+  const whole = rows;
+  const again = await client.screen();
+  const repeat = { whole, rows: rows - whole, same: again.every((g, i) => g === first[i]), old: client.wholeScreens };
   /* A screen under way, an input queued behind it and another screen after: the input goes before the second
    * screen, and neither screen is cut short. */
   const order = [];
@@ -58,7 +69,7 @@ async function main() {
   const menu = await client.screen();
   let changed = 0;
   for (let i = 0; i < SIZE * SIZE; i++) if (menu[i] !== first[i]) changed++;
-  out({ result: { hello, first: summary(first), menu: Array.from(menu), changed, order, refused, turned } });
+  out({ result: { hello, first: summary(first), menu: Array.from(menu), changed, order, refused, turned, repeat } });
 }
 
 main().catch((e) => out({ error: String(e && e.stack || e) }));

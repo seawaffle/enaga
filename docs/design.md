@@ -4749,3 +4749,41 @@ function on this chip, so no pin setting is in the way. So the usual way to swit
 board has another switch, on a GPIO, isn't excluded, but the stock firmware shows no sign of one.
 
 **So** a USB keyboard would need its own power (a powered hub), besides an adapter and a host driver. Data as a host is untested.
+
+### enaga video: a unit's screen and sound as a video (2026-12-10)
+
+`tools/video.py`, for users and developers showing what an app does. No firmware change: Main by USB audio and SCREEN
+requests one after another on the debug port.
+
+- **The sound is the clock.** A block's arrival less its samples at 48 kHz is the delay; the least in every 10 s, with
+  straight lines between, turns a screen's request time into a place in the sound. So the two clocks' difference and
+  sound lost on the way move nothing. SCREEN copies the frame when asked, so its time is the request's.
+- **Record first, encode after:** `NAME.take` holds sound.wav, screen.bin (changed frames, 4 bits a pixel, with their
+  times) and clock.txt. A failed encode loses nothing. A minute takes about 7 s to encode.
+- **60 frames a second,** 3 for each of an app's 20. Scaled by whole numbers, nearest neighbour.
+- **WASAPI only on Windows:** a WDM-KS program has crashed Windows' usbaudio2 ("UAC2" above). Main is the Enaga input
+  with the fewest channels.
+- **`enaga` and Ctrl-C:** subprocess.run kills the script a quarter of a second after Ctrl-C, before a video could be
+  written; `enaga` now waits for the script to end by itself.
+- **Sync:** `tests/apps/avsync` clicks and flashes together and `tests/av_sync.py` measures a take. On the unit (session
+  27) a flash came 34.6 to 35.6 ms after its click in three takes (median), 37.4 over ten minutes with 1.3 ms of drift, the
+  sound whole: `SYNC_MS` is -35.
+- **Later:** a Record button on the Connect page, for users without the command.
+
+### Screens over the debug port: faster, and only the changed rows (2026-12-11)
+
+Unit session 27 recorded an app whose callback takes 80 % of the block at 4.8 frames a second, where an idle one gave 31.7:
+208 ms a screen. The emulator gave the same (164 to 244 ms, by how often the computer reads).
+
+- **Why:** a pass of the main loop put at most 128 bytes into TinyUSB's buffer, and a screen is 24 KB there. Under a heavy
+  callback there is about one pass a block. And each 4-byte packet went to TinyUSB by itself, 240 cycles a byte.
+- **Now** two packets' worth a pass at high speed (1,024 bytes; 128 still at full speed, so MIDI waits as little as before),
+  handed over 32 at a time. A whole screen on the emulator: 27 ms at 80 % (164), 6.5 idle (24).
+- **`SCREEN_CHANGED`** sends only the rows that differ from the last screen, which the computer names by its number, so a
+  lost answer or a second program gets whole screens again. In the session's recording of TONE being played, 7 rows
+  of 128 changed in a frame that changed at all, and 12 of 13 fetches found nothing changed. An unchanged screen takes 1.1 ms.
+  The Connect page uses it too. With an older Enaga both ask the old way.
+- **The recorder asks 30 times a second at most,** not as fast as it can: the time saved goes to the app, and it is the
+  rate the sync was measured at.
+- **The recording's cost to `audio`:** none to speak of. At 80 % load on the unit, 60 s of recording added no overrun; TONE's
+  peak went from 3.8 to 5.0 % of the block (USB audio's interrupts), its average stayed at 1.2 to 1.5 %.

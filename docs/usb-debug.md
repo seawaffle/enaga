@@ -146,6 +146,42 @@ browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works onl
 The page's protocol code, `tools/screen/debug_port.js`, also runs under Node. `tests/test_screen_page.py` drives it
 against the firmware on the emulator.
 
+## Recording a video
+
+`enaga video` (`tools/video.py`) records what the unit shows and plays, as a video to share. It takes the sound from the
+unit's USB audio input **Main**, as it left the app, and the display from the debug port:
+
+```sh
+python3 -B tools/video.py jam.mp4                 # records until Ctrl-C, then writes the video
+python3 -B tools/video.py jam.mp4 --seconds 60    # or for a minute
+python3 -B tools/video.py jam.mp4 --shape tall    # for a phone: 1080 x 1920, the display in the middle
+```
+
+It needs ffmpeg on the PATH and two Python packages, `pip install python-rtmidi sounddevice`.
+
+| Option | Does |
+|---|---|
+| `--shape square` | the display alone, 1024 x 1024 (the default) |
+| `--shape wide`, `--shape tall` | the display on black in 1920 x 1080, or 1080 x 1920 |
+| `--scale 4`, `--scale 16` | half or twice those sizes; each of the display's pixels is that many of the video's, with sharp edges |
+| `--keep` | keeps the take, `jam.take`: `sound.wav` (48 kHz, 16-bit, not compressed) and the display as it came |
+| `--take jam.take` | makes a video from a kept take instead of recording, in another shape for example |
+| `--sync MS` | shows the picture that much later, or earlier if negative |
+| `--input`, `--port` | a part of the audio input's or the debug port's name, if the wrong one is picked |
+
+- **The video is made after the recording,** so encoding can't disturb it. If that fails, the take stays and `--take`
+  tries again.
+- **Frames:** the display is fetched 30 times a second. Most apps draw 20.
+- **What it costs the unit:** the app's `audio` is not held up, and only the rows that changed are sent, so most apps won't
+  notice. A display that changes completely in every frame takes up to a fifth of the main loop's time.
+- **Windows' microphone access** must be on, for desktop apps too: Windows counts the unit's sound as a microphone. With it
+  off, the recorder can't open the input.
+- **One program at a time:** on Windows' older MIDI stack, close the Connect page first.
+- **WSL** doesn't see the unit: run it with Windows' own Python.
+- **Silence:** Windows and macOS only let programs record if they may use the microphone (Privacy settings). On macOS
+  that permission is the terminal's.
+- **A busy app:** if it was late with blocks of sound while recording, the tool says so at the end.
+
 ## Scripts
 
 `usb_debug.py` is also a Python module. Put the folder holding it on the path (for example
@@ -289,6 +325,7 @@ bytes, a 14-bit value in 2.
 | `12` | FILE_END | `12` once its size and CRC are right; it is written as `<path>.NEW` and only then renamed, so a transfer cut short leaves no half file |
 | `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 | `13` | APPS | `13` "<crc> <folder>/<name>" for each app installed (up to 48), crc the package header's payload CRC-32 in 8 hex digits (`-` if the folder holds no package), then `13` alone; refused NO CARD (protocol 9). The Apps page compares the CRC with its build's to mark apps with newer builds |
+| `14` | SCREEN_CHANGED <screen: 0-127> | `14` <row> <128 greys> for each row that differs from that screen, then `14` <screen>: this one's number, for the next request. Every row if that wasn't the last screen sent; 0 asks for all (protocol 10). `usb_debug.py`, the Connect page and `enaga video` use it, and `04` with an older Enaga |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
 bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`
