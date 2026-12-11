@@ -4,8 +4,8 @@
     python3 -B tools/benchmark_card.py
 
 packages/   BENCH, BENCHG (tests/apps/bench, the library by cl6x / by GCC), CAPACITY, CAPACG (tests/apps/capacity,
-            the same two ways), CARDCAP (tests/apps/cardcap), MEMCOST (tests/apps/memcost)
-benchmark/  the scripts (tests/unit/benchmark): b1_library, b3_workload, b4_card, b6_memory
+            the same two ways), CARDCAP (tests/apps/cardcap), CARDLOAD (tests/apps/cardload), MEMCOST (tests/apps/memcost)
+benchmark/  the scripts (tests/unit/benchmark): b1_library, b3_workload, b4_card, b6_memory, b8_card_load
 unit_test.py, usb_debug.py   to run them: python unit_test.py --scripts benchmark --packages packages
 elf/        each package's app.elf, for `usb_debug.py profile --app`
 
@@ -23,7 +23,8 @@ import paths  # noqa: E402
 
 OUT = paths.BUILD / "benchmark"
 APPS = {"BENCH": ("bench", True), "BENCHG": ("bench", False), "CAPACITY": ("capacity", True),
-        "CAPACG": ("capacity", False), "CARDCAP": ("cardcap", True), "MEMCOST": ("memcost", True)}
+        "CAPACG": ("capacity", False), "CARDCAP": ("cardcap", True), "CARDLOAD": ("cardload", True),
+        "MEMCOST": ("memcost", True)}
 
 
 def main():

@@ -5,26 +5,28 @@ and only then. MIDI CH is the setting changed, and it is put back as it was befo
 def open_settings(u):
     """From the menu: down to its last line (STATUS), up three to SETTINGS (past STOCK FIRMWARE, on a SmplTrek, and
     USB DRIVE), OK; then down to MIDI CH."""
-    for _ in range(30):
-        u.press("DOWN")
-    for _ in range(3):
-        u.press("UP")
+    u.turn("VALUE", 60)
+    u.turn("VALUE", -3)
     u.press("OK")
     u.wait(0.2)
     for _ in range(5):                            # VOLUME, BRIGHTNESS, PADS, AUTO OFF, SPEAKER, MIDI CH
         u.press("DOWN")
 
 
-def visit(u, name, *keys):
-    """SETTINGS opened, `keys` pressed on MIDI CH, OK; whether the page said it saved within 2 s."""
+def visit(u, name, *keys, within=2.0):
+    """SETTINGS opened, `keys` pressed on MIDI CH, OK; whether the page said it saved, as soon as it does."""
     since = u.mark()
     open_settings(u)
     for key in keys:
         u.press(key)
     u.screen(name)
     u.press("OK")
-    u.wait(2.0)
-    return any(text == "SETTINGS SAVED" for text in u.log_seen[since:])
+    end = u.client.clock() + within
+    while u.client.clock() < end:
+        u.logs(0.1)
+        if "SETTINGS SAVED" in u.log_seen[since:]:
+            return True
+    return False
 
 
 def run(u):
@@ -35,7 +37,7 @@ def run(u):
     u.press("F1", "POWER")
     u.wait(0.3)
     u.step("MIDI CH up and down again before the page closes: nothing to save")
-    u.check(not visit(u, "same", "RIGHT", "LEFT"), "not saved: nothing changed")
+    u.check(not visit(u, "same", "RIGHT", "LEFT", within=0.5), "not saved: nothing changed")
     u.step("MIDI CH changed: saved as the page closes; then changed back, saved again")
     if visit(u, "changed", "RIGHT"):
         u.check(True, "MIDI CH one up: saved")

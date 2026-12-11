@@ -4673,3 +4673,58 @@ The other 16 runs were clean on both builds.
   sessions).
 - **B4 never kept its files:** it wrote whole 64 KiB chunks past the size it then looked for. Fixed.
 - 7 of 7 scripts passed, the synth sounded clean, and `apps` listed every app.
+
+### Playback reads ending on sectors, and bigger (2026-12-10)
+
+Session 26 left streams short with a heavy callback. DMA moves the data during the callback, but the main loop still
+starts, awaits and stops each card command, in the gaps between callbacks: the number of commands matters, not only
+their bytes.
+
+- **A WAV file took two commands a piece.** Its samples start 44 bytes in, so each 8 KiB read ended inside a sector, and
+  FatFs read that sector apart (CMD17, by the CPU). Recordings were cured of this on 2026-12-07. B4 missed it: its streams
+  began at the file's start. So session 26's "8 play at 80 %" isn't shown for WAV files.
+- **Now** a playback read takes up to 32 KiB (`FILES_READ_CHUNK`; at most a quarter of the ring) and ends where a chunk of
+  the file does, which keeps the following reads within one cluster, or else on a sector. A stream is ready when its
+  ring has no room for another piece, since it no longer fills to the last byte.
+- **Counted on the emulator,** 8 streams from byte 44 for 2 s, 16 KiB clusters: 772 read commands before, 454 with ends on
+  sectors, 264 with the bigger reads too.
+- **Costs:** a 32 KiB read holds the main loop for longer (about 3 ms of card time against 1), so controls, the screen and
+  `update` wait longer; other streams wait longer for their turn; the aligned buffer grows to 32 KiB. FatFs never
+  reads past a cluster in one command, so a card with 4 KiB clusters gains only the first part.
+- **Not done:** avoiding the copy from the aligned buffer (a WAV's 44 bytes put its data off the cache lines), and FatFs's
+  fast seek, which would save the FAT sector read at each new cluster when many files play.
+
+**On the unit (session 27, 2026-12-11),** one build with the old reads, the sector ends alone, and both, 18 runs each
+(`tests/apps/cardload`):
+
+| Stereo WAV files, 256 KiB rings | Old: underruns | Sector ends | Both (kept) |
+|---|---:|---:|---:|
+| 8 playing, 8 recording 16-bit, light callback | 3,471 | 0 | 0 |
+| 50 %: 16 playing; 8 playing with 2 recording 16-bit | 0 | 0 | 0 |
+| 50 %: 8 playing, 4 recording 24-bit | 36,411 | 28,251 | 11,718 |
+| 65 %: 16 playing | 16,995 | 23,757 | 18,388 |
+| 65 %: 8 playing with 2 recording 16-bit | 0 | 0 | 0 |
+| 80 %: 8 playing | 0 | 0 | 0 |
+| 80 %: 16 playing | 86,296 | 96,086 | 52,128 |
+| 80 %: 8 playing, 2 recording 16-bit | 38,780 | 46,808 | 15,019 |
+
+- **Kept: both.** About half the underruns in five of the six runs that had any, streams ready a sixth sooner, and recordings beside
+  full playback clean again. It moves no other run from failing to clean.
+- **The recordings' lost frames** didn't improve with it where playback fails too: 2.3 million against 1.9 at 65 % with 4
+  24-bit recordings, 0.26 against 0.30 at 80 % with 2.
+- **`update` waits longer:** 14 to 19 ms at most against 6 to 10, playing under load. With recordings all three ways have gaps of
+  140 to 230 ms.
+- **The card's share is the limit:** at 80 % about 2.2 MB/s reaches the rings (1.8 before), of some 10 MB/s with an idle callback.
+- **Decided beforehand (the user): stop here.** A card driver that runs from interrupts only if a real app needs it.
+- Three runs had one peak near 91 % at a 50 % setting. Not explained; no overrun.
+
+### The emulator's reply on session 26 (2026-12-10)
+
+- **The EDMA failure is explained.** With the card controller raising its events without DMATRIG, as SPRUH79C says, the
+  emulator fails `d0f12bf` as the unit did and runs `4219aff`. CI's emulator moves to 3271f48, which has it.
+- **Costs from sessions 20 to 25 were too high:** Windows had USB audio open, and its interrupts fell in every long
+  measurement. Corrected: a load that misses L2 138 cycles (was 147); a call into code L1P lacks 17 (23); the same
+  missing L2 too, 297 more (311). Time with USB audio closed from now on.
+- **The saturator's and compressor's extra cycles** on the unit are L1D bank conflicts, which the emulator can now count
+  (`bank_conflicts`). Two buffers read together 4 bytes apart modulo 32 would avoid them: up to 194 cycles a block for the
+  saturator. Not worth a change now.

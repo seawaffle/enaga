@@ -25,6 +25,8 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 - **Long emulator runs are faster.** `enaga emulate` has the emulator compile the code a run spends its time in, with your C++ compiler; results and cycle counts are unchanged. `ENAGA_COMPILED=0` turns it off.
 - **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.
 
+- **Streams read the card in bigger, sector-aligned pieces,** up to 32 KiB. On a unit, 8 WAV files playing beside 8 recordings no longer drop out, and opened streams are ready sooner. The API reference ("Streams") now says how many streams a heavy `audio` leaves room for.
+
 ## Known issues
 
 - Carried over from 0.6.0 unless fixed by then.

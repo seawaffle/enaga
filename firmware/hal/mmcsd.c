@@ -255,7 +255,7 @@ static int switch_high_speed(void)
 }
 
 /* The aligned buffer for reads into buffers EDMA can't fill in place (BOUNCE sectors), and for the speed check. */
-#define BOUNCE 32u
+#define BOUNCE 64u                                   /* 32 KiB: a stream's read (files.c) in one command */
 static u32 bounce[BOUNCE * 128] __attribute__((aligned(128)));
 
 #define CHECK 8u                                     /* sectors the start-up checks read */

@@ -66,6 +66,9 @@ class Streams(unittest.TestCase):
                 # rest are FAT and directory sectors.
                 single = sum(r["command"] == "CMD24" for r in emu.cpu.sd_log(sd_start)[0])
                 self.assertLess(single, 100)
+                # And the playback's: 155 single-sector reads (CMD17), from 315 when each piece ended mid-sector.
+                self.assertLess(sum(r["command"] == "CMD17" for r in emu.cpu.sd_log(sd_start)[0]), 200)
+                self.assertEqual(emu.cpu.sd_state()["empty_dma_reads"], 0)   # the EDMA never ran ahead of the card
                 # The data went by EDMA both ways (mmcsd.c), the playback through the aligned buffer (the app's rings
                 # come from its heap, not on a cache line), at 46.5 MHz after the card switched to high speed.
                 self.assertEqual((emu.word("sd_dma"), emu.word("sd_high_speed"), emu.word("sd_clock_khz")), (1, 1, 46500))

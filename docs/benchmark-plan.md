@@ -377,6 +377,9 @@ The other figures are within the earlier sessions' scatter (`copy_1k` 4,958 agai
 
 ## Session 25 (2026-12-07): what a call into uncached code costs
 
+(Sessions 20 to 25 were timed with USB audio open on the computer, whose interrupts raised the long measurements. The
+corrected costs, 2026-12-10: L2 load miss 138, a call into code L1P lacks 17, missing L2 too 297 more.)
+
 Build `1b5b26b`, memory app as at `498f01a`. `~/smpltrek-debug/session-25/FINDINGS-session-25.md` has every figure.
 Cycles a call, one run:
 

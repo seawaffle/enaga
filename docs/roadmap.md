@@ -168,6 +168,7 @@ In this order (card first: decided 2026-12-07):
    **Built and measured on a unit** (2026-12-09, session 26): the card by EDMA at 46.5 MHz (`firmware/hal/mmcsd.c`),
    and `wav::StreamPlayer` (about 0.8 % of the block for a stereo file converted to 48 kHz). 8 stereo files play beside
    8 recordings. With the callback at 80 % of the block, 8 play; 16, or 8 beside 2 recordings, don't.
+   Bigger reads (session 27) halved those underruns but didn't end them: 16 play at 50 %, and 8 beside 2 recordings at 65 %.
 2. **A wider library** first: EQ blocks, saturation and tape, phaser, flanger, auto-wah, tremolo, pan, multiband
    compression, pitch-shift and time-stretch, and an FFT. Each built with cl6x and measured with the benchmark.
    **First set built** (2026-12-08): EQ, flanger, phaser, tremolo and auto-pan, saturator (measured on

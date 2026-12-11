@@ -509,7 +509,7 @@ the EDMA fills the FIFO straight after the command is written, which is what the
 DATDNE and then the channel's TCC in the shadow region's IPR (polled, no interrupt). A read goes straight into a
 buffer only if it starts on an L2 line (128 bytes): the buffer is invalidated before and after, and a buffer that
 shares its first or last line with other data could lose a write the CPU made to that data meanwhile. Other
-multi-sector reads go through a 16 KiB aligned buffer and are copied. Writes come from any word-aligned buffer,
+multi-sector reads go through a 32 KiB aligned buffer and are copied. Writes come from any word-aligned buffer,
 written back from the caches first. Single-sector reads into unaligned buffers (FatFs's own sectors) are still
 moved by the CPU.
 
@@ -518,7 +518,9 @@ and TRNDNE set and no DATDNE, so multi-sector reads failed after 500 ms each whi
 worked. The likely cause: ER latches events of channels that are off, so a read by the CPU leaves
 event 16 set, and the channel takes it as its first transfer, before there is data. ER is now cleared (ECR) before
 each transfer, the only change to how a transfer is set up, and with it EDMA works on the unit (session 26, `4219aff`:
-no fault in 1.4 million sectors read and 750,000 written). ER itself wasn't read while it failed; the stock firmware, which never reads by the CPU, doesn't need to.
+no fault in 1.4 million sectors read and 750,000 written). The emulator, given the events SPRUH79C 25.2.6.1 describes
+(at each FIFO level, whether or not the command has DMATRIG), fails the first version the same way, MMCST0 1410 and
+all, and runs the fixed one; the stock firmware, which never reads by the CPU, doesn't need to.
 
 **When EDMA fails:** at start-up the first 8 sectors must read the same by EDMA as by the CPU. A read that fails
 without a bus error (CRC, TOUTRD) is done again by the CPU, and a write whose EDMA hasn't moved anything in 50 ms has
