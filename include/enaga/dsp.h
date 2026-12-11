@@ -194,6 +194,29 @@ static inline void enaga_fir_init(enaga_fir *f, const float *taps, int length, f
 /* Sums in the order k = 0, 1, ... for every output, as the plain loop would. out may be in. */
 void enaga_fir_process(enaga_fir *f, const float *in, float *out, int n);
 
+/* ---- FFT: a real FFT of a power-of-two size, 16 to 4096 ---- */
+
+/* The tables are the caller's memory (enaga_fft_memory floats): the twiddles, then the bit-reversed order as
+ * uint16. Fft in fft.hpp allocates it on the app heap. */
+typedef struct { float *table; uint16_t *order; int32_t size; } enaga_fft;
+
+#define ENAGA_FFT_MIN 16
+#define ENAGA_FFT_MAX 4096
+
+static inline uint32_t enaga_fft_memory(int size) { return (uint32_t)size + (uint32_t)size / 4; }
+/* 0, or -1 if size isn't a power of two from ENAGA_FFT_MIN to ENAGA_FFT_MAX. Control rate. */
+int enaga_fft_init(enaga_fft *f, float *memory, int size);
+/* size real samples to their spectrum, unscaled: out[0] is bin 0 (DC), out[1] bin size / 2 (Nyquist), both real,
+ * and out[2 k], out[2 k + 1] the real and imaginary parts of bin k, 1 to size / 2 - 1. out may be in. */
+void enaga_fft_forward(const enaga_fft *f, const float *in, float *out);
+/* A spectrum as enaga_fft_forward lays it out back to size samples: inverse(forward(x)) = x. out may be in. */
+void enaga_fft_inverse(const enaga_fft *f, const float *in, float *out);
+/* The size / 2 + 1 magnitudes of a spectrum, bins 0 to size / 2. A sine of amplitude a filling the size gives
+ * a size / 2 at its bin (with no window). */
+void enaga_fft_magnitudes(const float *spectrum, float *out, int size);
+/* A Hann window of n points, periodic (as for analysis with overlap): w[i] = sin^2(pi i / n). */
+void enaga_hann_window(float *w, int n);
+
 /* ---- Delay lines ---- */
 
 /* A ring of a power-of-two size: buffer[write] is the last sample written. The memory is the caller's
@@ -362,6 +385,67 @@ void enaga_saturator_set(enaga_saturator *s, float drive_db, float bias, float m
 void enaga_saturator_process(enaga_saturator *s, const float *in_l, const float *in_r, float *out_l, float *out_r,
                              int n);
 
+/* ---- Auto-wah: an envelope follower sweeping a resonant filter, the channels linked ---- */
+
+typedef struct {
+    enaga_svf left, right;
+    enaga_svf_coefficients c;       /* held from one control point to the next */
+    float envelope, attack, release;   /* the follower: its level, and its one-pole coefficients */
+    float low, octaves, gain, k, mix;  /* low: the lowest frequency over the rate; gain: the sensitivity */
+    float rate;
+    int32_t output, countdown;      /* ENAGA_SVF_BAND or ENAGA_SVF_LOW; samples to the next control point */
+} enaga_autowah;
+
+void enaga_autowah_init(enaga_autowah *w, float rate);
+/* sensitivity 0-1 (how far a given level opens it: 0 dB to 40 dB of gain on the envelope); low_hz to high_hz:
+ * the range the filter sweeps, from quiet to loud; q 0.5-20 (resonance); attack_s and release_s: the
+ * follower's time constants; output ENAGA_SVF_BAND (a wah) or ENAGA_SVF_LOW (an envelope filter); mix 0 (dry) to
+ * 1. */
+void enaga_autowah_set(enaga_autowah *w, float sensitivity, float low_hz, float high_hz, float q, float attack_s,
+                       float release_s, int output, float mix);
+/* out = the filtered in, per channel, the filter set by the louder channel. out may be in. */
+void enaga_autowah_process(enaga_autowah *w, const float *in_l, const float *in_r, float *out_l, float *out_r, int n);
+
+/* ---- Tape: saturation, wow and flutter, a high cut and hiss ---- */
+
+typedef struct {
+    enaga_delay_line left, right;
+    uint32_t wow_phase, wow_step, flutter_phase, flutter_step;
+    float centre, wow, flutter;     /* the delay the pitch wanders about, and the two depths, in samples */
+    float drive, makeup, tone;      /* tone: the high cut's one-pole coefficient */
+    enaga_one_pole cut_l, cut_r;
+    uint32_t noise;
+    float hiss, rate;
+} enaga_tape;
+
+/* The floats of memory enaga_tape_init needs (zeroed) at this sample rate. */
+uint32_t enaga_tape_memory(float rate);
+void enaga_tape_init(enaga_tape *t, float *memory, float rate);
+/* drive_db 0-24 (into a tanh, the level kept: full scale in, full scale out); wow 0-1 and flutter 0-1 (slow and
+ * fast pitch wander, up to about 20 and 15 cents); cutoff_hz 1000-20000 (the high cut); hiss_db -120 to -30 (-120:
+ * none). */
+void enaga_tape_set(enaga_tape *t, float drive_db, float wow, float flutter, float cutoff_hz, float hiss_db);
+/* out = in through the tape, per channel; it comes out about 5 ms late. out may be in. */
+void enaga_tape_process(enaga_tape *t, const float *in_l, const float *in_r, float *out_l, float *out_r, int n);
+
+/* ---- Pitch shifter: two taps on a delay line sliding at the new pitch, crossfaded as each wraps ---- */
+
+typedef struct {
+    enaga_delay_line left, right;
+    uint32_t phase;                 /* where tap A is in the window: a 32-bit fraction of it */
+    int32_t step;                   /* its step per sample (negative shifting up) */
+    float window, floor, rate;      /* in samples: the window, and the shortest delay */
+} enaga_pitch_shifter;
+
+/* The floats of memory enaga_pitch_shifter_init needs (zeroed): windows up to 100 ms at this sample rate. */
+uint32_t enaga_pitch_shifter_memory(float rate);
+void enaga_pitch_shifter_init(enaga_pitch_shifter *p, float *memory, float rate);
+/* semitones -24 to 24; window_ms 20-100 (longer is smoother for chords and low notes, shorter for drums). */
+void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_ms);
+/* Adds mix x the shifted in_l / in_r to out_l / out_r. out may be in. */
+void enaga_pitch_shifter_process(enaga_pitch_shifter *p, const float *in_l, const float *in_r, float *out_l,
+                                 float *out_r, int n, float mix);
+
 /* ---- Bitcrusher: fewer bits and a lower sample rate, with no filtering (the aliasing is the point) ---- */
 
 typedef struct {
@@ -422,6 +506,23 @@ void enaga_limiter_set(enaga_limiter *l, float ceiling_db, float release_s);
 static inline uint32_t enaga_limiter_latency(const enaga_limiter *l) { return l->length - 1; }
 /* In place; right may be NULL (mono). */
 void enaga_limiter_process(enaga_limiter *l, float *left, float *right, int n);
+
+/* ---- Multiband compressor: three bands (Linkwitz-Riley crossovers), a compressor each, summed ---- */
+
+typedef struct {
+    enaga_biquad_coefficients low_lp, low_hp, high_lp, high_hp, high_ap;   /* the crossovers' Butterworth halves */
+    enaga_biquad split_l[4], split_r[4], upper_l[4], upper_r[4], pass_l, pass_r;
+    enaga_compressor band[3];       /* low, mid, high: set each with enaga_compressor_set */
+    float rate;
+} enaga_multiband;
+
+/* Crossovers at 200 Hz and 2 kHz, each band's compressor as enaga_compressor_init's. */
+void enaga_multiband_init(enaga_multiband *m, float rate);
+/* The two crossover frequencies (20 Hz up to 0.4 of the rate; high above low). With every band at ratio 1 the
+ * bands sum to the input through an all-pass: the level is flat at every frequency. */
+void enaga_multiband_set_crossovers(enaga_multiband *m, float low_hz, float high_hz);
+/* In place; right may be NULL (mono). */
+void enaga_multiband_process(enaga_multiband *m, float *left, float *right, int n);
 
 /* ---- ADSR envelope: one-pole segments ---- */
 
@@ -597,6 +698,34 @@ int enaga_sample_player_render(enaga_sample_player *p, float *left, float *right
  * the last call's to these across the block (the first block after start takes them at once). The frames played. */
 int enaga_sample_player_render_add(enaga_sample_player *p, float *left, float *right, int n, float rate, float gain_l,
                                    float gain_r);
+
+/* ---- Stretch player: a sample at any speed and pitch, apart, in overlapping grains (WSOLA) ---- */
+
+#define ENAGA_STRETCH_SEEK 192              /* how far, in frames, a grain's start may move to match the last */
+#define ENAGA_STRETCH_POINTS 64             /* the points compared, every second frame */
+
+/* Grains of `length` output frames start every length / 2, each read by a sample player and faded in and out
+ * (Hann). Each grain starts where the playing is, moved by up to ENAGA_STRETCH_SEEK frames to where the sample
+ * best matches what the grain before it is reading, so the overlap doesn't cancel or beat. */
+typedef struct {
+    enaga_sample_player grain[2];
+    const enaga_sample *sample;
+    int64_t position;               /* where the playing is: frames << 32 */
+    uint32_t start, end;
+    int32_t loop, length, age[2], next, active;   /* next: the grain to start next; age: its output frames */
+    float reference[ENAGA_STRETCH_POINTS];
+    float region[2 * ENAGA_STRETCH_SEEK + 2 * ENAGA_STRETCH_POINTS];
+} enaga_stretch_player;
+
+/* From `start` to `end` (frames; the whole sample if end is 0 or past its end), looping between them if loop is
+ * not 0; grain_s 0.02-0.1 at out_rate (40 ms suits most material; longer for pads, shorter for drums). */
+void enaga_stretch_player_start(enaga_stretch_player *p, const enaga_sample *s, uint32_t start, uint32_t end,
+                                int loop, float grain_s, float out_rate);
+/* Writes up to n frames: the playing moves `speed` source frames an output frame (0-8: the sample's rate over the
+ * output's keeps its length; 0 holds still), and the grains read at `rate` (0-8: the pitch ratio times the
+ * sample's rate over the output's). A mono sample goes into left only (right may be NULL). After the end, zeros.
+ * Returns the frames played. */
+int enaga_stretch_player_render(enaga_stretch_player *p, float *left, float *right, int n, float speed, float rate);
 
 #ifdef __cplusplus
 }

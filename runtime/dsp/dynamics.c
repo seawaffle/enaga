@@ -253,3 +253,65 @@ void enaga_limiter_process(enaga_limiter *l, float *left, float *right, int n) {
     l->sum = sum;
     l->lowest = lowest;
 }
+
+/* ---- Multiband compressor ----
+ *
+ * Fourth-order Linkwitz-Riley crossovers, each two Butterworth biquads in series: the input splits at `low` into
+ * the low band and the rest, and the rest at `high` into the mid and high bands. A Linkwitz-Riley pair sums to a
+ * second-order all-pass at its frequency, so the low band goes through that all-pass at `high` too: then all three
+ * have the same phase and sum flat. Each band has its own compressor (stereo linked), and the bands are added
+ * back. Chunks of MULTIBAND_CHUNK keep the band buffers on the stack. */
+
+#define MULTIBAND_CHUNK 32
+
+void enaga_multiband_init(enaga_multiband *m, float rate) {
+    int i;
+    for (i = 0; i < 4; i++) {
+        m->split_l[i].x1 = m->split_l[i].x2 = m->split_l[i].y1 = m->split_l[i].y2 = 0.0f;
+        m->split_r[i] = m->upper_l[i] = m->upper_r[i] = m->split_l[i];
+    }
+    m->pass_l = m->pass_r = m->split_l[0];
+    for (i = 0; i < 3; i++) enaga_compressor_init(&m->band[i], rate);
+    m->rate = rate;
+    enaga_multiband_set_crossovers(m, 200.0f, 2000.0f);
+}
+
+void enaga_multiband_set_crossovers(enaga_multiband *m, float low_hz, float high_hz) {
+    const float top = 0.4f * m->rate;
+    const float low = enaga_clamp(low_hz, 20.0f, top), high = enaga_clamp(high_hz, low, top);
+    enaga_biquad_design(&m->low_lp, ENAGA_BIQUAD_LOW_PASS, low, 0.70710678f, 0.0f, m->rate);
+    enaga_biquad_design(&m->low_hp, ENAGA_BIQUAD_HIGH_PASS, low, 0.70710678f, 0.0f, m->rate);
+    enaga_biquad_design(&m->high_lp, ENAGA_BIQUAD_LOW_PASS, high, 0.70710678f, 0.0f, m->rate);
+    enaga_biquad_design(&m->high_hp, ENAGA_BIQUAD_HIGH_PASS, high, 0.70710678f, 0.0f, m->rate);
+    enaga_biquad_design(&m->high_ap, ENAGA_BIQUAD_ALL_PASS, high, 0.70710678f, 0.0f, m->rate);
+}
+
+/* One channel's chunk into its three bands. */
+static void multiband_split(enaga_multiband *m, enaga_biquad *split, enaga_biquad *upper, enaga_biquad *pass,
+                            const float *in, float *low, float *mid, float *high, int n) {
+    enaga_biquad_cascade(&split[0], &m->low_lp, &split[1], &m->low_lp, in, low, n);
+    enaga_biquad_cascade(&split[2], &m->low_hp, &split[3], &m->low_hp, in, high, n);
+    enaga_biquad_cascade(&upper[0], &m->high_lp, &upper[1], &m->high_lp, high, mid, n);
+    enaga_biquad_cascade(&upper[2], &m->high_hp, &upper[3], &m->high_hp, high, high, n);
+    enaga_biquad_process(pass, &m->high_ap, low, low, n);
+}
+
+void enaga_multiband_process(enaga_multiband *m, float *left, float *right, int n) {
+    while (n > 0) {
+        const int k = n < MULTIBAND_CHUNK ? n : MULTIBAND_CHUNK;
+        float ll[MULTIBAND_CHUNK], ml[MULTIBAND_CHUNK], hl[MULTIBAND_CHUNK];
+        float lr[MULTIBAND_CHUNK], mr[MULTIBAND_CHUNK], hr[MULTIBAND_CHUNK];
+        int i;
+        multiband_split(m, m->split_l, m->upper_l, &m->pass_l, left, ll, ml, hl, k);
+        if (right) multiband_split(m, m->split_r, m->upper_r, &m->pass_r, right, lr, mr, hr, k);
+        enaga_compressor_process(&m->band[0], ll, right ? lr : 0, k, 0, 0);
+        enaga_compressor_process(&m->band[1], ml, right ? mr : 0, k, 0, 0);
+        enaga_compressor_process(&m->band[2], hl, right ? hr : 0, k, 0, 0);
+        for (i = 0; i < k; i++) left[i] = ll[i] + ml[i] + hl[i];
+        if (right)
+            for (i = 0; i < k; i++) right[i] = lr[i] + mr[i] + hr[i];
+        left += k;
+        if (right) right += k;
+        n -= k;
+    }
+}

@@ -469,3 +469,168 @@ int enaga_sample_player_render_add(enaga_sample_player *p, float *left, float *r
     p->gain_r = gain_r;
     return made;
 }
+
+/* ---- Stretch player ----
+ *
+ * Two sample players take turns as grains. One starts every length / 2 output frames, and each is faded by a
+ * Hann window over its length, so two overlapping grains' gains add to 1. The playing's position moves at `speed`
+ * and sets where each grain starts; the grains read at `rate`, so the two are apart. A grain's start moves by up
+ * to ENAGA_STRETCH_SEEK frames to where the sample best matches what the other grain is reading at that moment
+ * (normalised cross-correlation of ENAGA_STRETCH_POINTS points, every second frame, the channels summed), so the
+ * two read alike through their overlap. The search costs (SEEK + 1) x POINTS multiply-adds once a grain, about
+ * every 20 ms; everything else is the two players and the windows. The first grain starts half-way through its
+ * window, at full gain, beside the second, so the sound starts at once. */
+
+#define STRETCH_CHUNK 64
+
+/* count frames from x, every `stride`, the channels summed, into out: x wrapped into the loop (once is enough:
+ * the loop is longer than what's read), or held at the sample's ends. The format is chosen once, outside the
+ * loops. */
+static void stretch_fill(const enaga_stretch_player *p, int64_t x, int stride, float *restrict out, int count) {
+    const enaga_sample *s = p->sample;
+    const int64_t start = p->start, end = p->end, span = end - start, last = (int64_t)s->frames - 1;
+    int32_t at[2 * ENAGA_STRETCH_SEEK + 2 * ENAGA_STRETCH_POINTS];
+    int i;
+    for (i = 0; i < count; i++) {
+        int64_t y = x + (int64_t)i * stride;
+        if (p->loop) y = y >= end ? y - span : y < start ? y + span : y;
+        else y = y < 0 ? 0 : y > last ? last : y;
+        at[i] = (int32_t)y;
+    }
+    if (s->data16 && s->channels == 2)
+        for (i = 0; i < count; i++) out[i] = S16 * ((float)s->data16[2 * at[i]] + (float)s->data16[2 * at[i] + 1]);
+    else if (s->data16)
+        for (i = 0; i < count; i++) out[i] = S16 * (float)s->data16[at[i]];
+    else if (s->channels == 2)
+        for (i = 0; i < count; i++) out[i] = s->data[2 * at[i]] + s->data[2 * at[i] + 1];
+    else
+        for (i = 0; i < count; i++) out[i] = s->data[at[i]];
+}
+
+/* The points of one candidate against the reference: four sums, so the adds overlap. */
+static float stretch_dot(const float *restrict a, const float *restrict b) {
+    float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    int j;
+    for (j = 0; j < ENAGA_STRETCH_POINTS; j += 4) {
+        s0 += a[j] * b[2 * j];
+        s1 += a[j + 1] * b[2 * j + 2];
+        s2 += a[j + 2] * b[2 * j + 4];
+        s3 += a[j + 3] * b[2 * j + 6];
+    }
+    return (s0 + s1) + (s2 + s3);
+}
+
+static void stretch_grain(enaga_stretch_player *p);
+
+void enaga_stretch_player_start(enaga_stretch_player *p, const enaga_sample *s, uint32_t start, uint32_t end,
+                                int loop, float grain_s, float out_rate) {
+    int i;
+    if (end == 0 || end > s->frames) end = s->frames;
+    if (start >= end) start = end ? end - 1 : 0;
+    p->sample = s;
+    p->start = start;
+    p->end = end;
+    p->length = 2 * (int32_t)(0.5f * enaga_clamp(grain_s, 0.02f, 0.1f) * out_rate);
+    p->loop = loop && end - start > 2 * ENAGA_STRETCH_SEEK + 2 * ENAGA_STRETCH_POINTS;
+    p->position = (int64_t)start << 32;
+    p->active = end > start;
+    p->next = 0;
+    for (i = 0; i < 2; i++) {
+        p->grain[i].active = 0;
+        p->age[i] = p->length;
+    }
+    if (p->active) {                            /* the first grain, half-way through its window */
+        stretch_grain(p);
+        p->age[0] = p->length / 2;
+    }
+}
+
+/* Starts grain p->next where the playing is, moved to match the other grain. */
+static void stretch_grain(enaga_stretch_player *p) {
+    enaga_sample_player *g = &p->grain[p->next];
+    const enaga_sample_player *other = &p->grain[p->next ^ 1];
+    int64_t at = p->position >> 32;
+    if (other->active && p->age[p->next ^ 1] < p->length) {
+        const int64_t c = other->position >> 32, lo = at - ENAGA_STRETCH_SEEK;
+        float energy = 0.0f, best = -1.0f;
+        int j, k, chosen = ENAGA_STRETCH_SEEK / 2;
+        stretch_fill(p, c, 2, p->reference, ENAGA_STRETCH_POINTS);
+        stretch_fill(p, lo, 1, p->region, 2 * ENAGA_STRETCH_SEEK + 2 * ENAGA_STRETCH_POINTS);
+        for (j = 0; j < ENAGA_STRETCH_POINTS; j++) energy += p->region[2 * j] * p->region[2 * j];
+        for (k = 0; k <= ENAGA_STRETCH_SEEK; k++) {    /* candidate lo + 2 k: corr |corr| / energy, the greatest */
+            const float *r = p->region + 2 * k;
+            const float corr = stretch_dot(p->reference, r);
+            const float score = corr * enaga_abs(corr) * enaga_reciprocal(energy + 1e-9f);
+            if (score > best) {
+                best = score;
+                chosen = k;
+            }
+            if (k < ENAGA_STRETCH_SEEK)
+                energy += r[2 * ENAGA_STRETCH_POINTS] * r[2 * ENAGA_STRETCH_POINTS] - r[0] * r[0];
+        }
+        at = lo + 2 * chosen;
+    }
+    if (p->loop) {
+        const int64_t span = (int64_t)(p->end - p->start);
+        while (at >= (int64_t)p->end) at -= span;
+        while (at < (int64_t)p->start) at += span;
+    } else {
+        at = at < p->start ? p->start : at >= p->end ? p->end - 1 : at;
+    }
+    enaga_sample_player_start(g, p->sample, (uint32_t)at, p->end, 0);
+    if (p->loop) {
+        g->loop = ENAGA_LOOP_FORWARD;
+        g->loop_start = p->start;
+        g->loop_end = p->end;
+    }
+    p->age[p->next] = 0;
+    p->next ^= 1;
+}
+
+int enaga_stretch_player_render(enaga_stretch_player *p, float *left, float *right, int n, float speed, float rate) {
+    const int stereo = p->sample && p->sample->channels == 2, half = p->length / 2;
+    const float inv = enaga_reciprocal((float)p->length);
+    int64_t step;
+    uint32_t whole;
+    int i = 0, k;
+    for (k = 0; k < n; k++) left[k] = 0.0f;
+    if (stereo)
+        for (k = 0; k < n; k++) right[k] = 0.0f;
+    if (!p->active) return 0;
+    speed = enaga_clamp(speed, 0.0f, 8.0f);
+    rate = enaga_clamp(rate, 0.0f, 8.0f);
+    whole = (uint32_t)speed;
+    step = (int64_t)whole << 32 | (uint32_t)((speed - (float)whole) * 2147483648.0f) << 1;
+    while (i < n) {
+        const int last = p->next ^ 1;
+        const int more = p->loop || (p->position >> 32) < (int64_t)p->end;
+        int m = n - i, g;
+        if (more && p->age[last] >= half) {
+            stretch_grain(p);
+            continue;
+        }
+        if (!more && p->age[0] >= p->length && p->age[1] >= p->length) {
+            p->active = 0;
+            break;
+        }
+        if (more && half - p->age[last] < m) m = half - p->age[last];
+        if (m > STRETCH_CHUNK) m = STRETCH_CHUNK;
+        for (g = 0; g < 2; g++) {
+            float tl[STRETCH_CHUNK], tr[STRETCH_CHUNK];
+            const int age = p->age[g], room = p->length - age, c = room < m ? room : m;
+            if (c <= 0) continue;
+            enaga_sample_player_render(&p->grain[g], tl, tr, c, rate);
+            for (k = 0; k < c; k++) {
+                const float w = 0.5f - 0.5f * enaga_cos_turns((float)(age + k) * inv);
+                left[i + k] += w * tl[k];
+                if (stereo) right[i + k] += w * tr[k];
+            }
+            p->age[g] = age + m < p->length ? age + m : p->length;
+        }
+        p->position += (int64_t)m * step;
+        if (p->loop && (p->position >> 32) >= (int64_t)p->end)
+            p->position -= (int64_t)(p->end - p->start) << 32;
+        i += m;
+    }
+    return i;
+}

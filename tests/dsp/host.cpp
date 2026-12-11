@@ -2200,6 +2200,297 @@ static void new_effects() {
     }
 }
 
+// The second set: the FFT, auto-wah, tape, pitch shifter, multiband compressor and stretch player.
+static int peak_bin(const std::vector<float> &x, size_t from, int size = 4096) {
+    Fft fft;
+    fft.init(size);
+    std::vector<float> w(size), frame(size), spectrum(size), mags(size / 2 + 1);
+    Fft::hann(w.data(), size);
+    for (int i = 0; i < size; i++) frame[i] = w[i] * x[from + i];
+    fft.forward(frame.data(), spectrum.data());
+    Fft::magnitudes(spectrum.data(), mags.data(), size);
+    return int(std::max_element(mags.begin() + 1, mags.end()) - mags.begin());
+}
+static double bin_of(double hz, int size = 4096) { return hz * size / kRate; }
+
+static void fft_checks() {
+    uint32_t seed = 11;
+    for (int size = 16; size <= 4096; size *= 2) {
+        Fft fft;
+        check(fft.init(size), "fft init", size, size);
+        std::vector<float> x(size), X(size), y(size), z = x;
+        for (auto &v : x) v = enaga_bipolar(enaga_xorshift(&seed));
+        fft.forward(x.data(), X.data());
+        fft.inverse(X.data(), y.data());
+        char text[64];
+        std::snprintf(text, sizeof text, "fft %d: inverse(forward(x)) = x", size);
+        close(text, y, x, 2e-5 * std::log2(size));
+        z = x;
+        fft.forward(z.data(), z.data());
+        std::snprintf(text, sizeof text, "fft %d: in place = out of place", size);
+        same(text, z, X);
+        if (size == 64 || size == 512) {                // against the DFT, in double
+            double worst = 0, norm = 0;
+            for (int k = 0; k <= size / 2; k++) {
+                double re = 0, im = 0;
+                for (int i = 0; i < size; i++) {
+                    re += x[i] * std::cos(2 * M_PI * k * i / size);
+                    im -= x[i] * std::sin(2 * M_PI * k * i / size);
+                }
+                double gr = k == 0 ? X[0] : k == size / 2 ? X[1] : X[2 * k], gi = k == 0 || k == size / 2 ? 0 : X[2 * k + 1];
+                worst = std::max(worst, std::hypot(gr - re, gi - im));
+                norm = std::max(norm, std::hypot(re, im));
+            }
+            std::snprintf(text, sizeof text, "fft %d against the DFT", size);
+            near(text, worst / norm, 0, 2e-6 * std::log2(size));
+        }
+    }
+    for (int bad : {0, 8, 15, 100, 8192}) {
+        Fft fft;
+        check(!fft.init(bad), "fft refuses a size", bad, 0);
+    }
+    {   // a sine of amplitude 0.5 at bin 10 of 256: 0.5 x 128 there, next to nothing elsewhere
+        Fft fft;
+        fft.init(256);
+        std::vector<float> x(256), X(256), mags(129);
+        for (int i = 0; i < 256; i++) x[i] = float(0.5 * std::sin(2 * M_PI * 10 * i / 256));
+        fft.forward(x.data(), X.data());
+        Fft::magnitudes(X.data(), mags.data(), 256);
+        near("fft: a sine's bin", mags[10], 64, 1e-3);
+        near("fft: elsewhere", mags[11] + mags[9] + mags[0] + mags[128], 0, 1e-3);
+    }
+    {   // Hann: 0 at the start, 1 in the middle, half-overlapped frames add to 1
+        std::vector<float> w(64);
+        Fft::hann(w.data(), 64);
+        near("hann starts at 0", w[0], 0, 1e-5);
+        near("hann peaks at 1", w[32], 1, 1e-5);
+        double worst = 0;
+        for (int i = 0; i < 32; i++) worst = std::max(worst, std::fabs(w[i] + w[i + 32] - 1.0));
+        near("hann overlap-adds to 1", worst, 0, 1e-5);
+    }
+}
+
+static void autowah_checks(const std::vector<float> &noise_l, const std::vector<float> &noise_r) {
+    const size_t n = noise_l.size();
+    std::vector<float> ol, orr;
+    auto make = [] {
+        AutoWah w;
+        w.set(0.7f, 300.0f, 3000.0f, 6.0f, 0.003f, 0.08f, AutoWah::band, 0.8f);
+        return [w](const float *a, const float *b, float *c, float *d, int k) mutable { w.process(a, b, c, d, k); };
+    };
+    blockwise("auto-wah", make, noise_l, noise_r, ol, orr);
+    auto gain = [&](float amplitude, double hz, float sensitivity, AutoWah::Output output) {
+        AutoWah w;
+        w.set(sensitivity, 300.0f, 2000.0f, 4.0f, 0.005f, 0.1f, output, 1.0f);
+        std::vector<float> in = sine_wave(hz, n, amplitude), l, r;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { w.process(a, b, c, d, k); },
+                   in, in, l, r, 64, false);
+        return rms_after(l, n / 2) / rms_after(in, n / 2);
+    };
+    // loud, it opens to 2 kHz, where the band-pass peaks at 0 dB; quiet, it stays at 300 Hz, far below
+    near("auto-wah open: 0 dB at the top", gain(1.0f, 2000.0, 1.0f, AutoWah::band), 1.0, 0.03);
+    check(gain(0.001f, 2000.0, 0.0f, AutoWah::band) < 0.15, "auto-wah closed: 2 kHz cut", gain(0.001f, 2000.0, 0.0f, AutoWah::band), 0.15);
+    near("auto-wah closed: 0 dB at the bottom", gain(0.001f, 300.0, 0.0f, AutoWah::band), 1.0, 0.03);
+    near("auto-wah low-pass passes the bass", gain(0.001f, 50.0, 0.0f, AutoWah::low), 1.0, 0.03);
+    {
+        AutoWah w;
+        w.set(0.5f, 300.0f, 2000.0f, 4.0f, 0.005f, 0.1f, AutoWah::band, 0.0f);
+        std::vector<float> l, r;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { w.process(a, b, c, d, k); },
+                   noise_l, noise_r, l, r, 64, false);
+        same("auto-wah mix 0 is dry", l, noise_l);
+    }
+}
+
+static void tape_checks(const std::vector<float> &noise_l, const std::vector<float> &noise_r) {
+    const size_t n = noise_l.size();
+    std::vector<float> ol, orr;
+    auto make = [] {
+        auto t = std::make_shared<Tape>();
+        t->init(kRate);
+        t->set(9.0f, 0.6f, 0.5f, 9000.0f, -60.0f);
+        return [t](const float *a, const float *b, float *c, float *d, int k) { t->process(a, b, c, d, k); };
+    };
+    blockwise("tape", make, noise_l, noise_r, ol, orr);
+    std::vector<float> full = sine_wave(1000.0, n), l, r;
+    for (float drive : {0.0f, 12.0f, 24.0f}) {
+        Tape t;
+        t.init(kRate);
+        t.set(drive, 0.0f, 0.0f, 20000.0f, -120.0f);
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { t.process(a, b, c, d, k); },
+                   full, full, l, r, 64, false);
+        near("tape: full scale in, about full scale out", peak_after(l, n / 2), 1.0, 0.05);
+    }
+    {   // wow 1: a 1 kHz tone's period swings by about 1.16 % (20 cents) at 0.6 Hz
+        const size_t m = 4 * size_t(kRate);
+        std::vector<float> in = sine_wave(1000.0, m, 0.1);
+        Tape t;
+        t.init(kRate);
+        t.set(0.0f, 1.0f, 0.0f, 20000.0f, -120.0f);
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { t.process(a, b, c, d, k); },
+                   in, in, l, r, 64, false);
+        double last = -1, lo = 1e9, hi = 0;             // the rising zero crossings, interpolated
+        for (size_t i = 4800; i + 1 < m; i++)
+            if (l[i] <= 0 && l[i + 1] > 0) {
+                double at = double(i) + l[i] / double(l[i] - l[i + 1]);
+                if (last >= 0) { lo = std::min(lo, at - last); hi = std::max(hi, at - last); }
+                last = at;
+            }
+        near("tape wow: the pitch swings 20 cents each way", (hi - lo) / (hi + lo), 0.0116, 0.0025);
+    }
+    {   // hiss -40 dB on silence: uniform noise of that peak
+        Tape t;
+        t.init(kRate);
+        t.set(0.0f, 0.0f, 0.0f, 20000.0f, -40.0f);
+        std::vector<float> silence(n, 0.0f);
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { t.process(a, b, c, d, k); },
+                   silence, silence, l, r, 64, false);
+        near("tape hiss level", rms_after(l, 0), 0.01 / std::sqrt(3.0), 0.0003);
+    }
+}
+
+static void pitch_checks(const std::vector<float> &noise_l, const std::vector<float> &noise_r) {
+    const size_t n = noise_l.size();
+    std::vector<float> ol, orr;
+    auto make = [] {
+        auto p = std::make_shared<PitchShifter>();
+        p->init(kRate);
+        p->set(7.0f, 40.0f);
+        return [p](const float *a, const float *b, float *c, float *d, int k) { p->process(a, b, c, d, k, 0.7f); };
+    };
+    blockwise("pitch shifter", make, noise_l, noise_r, ol, orr, true);
+    for (float semitones : {12.0f, -12.0f, 7.0f, -5.0f, 19.0f}) {
+        PitchShifter p;
+        p.init(kRate);
+        p.set(semitones);
+        std::vector<float> in = sine_wave(440.0, n), l, r;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { p.process(a, b, c, d, k, 1.0f); },
+                   in, in, l, r, 64, false);
+        char text[64];
+        std::snprintf(text, sizeof text, "pitch shifter %+g semitones: the new pitch", double(semitones));
+        near(text, peak_bin(l, n / 2), bin_of(440.0 * std::pow(2.0, semitones / 12.0)), 1.0);
+    }
+    {   // unshifted: the input, half a window and a chunk late
+        PitchShifter p;
+        p.init(kRate);
+        p.set(0.0f, 50.0f);
+        std::vector<float> impulse(4800, 0.0f), l, r;
+        impulse[100] = 1.0f;
+        stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { p.process(a, b, c, d, k, 1.0f); },
+                   impulse, impulse, l, r, 64, false);
+        const size_t at = size_t(std::max_element(l.begin(), l.end()) - l.begin());
+        near("pitch shifter at 0: the delay", double(at), 100 + 1 + 17 + 1200, 0);
+        near("pitch shifter at 0: unchanged", l[at], 1.0, 1e-5);
+    }
+}
+
+static void multiband_checks(const std::vector<float> &noise_l, const std::vector<float> &noise_r) {
+    const size_t n = noise_l.size();
+    std::vector<float> ol, orr;
+    auto make = [] {
+        MultibandCompressor m;
+        m.set_crossovers(150.0f, 3000.0f);
+        m.set_band(MultibandCompressor::low, -20.0f, 6.0f, 0.003f, 0.08f);
+        m.set_band(MultibandCompressor::mid, -15.0f, 3.0f, 0.005f, 0.1f);
+        m.set_band(MultibandCompressor::high, -25.0f, 4.0f, 0.001f, 0.05f, 3.0f, 2.0f);
+        return [m](const float *a, const float *b, float *c, float *d, int k) mutable {
+            if (c != a) std::copy(a, a + k, c);
+            if (d != b) std::copy(b, b + k, d);
+            m.process(c, d, k);
+        };
+    };
+    blockwise("multiband", make, noise_l, noise_r, ol, orr);
+    auto through = [&](MultibandCompressor m, double hz, float amplitude) {
+        std::vector<float> in = sine_wave(hz, n, amplitude), l = in, r = in;
+        for (size_t at = 0; at < n; at += 64) m.process(l.data() + at, r.data() + at, int(std::min<size_t>(64, n - at)));
+        return rms_after(l, n / 2) / rms_after(in, n / 2);
+    };
+    MultibandCompressor flat;
+    for (auto b : {MultibandCompressor::low, MultibandCompressor::mid, MultibandCompressor::high})
+        flat.set_band(b, 0.0f, 1.0f, 0.005f, 0.1f);
+    for (double hz : {40.0, 200.0, 700.0, 2000.0, 5000.0, 15000.0}) {
+        char text[64];
+        std::snprintf(text, sizeof text, "multiband at ratio 1: flat at %g Hz", hz);
+        near(text, through(flat, hz, 0.5f), 1.0, 0.01);
+    }
+    MultibandCompressor bass = flat;
+    bass.set_band(MultibandCompressor::low, -30.0f, 10.0f, 0.005f, 0.1f, 0.0f);
+    check(through(bass, 60.0, 0.5f) < 0.2, "multiband: the low band compressed", through(bass, 60.0, 0.5f), 0.2);
+    near("multiband: the high band untouched", through(bass, 6000.0, 0.5f), 1.0, 0.01);
+    {   // mono: as the stereo left with both channels alike
+        MultibandCompressor a = bass, b = bass;
+        std::vector<float> mono = noise_l, l = noise_l, r = noise_l;
+        a.process(mono.data(), nullptr, int(n));
+        b.process(l.data(), r.data(), int(n));
+        same("multiband mono = stereo left", mono, l);
+    }
+}
+
+static void stretch_checks() {
+    const uint32_t frames = 48000;
+    Sample tone;
+    tone.allocate(frames, 1, 48000);
+    for (uint32_t i = 0; i < frames; i++) tone.data()[i] = float(0.5 * std::sin(2 * M_PI * 440.0 * i / kRate));
+    auto play = [&](const Sample &s, float speed, float rate, bool loop, int block, std::vector<float> &l,
+                    std::vector<float> &r, size_t most) {
+        StretchPlayer p;
+        p.start(s, loop);
+        l.assign(most, 0.0f);
+        r.assign(most, 0.0f);
+        size_t at = 0;
+        while (at < most && p.active()) {
+            const int k = int(std::min<size_t>(size_t(block), most - at));
+            int made = p.render(l.data() + at, r.data() + at, k, speed, rate);
+            at += size_t(made);
+            if (made < k) break;
+        }
+        return at;
+    };
+    std::vector<float> l, r, l2, r2;
+    size_t made = play(tone, 1.0f, 1.0f, false, 64, l, r, 3 * frames);
+    near("stretch 1 x 1: its length", double(made), frames, 2400);
+    near("stretch 1 x 1: the level kept", rms_after(std::vector<float>(l.begin() + 4800, l.begin() + 43200), 0),
+         0.5 / std::sqrt(2.0), 0.01);
+    near("stretch 1 x 1: the pitch", peak_bin(l, 10000), bin_of(440.0), 1.0);
+    made = play(tone, 0.5f, 1.0f, false, 64, l, r, 3 * frames);
+    near("stretch half speed: twice as long", double(made), 2.0 * frames, 2400);
+    near("stretch half speed: the same pitch", peak_bin(l, 30000), bin_of(440.0), 1.0);
+    near("stretch half speed: the level kept", rms_after(std::vector<float>(l.begin() + 4800, l.begin() + 86400), 0),
+         0.5 / std::sqrt(2.0), 0.02);
+    made = play(tone, 1.0f, 2.0f, false, 64, l, r, 3 * frames);
+    near("stretch octave up: the same length", double(made), frames, 2400);
+    near("stretch octave up: the pitch", peak_bin(l, 10000), bin_of(880.0), 1.0);
+    play(tone, 0.7f, 1.3f, false, 64, l, r, 2 * frames);
+    play(tone, 0.7f, 1.3f, false, 17, l2, r2, 2 * frames);
+    same("stretch: blocks of 17 = 64", l2, l);
+    made = play(tone, 1.0f, 1.0f, true, 64, l, r, 4 * frames);
+    near("stretch looping: plays on", double(made), 4.0 * frames, 0);
+    {   // a stereo int16 sample: both channels, each at its pitch
+        Sample st;
+        st.allocate(frames, 2, 48000, true);
+        for (uint32_t i = 0; i < frames; i++) {
+            st.data16()[2 * i] = int16_t(16000 * std::sin(2 * M_PI * 300.0 * i / kRate));
+            st.data16()[2 * i + 1] = int16_t(16000 * std::sin(2 * M_PI * 600.0 * i / kRate));
+        }
+        play(st, 0.8f, 1.0f, false, 64, l, r, frames);
+        near("stretch stereo int16: left", peak_bin(l, 10000), bin_of(300.0), 1.0);
+        near("stretch stereo int16: right", peak_bin(r, 10000), bin_of(600.0), 1.0);
+    }
+}
+
+static void effects_2() {
+    const size_t n = 48000;
+    std::vector<float> noise_l(n), noise_r(n);
+    uint32_t seed = 3;
+    for (size_t i = 0; i < n; i++) { noise_l[i] = 0.5f * enaga_bipolar(enaga_xorshift(&seed)); noise_r[i] = 0.5f * enaga_bipolar(enaga_xorshift(&seed)); }
+    fft_checks();
+    autowah_checks(noise_l, noise_r);
+    tape_checks(noise_l, noise_r);
+    pitch_checks(noise_l, noise_r);
+    multiband_checks(noise_l, noise_r);
+    stretch_checks();
+}
+
 int main() {
     dynamics();
     sequencing();
@@ -2221,6 +2512,7 @@ int main() {
     additions();
     in_place();
     new_effects();
+    effects_2();
     if (!failures) std::printf("ok\n");
     return failures ? 1 : 0;
 }

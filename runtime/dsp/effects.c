@@ -593,3 +593,251 @@ void enaga_saturator_process(enaga_saturator *s, const float *in_l, const float 
     s->dc_r.x1 = xr;
     s->dc_r.y1 = yr;
 }
+
+/* ---- Auto-wah ----
+ *
+ * A peak follower on the louder channel sets the filter every AUTOWAH_CONTROL samples (counted across calls, so
+ * the output doesn't depend on the block size): the cutoff rises from low by octaves x the envelope times the
+ * gain, up to 1. The coefficients are held between control points; the envelope moves little in 16 samples. The
+ * band-pass output is scaled by k (1 / q) so its peak is at 0 dB whatever the resonance. */
+
+#define AUTOWAH_CONTROL 16
+
+static void autowah_coefficients(enaga_autowah *w) {
+    const float position = enaga_clamp(w->envelope * w->gain, 0.0f, 1.0f);
+    const float g = enaga_tan_pi(w->low * enaga_exp2(w->octaves * position));
+    const float a1 = enaga_reciprocal(1.0f + g * (g + w->k));
+    w->c.a1 = a1;
+    w->c.a2 = g * a1;
+    w->c.a3 = g * g * a1;
+    w->c.k = w->k;
+}
+
+void enaga_autowah_init(enaga_autowah *w, float rate) {
+    w->left.s1 = w->left.s2 = w->right.s1 = w->right.s2 = 0.0f;
+    w->envelope = 0.0f;
+    w->rate = rate;
+    w->countdown = 0;
+    enaga_autowah_set(w, 0.5f, 300.0f, 2500.0f, 4.0f, 0.005f, 0.1f, ENAGA_SVF_BAND, 1.0f);
+    autowah_coefficients(w);
+}
+
+void enaga_autowah_set(enaga_autowah *w, float sensitivity, float low_hz, float high_hz, float q, float attack_s,
+                       float release_s, int output, float mix) {
+    const float inv = enaga_reciprocal(w->rate);
+    const float low = enaga_clamp(low_hz * inv, 20.0f * inv, 0.45f);
+    const float high = enaga_clamp(high_hz * inv, low, 0.45f);
+    w->low = low;
+    w->octaves = enaga_log2(high * enaga_reciprocal(low));
+    w->gain = enaga_db_to_gain(40.0f * enaga_clamp(sensitivity, 0.0f, 1.0f));
+    w->k = enaga_reciprocal(enaga_clamp(q, 0.5f, 20.0f));
+    w->attack = 1.0f - enaga_exp(-enaga_reciprocal(enaga_clamp(attack_s, 0.0001f, 1.0f) * w->rate));
+    w->release = 1.0f - enaga_exp(-enaga_reciprocal(enaga_clamp(release_s, 0.001f, 5.0f) * w->rate));
+    w->output = output == ENAGA_SVF_LOW ? ENAGA_SVF_LOW : ENAGA_SVF_BAND;
+    w->mix = enaga_clamp(mix, 0.0f, 1.0f);
+}
+
+void enaga_autowah_process(enaga_autowah *w, const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+    const float attack = w->attack, release = w->release, dry = 1.0f - w->mix;
+    /* the output as band + choose (low - band): the band-pass scaled by k, or the low-pass */
+    const float choose = w->output == ENAGA_SVF_LOW ? 1.0f : 0.0f, band_gain = choose > 0.0f ? 1.0f : w->k;
+    while (n > 0) {
+        int m, i;
+        float env = w->envelope;
+        if (w->countdown == 0) {
+            autowah_coefficients(w);
+            w->countdown = AUTOWAH_CONTROL;
+        }
+        m = n < w->countdown ? n : w->countdown;
+        for (i = 0; i < m; i++) {               /* the follower */
+            const float a = enaga_abs(in_l[i]), b = enaga_abs(in_r[i]), x = a > b ? a : b;
+            env += (x > env ? attack : release) * (x - env);
+        }
+        w->envelope = env;
+        {
+            const float a1 = w->c.a1, a2 = w->c.a2, a3 = w->c.a3, wet = w->mix;
+            float s1l = w->left.s1, s2l = w->left.s2, s1r = w->right.s1, s2r = w->right.s2;
+            for (i = 0; i < m; i++) {           /* the filter, both channels in one loop (enaga_svf_step) */
+                const float xl = in_l[i], xr = in_r[i];
+                const float v3l = xl - s2l, v3r = xr - s2r;
+                const float v1l = a1 * s1l + a2 * v3l, v1r = a1 * s1r + a2 * v3r;
+                const float v2l = s2l + a2 * s1l + a3 * v3l, v2r = s2r + a2 * s1r + a3 * v3r;
+                const float bl = band_gain * v1l, br = band_gain * v1r;
+                s1l = 2.0f * v1l - s1l;
+                s2l = 2.0f * v2l - s2l;
+                s1r = 2.0f * v1r - s1r;
+                s2r = 2.0f * v2r - s2r;
+                out_l[i] = dry * xl + wet * (bl + choose * (v2l - bl));
+                out_r[i] = dry * xr + wet * (br + choose * (v2r - br));
+            }
+            w->left.s1 = s1l;
+            w->left.s2 = s2l;
+            w->right.s1 = s1r;
+            w->right.s2 = s2r;
+        }
+        w->countdown -= m;
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+}
+
+/* ---- Tape ----
+ *
+ * Each chunk: the saturated input (tanh, scaled so full scale stays full scale) is written to a line after it is
+ * read at a delay that wanders about `centre` by a slow sine (wow, 0.6 Hz) and a fast one (flutter, 6.3 Hz); the
+ * read goes through a one-pole high cut, and hiss (white noise) is added. Read before write, as the chorus: the
+ * delay stays over the chunk. Both channels wander together, as on one tape. */
+
+#define TAPE_CHUNK 64
+#define TAPE_WOW_HZ 0.6f
+#define TAPE_FLUTTER_HZ 6.3f
+
+static uint32_t tape_size(float rate) { return enaga_delay_size((uint32_t)(0.012f * rate) + TAPE_CHUNK + 4); }
+
+uint32_t enaga_tape_memory(float rate) { return 2 * tape_size(rate); }
+
+void enaga_tape_init(enaga_tape *t, float *memory, float rate) {
+    const uint32_t size = tape_size(rate);
+    const float inv = enaga_reciprocal(rate);
+    enaga_delay_init(&t->left, memory, size);
+    enaga_delay_init(&t->right, memory + size, size);
+    t->wow_phase = t->flutter_phase = 0;
+    t->wow_step = (uint32_t)(TAPE_WOW_HZ * inv * 4294967296.0f);
+    t->flutter_step = (uint32_t)(TAPE_FLUTTER_HZ * inv * 4294967296.0f);
+    t->cut_l.y = t->cut_r.y = 0.0f;
+    t->noise = 0x2545F491u;
+    t->rate = rate;
+    enaga_tape_set(t, 6.0f, 0.3f, 0.3f, 12000.0f, -120.0f);
+}
+
+void enaga_tape_set(enaga_tape *t, float drive_db, float wow, float flutter, float cutoff_hz, float hiss_db) {
+    /* A sine of depth A samples at f Hz bends the pitch by up to 2 pi f A / rate: wow 1 is 1.16 % (20 cents),
+     * flutter 1 0.87 % (15 cents). */
+    const float rate = t->rate;
+    t->wow = enaga_clamp(wow, 0.0f, 1.0f) * 0.0116f * rate * (1.0f / (2.0f * ENAGA_PI * TAPE_WOW_HZ));
+    t->flutter = enaga_clamp(flutter, 0.0f, 1.0f) * 0.0087f * rate * (1.0f / (2.0f * ENAGA_PI * TAPE_FLUTTER_HZ));
+    t->centre = 0.005f * rate;
+    if (t->centre < t->wow + t->flutter + TAPE_CHUNK + 1) t->centre = t->wow + t->flutter + TAPE_CHUNK + 1;
+    t->drive = enaga_db_to_gain(enaga_clamp(drive_db, 0.0f, 24.0f));
+    t->makeup = enaga_reciprocal(enaga_tanh(t->drive));
+    t->tone = enaga_one_pole_coefficient(enaga_clamp(cutoff_hz, 1000.0f, 0.45f * rate < 20000.0f ? 0.45f * rate : 20000.0f), rate);
+    hiss_db = enaga_clamp(hiss_db, -120.0f, -30.0f);
+    t->hiss = hiss_db <= -120.0f ? 0.0f : enaga_db_to_gain(hiss_db);
+}
+
+void enaga_tape_process(enaga_tape *t, const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+    const float centre = t->centre, wow = t->wow, flutter = t->flutter, drive = t->drive, makeup = t->makeup;
+    const float tone = t->tone, hiss = t->hiss;
+    const uint32_t wow_step = t->wow_step, flutter_step = t->flutter_step;
+    float yl = t->cut_l.y, yr = t->cut_r.y;
+    uint32_t noise = t->noise;
+    while (n > 0) {
+        const int m = n < TAPE_CHUNK ? n : TAPE_CHUNK;
+        float d[TAPE_CHUNK], sl[TAPE_CHUNK], sr[TAPE_CHUNK], wl[TAPE_CHUNK], wr[TAPE_CHUNK];
+        int i;
+        for (i = 0; i < m; i++) {               /* the delays, then the curve: one loop is too big to pipeline */
+            const float a = enaga_sin_turns(enaga_unipolar(t->wow_phase + (uint32_t)i * wow_step));
+            const float b = enaga_sin_turns(enaga_unipolar(t->flutter_phase + (uint32_t)i * flutter_step));
+            d[i] = centre + wow * a + flutter * b;
+        }
+        for (i = 0; i < m; i++) {
+            sl[i] = makeup * enaga_tanh(drive * in_l[i]);
+            sr[i] = makeup * enaga_tanh(drive * in_r[i]);
+        }
+        enaga_delay_read_linear(&t->left, d, wl, m);
+        enaga_delay_read_linear(&t->right, d, wr, m);
+        enaga_delay_write_block(&t->left, sl, m);
+        enaga_delay_write_block(&t->right, sr, m);
+        for (i = 0; i < m; i++) {               /* the high cut */
+            yl += tone * (wl[i] - yl);
+            yr += tone * (wr[i] - yr);
+            out_l[i] = yl;
+            out_r[i] = yr;
+        }
+        if (hiss > 0.0f)                        /* the hiss: one draw a sample, its halves for the two channels */
+            for (i = 0; i < m; i++) {
+                const uint32_t x = enaga_xorshift(&noise);
+                out_l[i] += hiss * enaga_bipolar(x);
+                out_r[i] += hiss * enaga_bipolar(x << 16 | x >> 16);
+            }
+        t->wow_phase += (uint32_t)m * wow_step;
+        t->flutter_phase += (uint32_t)m * flutter_step;
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+    t->cut_l.y = yl;
+    t->cut_r.y = yr;
+    t->noise = noise;
+}
+
+/* ---- Pitch shifter ----
+ *
+ * Tap A reads the line at floor + window x u, u a fraction of the window that moves by (1 - ratio) / window a
+ * sample: the delay shrinking reads faster (higher), growing reads slower. When u wraps, tap A jumps a window; tap
+ * B, half a window on, is then at full gain, and the gains (sin^2 and cos^2 of pi u) cross so each tap is silent at
+ * its jump. Chunks of PITCH_CHUNK read before they write, so the delay never goes under the chunk (floor). */
+
+#define PITCH_CHUNK 16
+
+static uint32_t pitch_size(float rate) { return enaga_delay_size((uint32_t)(0.1f * rate) + PITCH_CHUNK + 4); }
+
+uint32_t enaga_pitch_shifter_memory(float rate) { return 2 * pitch_size(rate); }
+
+void enaga_pitch_shifter_init(enaga_pitch_shifter *p, float *memory, float rate) {
+    const uint32_t size = pitch_size(rate);
+    enaga_delay_init(&p->left, memory, size);
+    enaga_delay_init(&p->right, memory + size, size);
+    p->phase = 0;
+    p->rate = rate;
+    p->floor = PITCH_CHUNK + 1;
+    enaga_pitch_shifter_set(p, 0.0f, 50.0f);
+}
+
+void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_ms) {
+    const float ratio = enaga_semitones(enaga_clamp(semitones, -24.0f, 24.0f));
+    p->window = enaga_clamp(window_ms, 20.0f, 100.0f) * 0.001f * p->rate;
+    p->step = (int32_t)((1.0f - ratio) * enaga_reciprocal(p->window) * 4294967296.0f);
+}
+
+void enaga_pitch_shifter_process(enaga_pitch_shifter *p, const float *in_l, const float *in_r, float *out_l,
+                                 float *out_r, int n, float mix) {
+    const float window = p->window, floor = p->floor;
+    const uint32_t step = (uint32_t)p->step;
+    uint32_t phase = p->phase;
+    while (n > 0) {
+        const int m = n < PITCH_CHUNK ? n : PITCH_CHUNK;
+        float da[PITCH_CHUNK], db[PITCH_CHUNK], ga[PITCH_CHUNK], al[PITCH_CHUNK], bl[PITCH_CHUNK], ar[PITCH_CHUNK],
+            br[PITCH_CHUNK];
+        int i;
+        for (i = 0; i < m; i++) {
+            const uint32_t at = phase + (uint32_t)i * step;
+            const float ua = enaga_unipolar(at), ub = enaga_unipolar(at + 0x80000000u);
+            da[i] = floor + window * ua;
+            db[i] = floor + window * ub;
+            ga[i] = 0.5f - 0.5f * enaga_cos_turns(ua);
+        }
+        enaga_delay_read_linear(&p->left, da, al, m);
+        enaga_delay_read_linear(&p->left, db, bl, m);
+        enaga_delay_read_linear(&p->right, da, ar, m);
+        enaga_delay_read_linear(&p->right, db, br, m);
+        enaga_delay_write_block(&p->left, in_l, m);
+        enaga_delay_write_block(&p->right, in_r, m);
+        for (i = 0; i < m; i++) {
+            out_l[i] += mix * (bl[i] + ga[i] * (al[i] - bl[i]));
+            out_r[i] += mix * (br[i] + ga[i] * (ar[i] - br[i]));
+        }
+        phase += (uint32_t)m * step;
+        in_l += m;
+        in_r += m;
+        out_l += m;
+        out_r += m;
+        n -= m;
+    }
+    p->phase = phase;
+}

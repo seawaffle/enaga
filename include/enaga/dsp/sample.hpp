@@ -108,6 +108,35 @@ public:
     enaga_sample_player state_{};
 };
 
+// Plays a Sample at a speed and a pitch of its own: slower without going lower, or higher without getting
+// shorter. Overlapping grains, each lined up with the last by searching for the best match (WSOLA), so sustained
+// sounds stay smooth; sharp attacks can sound doubled. enaga_stretch_player: one voice; the Sample must outlive
+// its playing. The struct is about 2.4 KB.
+class StretchPlayer {
+public:
+    // From the start of the sample, or frames [start, end), looping between them if loop; grain_s 0.02-0.1 (40 ms
+    // suits most material, longer for pads, shorter for drums).
+    void start(const Sample &sample, bool loop = false, float grain_s = 0.04f, float out_rate = 48000.0f) {
+        start(sample, 0, 0, loop, grain_s, out_rate);
+    }
+    void start(const Sample &sample, uint32_t start, uint32_t end, bool loop, float grain_s = 0.04f,
+               float out_rate = 48000.0f) {
+        enaga_stretch_player_start(&state_, &sample.state_, start, end, loop ? 1 : 0, grain_s, out_rate);
+    }
+    void stop() { state_.active = 0; }
+    bool active() const { return state_.active != 0; }
+    float position() const { return float(state_.position) * (1.0f / 4294967296.0f); }   // in frames
+
+    // Writes n frames (a mono sample into left only): `speed` and `rate` as source frames an output frame, each
+    // up to 8. sample.rate_for(0) for both plays it as recorded; speed x 0.5 takes twice as long at the same
+    // pitch; rate_for(12) as the rate is an octave up at the same length. Speed 0 holds a moment still.
+    int render(float *left, float *right, int n, float speed, float rate) {
+        return enaga_stretch_player_render(&state_, left, right, n, speed, rate);
+    }
+
+    enaga_stretch_player state_{};
+};
+
 class Resampler {
 public:
     // A conversion from in_rate to out_rate (Hz), from the start of a sound; makes the table (16.6 KB).

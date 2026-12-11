@@ -1,5 +1,5 @@
-// Enaga DSP: delay lines, a stereo delay, a chorus, a reverb, a flanger, a phaser, a tremolo (and auto-pan)
-// and a saturator. Provisional until 1.0.
+// Enaga DSP: delay lines, a stereo delay, a chorus, a reverb, a flanger, a phaser, a tremolo (and auto-pan),
+// a saturator, an auto-wah, tape and a pitch shifter. Provisional until 1.0.
 //
 // Buffers come from the app heap: construct these in init() (or as members of an object made there), not in
 // the audio callback. Lengths are rounded up to a power of two so reads wrap with a mask.
@@ -174,6 +174,76 @@ public:
     }
 
     enaga_saturator state_{};
+};
+
+// An auto-wah, or an envelope filter: a resonant filter whose cutoff rises with the playing's level (a peak
+// follower on the louder channel), from low_hz when quiet to high_hz when loud. enaga_autowah_*: block functions.
+class AutoWah {
+public:
+    enum Output { band = ENAGA_SVF_BAND, low = ENAGA_SVF_LOW };
+
+    explicit AutoWah(float sample_rate = 48000.0f) { enaga_autowah_init(&state_, sample_rate); }
+    // sensitivity 0-1 (0 dB to 40 dB of gain on the level, so quieter playing opens it fully); low_hz to high_hz,
+    // the sweep; q 0.5-20 (the band-pass peaks at 0 dB whatever q; the low-pass rises by q at its cutoff);
+    // attack_s and release_s, the follower's; mix 0 (dry) to 1.
+    void set(float sensitivity, float low_hz, float high_hz, float q = 4.0f, float attack_s = 0.005f,
+             float release_s = 0.1f, Output output = band, float mix = 1.0f) {
+        enaga_autowah_set(&state_, sensitivity, low_hz, high_hz, q, attack_s, release_s, output, mix);
+    }
+    // out = the filtered input; out may be in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+        enaga_autowah_process(&state_, in_l, in_r, out_l, out_r, n);
+    }
+    // The follower's level now (0 to about the input's peak), for a meter or to drive something else.
+    float envelope() const { return state_.envelope; }
+
+    enaga_autowah state_{};
+};
+
+// Tape: saturation (tanh, the level kept), wow and flutter (the pitch wandering slowly and quickly, both
+// channels together), a high cut, and hiss. The signal comes out about 5 ms late. enaga_tape_*: block functions.
+class Tape {
+public:
+    void init(float sample_rate) {
+        enaga_tape_init(&state_, memory_.allocate(enaga_tape_memory(sample_rate)), sample_rate);
+    }
+    // drive_db 0-24; wow and flutter 0-1 (up to about 20 and 15 cents); cutoff_hz 1000-20000; hiss_db -120 (none)
+    // to -30.
+    void set(float drive_db, float wow, float flutter, float cutoff_hz = 12000.0f, float hiss_db = -120.0f) {
+        enaga_tape_set(&state_, drive_db, wow, flutter, cutoff_hz, hiss_db);
+    }
+    // out = the input through the tape; out may be in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
+        enaga_tape_process(&state_, in_l, in_r, out_l, out_r, n);
+    }
+
+    enaga_tape state_{};
+
+private:
+    Memory memory_;
+};
+
+// A pitch shifter for live sound: two taps slide along a delay line at the new pitch, each faded out as it jumps
+// back a window and the other faded in. Up to two octaves either way. Its delay is between the window and half
+// of it; a longer window smooths low notes and chords, a shorter one keeps drums tight. enaga_pitch_shifter_*:
+// block functions.
+class PitchShifter {
+public:
+    void init(float sample_rate) {
+        enaga_pitch_shifter_init(&state_, memory_.allocate(enaga_pitch_shifter_memory(sample_rate)), sample_rate);
+    }
+    // semitones -24 to 24 (fractions too); window_ms 20-100.
+    void set(float semitones, float window_ms = 50.0f) { enaga_pitch_shifter_set(&state_, semitones, window_ms); }
+    // Adds mix x the shifted input to out_l / out_r: a harmony over the dry signal in place, or, into cleared
+    // buffers, the shifted sound alone.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
+        enaga_pitch_shifter_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    }
+
+    enaga_pitch_shifter state_{};
+
+private:
+    Memory memory_;
 };
 
 }  // namespace enaga::dsp

@@ -1,4 +1,5 @@
-// Enaga DSP: dynamics (a compressor and a look-ahead limiter) and a bitcrusher. Provisional until 1.0.
+// Enaga DSP: dynamics (a compressor, a multiband compressor and a look-ahead limiter) and a bitcrusher.
+// Provisional until 1.0.
 //
 //     enaga::dsp::Limiter limiter_;                         // in init(): its delay lines come from the app heap
 //     limiter_.init(0.002f, ENAGA_SAMPLE_RATE);             // 2 ms look-ahead
@@ -36,6 +37,30 @@ public:
     void reset() { state_.reduction = 0.0f; }
 
     enaga_compressor state_{};
+};
+
+// A multiband compressor: three bands split by fourth-order Linkwitz-Riley crossovers, each with its own
+// compressor (stereo linked), added back. With every band at ratio 1 the output has the input's level at every
+// frequency (an all-pass). enaga_multiband_*: block functions.
+class MultibandCompressor {
+public:
+    enum Band { low = 0, mid = 1, high = 2 };
+
+    // Crossovers at 200 Hz and 2 kHz; each band's compressor as Compressor's (-12 dB, 4:1, ...).
+    explicit MultibandCompressor(float sample_rate = 48000.0f) { enaga_multiband_init(&state_, sample_rate); }
+    // 20 Hz up to 0.4 of the rate; high above low.
+    void set_crossovers(float low_hz, float high_hz) { enaga_multiband_set_crossovers(&state_, low_hz, high_hz); }
+    // A band's compressor, as Compressor::set.
+    void set_band(Band band, float threshold_db, float ratio, float attack_s, float release_s, float knee_db = 6.0f,
+                  float makeup_db = 0.0f) {
+        enaga_compressor_set(&state_.band[band], threshold_db, ratio, attack_s, release_s, knee_db, makeup_db);
+    }
+    // In place; right may be nullptr (mono).
+    void process(float *left, float *right, int n) { enaga_multiband_process(&state_, left, right, n); }
+    // A band's gain reduction now, in dB (0 or more): for a meter.
+    float reduction_db(Band band) const { return state_.band[band].reduction; }
+
+    enaga_multiband state_{};
 };
 
 // A limiter that looks ahead: each peak's gain is reached smoothly over the look-ahead before the peak gets

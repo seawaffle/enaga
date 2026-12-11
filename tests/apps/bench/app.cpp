@@ -58,7 +58,7 @@ template <class F> void time(const char *name, F f) {
 float a[N], b[N], c[N], d[N], l[N], r[N];
 float g16[16], k16[16];
 enaga_svf_coefficients svfc16[16];
-float pool[112 * 1024] __attribute__((aligned(8)));
+float pool[136 * 1024] __attribute__((aligned(8)));
 float table[2049], table2[2049];
 float taps[128];
 int16_t pcm16[N * 2];
@@ -218,6 +218,46 @@ public:
         enaga_saturator_init(&sa, 48000.0f);
         enaga_saturator_set(&sa, 12.0f, 0.3f, 1.0f);
         time("saturator", [] { enaga_saturator_process(&sa, a, b, l, r, N); });
+
+        // The second set: auto-wah, tape, pitch shifter and multiband compressor, each in stereo a block; the FFT
+        // of 256 and 1024 points (forward, and inverse of 1024); the stretch player, a mono sample a block.
+        static enaga_autowah aw;
+        enaga_autowah_init(&aw, 48000.0f);
+        enaga_autowah_set(&aw, 0.6f, 300.0f, 2500.0f, 5.0f, 0.005f, 0.1f, ENAGA_SVF_BAND, 1.0f);
+        time("autowah", [] { enaga_autowah_process(&aw, a, b, l, r, N); });
+        static enaga_tape tp;
+        enaga_tape_init(&tp, take(enaga_tape_memory(48000.0f)), 48000.0f);
+        enaga_tape_set(&tp, 9.0f, 0.4f, 0.3f, 10000.0f, -70.0f);
+        time("tape", [] { enaga_tape_process(&tp, a, b, l, r, N); });
+        static enaga_pitch_shifter psh;
+        enaga_pitch_shifter_init(&psh, take(enaga_pitch_shifter_memory(48000.0f)), 48000.0f);
+        enaga_pitch_shifter_set(&psh, 7.0f, 50.0f);
+        time("pitch_shifter", [] { enaga_pitch_shifter_process(&psh, a, b, l, r, N, 0.5f); });
+        static enaga_multiband mb;
+        enaga_multiband_init(&mb, 48000.0f);
+        time("multiband", [] { fill(l, 0.8f); fill(r, 0.8f); enaga_multiband_process(&mb, l, r, N); });
+        static enaga_fft f256, f1024;
+        static float *fbuf = take(2048);
+        enaga_fft_init(&f256, take(enaga_fft_memory(256)), 256);
+        enaga_fft_init(&f1024, take(enaga_fft_memory(1024)), 1024);
+        for (int i = 0; i < 2048; i++) fbuf[i] = 0.001f * float(i % 97);
+        time("fft_256", [] { enaga_fft_forward(&f256, fbuf, fbuf + 1024); });
+        time("fft_1024", [] { enaga_fft_forward(&f1024, fbuf, fbuf + 1024); });
+        time("ifft_1024", [] { enaga_fft_inverse(&f1024, fbuf + 1024, fbuf); });
+        static enaga_sample smp = {take(12000), 12000, 1, 48000, nullptr};
+        for (int i = 0; i < 12000; i++) smp.data[i] = 0.5f * enaga_sin_turns(enaga_unipolar((uint32_t)i * 39370534u));
+        static enaga_stretch_player sp;
+        enaga_stretch_player_start(&sp, &smp, 0, 0, 1, 0.04f, 48000.0f);
+        time("stretch", [] { enaga_stretch_player_render(&sp, l, nullptr, N, 0.7f, 1.2f); });
+        // the grain search alone: a block in which a grain starts (one in every 15 at 40 ms)
+        static uint32_t worst = 0;
+        for (int i = 0; i < 40; i++) {
+            uint32_t t0 = tscl();
+            enaga_stretch_player_render(&sp, l, nullptr, N, 0.7f, 1.2f);
+            uint32_t t = tscl() - t0;
+            if (t > worst) worst = t;
+        }
+        report("stretch_worst", worst);
 
         // Envelopes and smoothing
         static enaga_envelope env = {ENAGA_ENV_ATTACK, 0.0f, 0};

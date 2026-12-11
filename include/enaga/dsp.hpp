@@ -11,10 +11,13 @@
 //   filter.hpp      state-variable filter (low, band, high) and a two-stage cascade, one-pole, DC blocker,
 //                   biquads, FIR
 //   modulation.hpp  ADSR envelope, LFO, parameter smoothing (Smoothed)
-//   effects.hpp     delay line, stereo delay, chorus, reverb (buffers on the app heap)
-//   dynamics.hpp    compressor (with a side chain), look-ahead limiter, bitcrusher
-//   sample.hpp      samples in memory and their player; rate conversion (Resampler); the sample format
+//   effects.hpp     delay line, stereo delay, chorus, reverb, flanger, phaser, tremolo, saturator, auto-wah,
+//                   tape, pitch shifter (buffers on the app heap)
+//   dynamics.hpp    compressor (with a side chain), multiband compressor, look-ahead limiter, bitcrusher
+//   sample.hpp      samples in memory and their player, and one that stretches them (StretchPlayer); rate
+//                   conversion (Resampler); the sample format
 //                   functions are the C ones in dsp.h
+//   fft.hpp         a real FFT and a Hann window
 //   voices.hpp      polyphony: which voice plays a note (VoiceAllocator), the keys held (NoteStack)
 //
 // docs/api.md, "DSP library", is the reference.
@@ -22,6 +25,7 @@
 
 #include <enaga/dsp/dynamics.hpp>
 #include <enaga/dsp/effects.hpp>
+#include <enaga/dsp/fft.hpp>
 #include <enaga/dsp/filter.hpp>
 #include <enaga/dsp/math.hpp>
 #include <enaga/dsp/modulation.hpp>
