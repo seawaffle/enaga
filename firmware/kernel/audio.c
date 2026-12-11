@@ -289,13 +289,24 @@ int audio_headphones(void) { return (int)(gpio_read_bank16(PHONES_BANK) >> PHONE
  *          stage, GP5[11] INPUT R mic preamplifier, GP1[3] line PAD (low = on).
  *   slots: which ADC feeds the app's two channels (even words are the left ADC). A one-ADC source goes to both.
  * The built-in mic is heard only while headphones are in (GP3[8]), as in every original firmware. The input is
- * held silent while the codec is rewritten and for INPUT_QUIET_BLOCKS after, to hide the switching. */
+ * held silent while the codec is rewritten and for INPUT_QUIET_BLOCKS after, to hide the switching.
+ * The app's own gain (audio_input_gain) goes on top of the route's in 15 / 16, at most PGA_MAX in all. The codec steps to
+ * a new PGA value half a decibel a sample (soft-stepping: bits 1-0 of 19 and 22, 00 in every route; SLAS509G), so it
+ * changes live, without the silence. */
 enum { SLOTS_STEREO, SLOTS_LEFT, SLOTS_RIGHT };
 #define INPUT_QUIET_BLOCKS 8u
 #define INPUT_QUIET_HOLD   0xFFFFFFFFu
 static volatile u32 input_quiet;             /* blocks of silence left; INPUT_QUIET_HOLD while switching */
 static volatile u8 input_slots = SLOTS_STEREO, input_mic, input_usb;
 static u8 input_source = ENAGA_INPUT_LINE_STEREO, input_level = ENAGA_INPUT_NORMAL;
+#define PGA_MAX 119u                          /* 59.5 dB in half decibels; bit 7 would mute */
+static u8 route_pga[2], input_gain;           /* the route's own gain, left and right, and the app's on both */
+
+static int write_pgas(void)
+{
+    u32 left = route_pga[0] + input_gain, right = route_pga[1] + input_gain;
+    return i2c0_write(15, (u8)(left > PGA_MAX ? PGA_MAX : left)) | i2c0_write(16, (u8)(right > PGA_MAX ? PGA_MAX : right));
+}
 
 static void pin(unsigned bank, unsigned number, int high)
 {
@@ -328,7 +339,8 @@ int audio_input(unsigned source, unsigned level)   /* main context */
         right = 0xF8; pad = level == ENAGA_INPUT_LOW; break;
     }
     input_quiet = INPUT_QUIET_HOLD;
-    failed |= i2c0_write(15, pga_left) | i2c0_write(16, pga_right);
+    route_pga[0] = pga_left; route_pga[1] = pga_right;
+    failed |= write_pgas();
     failed |= i2c0_write(17, mic) | i2c0_write(18, 0xFF) | i2c0_write(21, 0xF8) | i2c0_write(24, 0xF8);
     failed |= i2c0_write(19, left) | i2c0_write(22, right);
     pin(1, 2, mic_switch); pin(7, 14, line_front); pin(7, 15, hiz_stage); pin(5, 11, mic_stage); pin(1, 3, !pad);
@@ -339,10 +351,21 @@ int audio_input(unsigned source, unsigned level)   /* main context */
     return failed ? -2 : 0;
 }
 
+int audio_input_gain(unsigned half_db)        /* main context */
+{
+    if (half_db > PGA_MAX) return -1;
+    input_gain = (u8)half_db;
+    return write_pgas() ? -2 : 0;
+}
+
 void audio_input_reset(void)                  /* main context: the default for the next app, if it changed */
 {
+    int gained = input_gain != 0;
+    input_gain = 0;
     if (input_source != ENAGA_INPUT_LINE_STEREO || input_level != ENAGA_INPUT_NORMAL)
         audio_input(ENAGA_INPUT_LINE_STEREO, ENAGA_INPUT_NORMAL);
+    else if (gained)
+        write_pgas();
 }
 
 void audio_mute(void)

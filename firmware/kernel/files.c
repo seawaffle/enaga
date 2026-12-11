@@ -605,6 +605,37 @@ int32_t files_remove(const char *path)
     return map(f_unlink(path));
 }
 
+/* The first cluster of the folder at `path`, 0 when it is no folder. */
+static u32 folder_cluster(const char *path)
+{
+    static DIR folder;
+    u32 cluster;
+    if (f_opendir(&folder, path) != FR_OK) return 0;
+    cluster = folder.obj.sclust;
+    f_closedir(&folder);
+    return cluster;
+}
+
+int32_t files_rename(const char *from, const char *to)
+{
+    static FILINFO fi;
+    char part[ENAGA_FILE_PATH_MAX + 1];
+    int32_t r = usable();
+    u32 cluster, i;
+    FRESULT f;
+    if (r || (r = check_write(from)) || (r = check_write(to))) return r;
+    if ((f = f_stat(from, &fi)) != FR_OK) return map(f);      /* before any folder is made for it */
+    /* A folder can't go inside itself: FatFs doesn't look, and the folder would be cut off from the card. Compared
+     * by where each folder above `to` is on the card, since one folder has several spellings (case, short names). */
+    if ((fi.fattrib & AM_DIR) && (cluster = folder_cluster(from)) != 0)
+        for (i = 0; to[i]; i++) {
+            if (to[i] == '/' && i > 0) { part[i] = 0; if (folder_cluster(part) == cluster) return ENAGA_FILE_BAD_PATH; }
+            part[i] = to[i];
+        }
+    make_parents(to);
+    return map(f_rename(from, to));
+}
+
 int32_t files_make_folder(const char *path)
 {
     int32_t r = usable();
@@ -914,6 +945,19 @@ static int stream_service(void)               /* one step for the neediest strea
         if ((need = stream_need(&streams[i])) > most) { most = need; best = &streams[i]; }
     if (best) stream_step(best, 0);
     return best != 0;
+}
+
+int files_streams_low(void)                   /* under half a ring left before an underrun; one kept up with has
+                                                 three quarters (stream_chunk) */
+{
+    u32 i;
+    for (i = 0; i < ENAGA_STREAMS; i++) {
+        const stream_t *s = &streams[i];
+        u32 size = s->mask + 1, used = s->in - s->out;
+        if (!s->used || s->error) continue;
+        if (s->writing ? size - used < size / 2 : !s->eof && used < size / 2) return 1;
+    }
+    return 0;
 }
 
 int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes)

@@ -428,27 +428,11 @@ E6, 1.0: a review of the whole API before freezing it (names, the C interface, w
 exit test of the SDK, the pid.codes USB IDs, the Lofi-12 XT and CyDrums run by someone with one, and the public
 release.
 
-## 1.0 addition: input gain (draft, 2026-11-24)
+## 1.0 addition: input gain (drafted 2026-11-24, built 2026-12-11)
 
-Something the hardware has that apps cannot reach yet: a draft for the API review, not built.
-
-**Input gain.** The codec's input amplifiers (registers 15 and 16, the left and right ADC PGAs) go from 0 to 59.5
-dB in 0.5 dB steps. Enaga uses 0 except HIZ HIGH (+10 dB) and DYNAMIC_MIC HIGH (+21 dB), so an app has three levels
-per source and nothing between them. The draft:
-- `int enaga::system::input_gain(float db)`: extra gain on top of what the source and level set, 0 to 59.5 dB,
-  rounded to 0.5 dB, the total capped at 59.5. Returns 0, -1 out of range, -2 if the codec did not answer.
-  `float enaga::system::input_gain()` reads it back. C: `input_gain(half_db)`, an integer 0-119, and its getter.
-- **No break in the sound:** unlike `input()`, which silences `in` for about 10 ms, the gain changes live. The
-  codec steps its amplifier 0.5 dB a sample (soft-stepping: bits 1-0 of registers 19 and 22, 00 in every route,
-  per the data sheet, SLAS509; to be heard on the unit), so a knob can drive it. Main context: one I2C write each side, well under a millisecond.
-- The gain stays through `input()` changes of source or level and goes back to 0 when the app stops, as the
-  input does. It has no effect on `ENAGA_INPUT_USB`; for that an app scales `in` itself.
-- One value for both channels. A pair (`input_gain(left, right)`) is an open question: the stereo line input is
-  the only source where the two sides could want different gains.
-- Testable on the emulator, which models the codec's registers. On the unit: a quiet source with the gain swept,
-  listening for steps or clicks.
-- Not in the draft: the codec's automatic gain control (registers 26-31), for recording at a steady level. It could
-  follow as `input_agc(target_db)` if an app asks.
+`enaga::system::input_gain(db)`, 0 to 59.5 dB on top of the source's and level's own gain, both channels alike
+(api.md, "The input"; log, "The app interface's last basics"). Not built: the codec's automatic gain control
+(registers 26-31), for recording at a steady level. It could follow as `input_agc(target_db)` if an app asks.
 
 ## Phases
 
@@ -543,7 +527,6 @@ two). Left: full speed without ISOUPDATE on a unit, and the full-speed record-wh
 - **From the code review (2026-11-25, log), left open:** a short SCSI answer stalled while its packet may still be in
   the FIFO (`dcd_musb.c`, with the double-buffered FIFOs of `usb-drive-speed`; settle with a capture of one mount);
   the SPLOOP flag in ITSR when an app is dropped inside an SPLOOP (`start.s`, unknown on the chip).
-- Input gain ("1.0 addition: input gain"): one value or a left/right pair; build before or at the API review.
 - **Library additions before the API review (2026-11-24), one branch each:** (1) math: fast functions and libm
   (log, 2026-11-24); (2) a sample player with a WAV loader, a main-to-audio message queue, voice allocation (the
   synth's, made generic) (log, 2026-11-24); (3) step-sequencing helpers (swing, note lengths with their note-offs, probability),
@@ -4728,3 +4711,41 @@ their bytes.
 - **The saturator's and compressor's extra cycles** on the unit are L1D bank conflicts, which the emulator can now count
   (`bank_conflicts`). Two buffers read together 4 bytes apart modulo 32 would avoid them: up to 194 cycles a block for the
   saturator. Not worth a change now.
+
+### The app interface's last basics: input gain, renaming, drawing, the frame rate (2026-12-11)
+
+Four things most apps want, added before the interface is frozen for 1.0. All are new entries at the host table's end
+(`input_gain`, `file_rename`, `text_scaled`, `frame_rate`), so installed apps keep running; an app built with them needs
+this Enaga or later. Checked on a unit in session 27 (below).
+
+- **Input gain.** As drafted, but one value for both channels and no getter: the app knows what it set. The sum with
+  the route's own gain is held at 119 (59.5 dB), since bit 7 of the register mutes.
+- **Renaming.** Both paths must be where the app may write, and nothing is replaced. FatFs's `f_rename` moves a folder
+  into itself without a word, which cuts it off from the card. Enaga refuses that by comparing the first cluster
+  of each folder above the new name with the moved folder's, because a folder can be spelled several ways (case, FAT's
+  short names).
+- **Drawing.** Lines, frames, circles, discs and images are in `Canvas` itself, in the app, so the host table needn't
+  carry them. Large text is the host's, since the font is. `gfx_scale`, which nothing used any more, is gone.
+- **The frame rate.** 20 a second unless the app asks, to 60. The main loop does the drawing, and also feeds the card, so the
+  extra frames stop while a stream has under half its ring left; one being kept up with stays over three quarters. A
+  quarter was tried first: a starved stream passes it for a moment after each read, and the frames went on.
+- **An app that wants more than this Enaga has** (its SDK's host table is longer) said `REINSTALL NAME`, which wouldn't
+  help. It now says `NAME NEEDS NEWER ENAGA`. 0.6.0 says `APP ENTRY FAILED`.
+- **Its cost** (emulator, a background job counting the time left): about 0.1 ms a frame for Enaga's conversion and
+  0.5 ms with a simple picture drawn, so 3 % of the processor at 60 a second.
+
+**On the unit** (session 27, `tests/apps/basics`):
+- **Input gain:** smooth by ear from 0 to 40 dB and back, no click or step heard. The noise with nothing plugged in rises 48 to
+  50 dB for 59.5 dB of gain, the first 12 dB adding only 4 or 5: the converters' own noise is the floor there.
+- **Frame rate:** 40, 61 and 125 draws in 2 s for 20, 30 and 60. A frame takes 0.2 ms with an empty `draw`, 0.75 ms with the
+  picture: 5 % of the processor at 60 a second.
+- **Renaming** works on the card.
+
+### The USB port gives no power as a host (unit session 27, 2026-12-11)
+
+`tests/apps/usbhost`, with the cable out: host mode forced and a session started, the controller raised USB0_DRVVBUS
+(STATR 1), and the PHY sensed nothing on VBUS in half a second, nor right after with the override off. The pin has no other
+function on this chip, so no pin setting is in the way. So the usual way to switch the board's 5 V on does nothing; that the
+board has another switch, on a GPIO, isn't excluded, but the stock firmware shows no sign of one.
+
+**So** a USB keyboard would need its own power (a powered hub), besides an adapter and a host driver. Data as a host is untested.

@@ -108,6 +108,17 @@ int main() {
     t.check("info", files::info("/SAMPLES/KICK.TXT", info) == ENAGA_FILE_OK && info.size == 4
             && std::strcmp(info.name, "Kick.txt") == 0);
 
+    card_file("/RECORD/Old/Deep/a.txt", {'a'});
+    t.check("a file renamed", files::rename("/RECORD/old/deep/A.TXT", "/RECORD/new/b.txt") == ENAGA_FILE_OK
+            && card_contents("/RECORD/new/b.txt") == std::vector<uint8_t>({'a'})
+            && files::info("/RECORD/Old/Deep/a.txt", info) == ENAGA_FILE_NOT_FOUND);
+    t.check("a folder renamed", files::rename("/RECORD/new", "/RECORD/Old/Moved") == ENAGA_FILE_OK
+            && files::read_all("/RECORD/Old/Moved/b.txt", buffer, sizeof buffer) == 1
+            && files::info("/RECORD/new", info) == ENAGA_FILE_NOT_FOUND);
+    t.check("not over another", files::rename("/RECORD/Old/Moved/b.txt", "/SAMPLES/Kick.txt") == ENAGA_FILE_EXISTS);
+    t.check("nor into itself", files::rename("/RECORD/Old", "/RECORD/old/x") == ENAGA_FILE_BAD_PATH);
+    t.check("nor from nothing", files::rename("/SAMPLES/None", "/SAMPLES/x") == ENAGA_FILE_NOT_FOUND);
+
     Loaded loaded;
     t.check("a load is queued", files::load<&Loaded::done>("/SAMPLES/KICK.TXT", buffer, sizeof buffer, &loaded) == 0);
     t.check("and waits", loaded.result == 1 && pending_files() == 1);

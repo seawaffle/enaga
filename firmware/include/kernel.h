@@ -142,6 +142,7 @@ int  midi_send(u32 ports, const u8 *data, u32 bytes);   /* an app's midi_send (e
 extern int midi_channel_setting, midi_thru;   /* MIDI CH 0-15, MIDI THRU */
 extern u32 midi_messages_in, midi_messages_out, midi_sysex_in, midi_dropped_out;
 void apps_sysex(int port, const u8 *data, u32 bytes, u32 flags);
+int  audio_input_gain(unsigned half_db);      /* on top of the route's, 0-119: 0, -1 invalid, -2 codec; main */
 void audio_input_reset(void);                 /* back to LINE_STEREO, NORMAL (between apps) */
 void audio_silence_now(void);                 /* zero the transmit ring at once (crash paths) */
 void audio_irq_rearm(void);                   /* re-evaluate the EDMA interrupt (after leaving the ISR abnormally) */
@@ -262,6 +263,10 @@ int32_t files_size(int32_t file);
 int32_t files_seek(int32_t file, uint32_t position);
 int32_t files_info(const char *path, enaga_file_info_t *info);
 int32_t files_remove(const char *path);
+int32_t files_rename(const char *from, const char *to);
+int files_streams_low(void);                  /* a stream with less than half its ring left */
+#define DRAW_MS (1000u / ENAGA_FRAME_RATE)    /* between draws, unless the app asks for more */
+extern u32 app_frame_ms;                      /* what it asked for (apps.c) */
 int32_t files_make_folder(const char *path);
 int32_t files_read_all(const char *path, void *buffer, uint32_t max);
 int32_t files_save(const char *path, const void *data, uint32_t bytes);

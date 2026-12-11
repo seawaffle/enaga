@@ -130,7 +130,7 @@ per app.
 |---|---|---|
 | `bool init()` | main | once, after the app's static constructors and the app object's constructor. Return `false` to refuse to start: the menu shows `NAME FAILED TO START` (`APP INIT FAILED` for an app sent from the computer) |
 | `void update(uint32_t ms)` | main | every pass of the main loop, at least 750 times a second (after every audio block); `ms` is `enaga::ms()` |
-| `void draw(Canvas &canvas)` | main | every 50 ms (20 frames a second), later if the previous frame is still being sent |
+| `void draw(Canvas &canvas)` | main | every 50 ms (20 frames a second), or more often if the app [asks](#the-frame-rate-enagasystemframe_ratefps); later if the previous frame is still being sent |
 | `void stop()` | main | before the app is unloaded (switching apps, switching off): save state here |
 | `void on_key(int key, bool down)` | main | a key went down or up ([Input](#input)) |
 | `void on_encoder(int encoder, int delta)` | main | an encoder turned: signed detents |
@@ -282,6 +282,19 @@ from the speaker; Enaga applies it, so apps need not. The front-end gains are th
 settings. The values in dB come from its manual and code and have not been measured; the PAD's -20 dB is the
 manual's figure.
 
+**Extra gain: `enaga::system::input_gain(db)`.** 0 to 59.5 dB in steps of 0.5, on both channels, in the codec's
+amplifiers ahead of its converters. It is added to what the source and level set (59.5 dB in all at most), so a
+quiet source can fill the range before it becomes samples, which multiplying `in` can't do. Returns 0, -1 out of
+range, or -2 if the codec did not answer. Main context.
+- **It changes live:** the codec moves half a decibel at a time and `in` isn't silenced, so a knob can drive it. A
+  call takes under a millisecond.
+- **It stays when `input()` changes.** Set it again when the new source wants another: 40 dB for a microphone is far too
+  much for a line input.
+- **It's 0 when an app starts,** and has no effect on `ENAGA_INPUT_USB` (scale `in` for that).
+- **The noise rises with it.** On a unit with nothing plugged in, the input's noise was about -92 dB at no gain, -76 at 24 dB
+  and -42 at 59.5. The built-in microphone is usable at 40 dB, with clear hiss.
+- Watch the level as it rises (`enaga::ui::meter`): past full scale the converters clip, and no later gain mends that.
+
 **USB audio.** Plugged into a computer, the unit is also a class-compliant USB audio interface: 48 kHz, 16-bit,
 stereo each way, no driver needed. `ENAGA_INPUT_USB` makes what the computer plays the app's `in`; the jacks' input
 route is left as it was. What the app writes to `out` goes to the computer whenever it records from the unit,
@@ -385,11 +398,33 @@ fresh frame each time; Enaga sends it to the display by DMA after `draw` returns
 | `clear(grey = 0)` | fills the canvas |
 | `pixel(x, y, grey)` | one pixel; outside the canvas is ignored |
 | `rect(x, y, w, h, grey)` | a filled rectangle, clipped |
-| `text(x, y, s, grey = 15)` | text in a 5 × 7 font, 6 pixels a character, `y` the top row |
+| `frame(x, y, w, h, grey)` | a rectangle's outline, one pixel wide |
+| `line(x0, y0, x1, y1, grey)` | a straight line, both ends drawn |
+| `circle(x, y, r, grey)`, `disc(x, y, r, grey)` | a circle's outline, or filled, centred on (x, y) and 2 r + 1 across |
+| `image(x, y, w, h, greys)` | a picture: w × h greys row by row, one byte each, 0-15; `clear_pixel` (0xFF) leaves what is already there |
+| `text(x, y, s, grey = 15, size = 1)` | text in a 5 × 7 font, 6 pixels a character, `y` the top row. `size` 2-8 (`ENAGA_TEXT_SCALE_MAX`) makes each of the font's pixels a block that size: at 2, characters are 10 × 14 and 12 apart |
 | `data()` | the pixels, `uint8_t[128 * 128]`, row-major: draw anything else here |
 
 The font has `A`-`Z` (lower case is shown as upper case), `0`-`9`, space and `! # + - . / : = ? % > < ( ) , _ ' *
 [ ]`; any other character is shown as `?`.
+
+Whatever falls outside the canvas is cut off.
+
+### The frame rate: `enaga::system::frame_rate(fps)`
+
+`draw` is called `ENAGA_FRAME_RATE` (20) times a second. An app can ask for more, up to `ENAGA_FRAME_RATE_MAX` (60),
+where it shows: a scope, meters, something moving. Returns 0, or -1 out of range. Main context; back to 20 when the app stops.
+
+```cpp
+void show_page(int page) { page_ = page; enaga::system::frame_rate(page == kScope ? 60 : 20); }
+```
+
+- **What it costs:** each frame is a `draw` and Enaga's conversion of the canvas, in the main context, so it takes
+  time from `update`, the background job and the card, never from `audio`. On a unit a frame took about 0.2 ms with an empty
+  `draw` and 0.75 ms with a simple picture: 5 % of the processor at 60 a second, against 1.5 % at 20.
+- **The card comes first:** frames beyond 20 a second are left out while a stream has less than half its ring left.
+- It's the most `draw` is called, not a promise. A slow `draw` gets fewer. Move things by `ms()`, not by counting frames.
+- The Enaga menu always draws at 20.
 
 ## LEDs
 
@@ -421,9 +456,11 @@ In `<enaga/app.hpp>`. Main context.
 | `enaga::fatal(reason)` | stops the app at once; Enaga shows `reason` and keeps running. Does not return |
 | `enaga::system::open_menu()` | opens the Enaga menu once the current callback returns, as F1 + POWER does |
 | `enaga::system::set_busy(bool)` | while `true`, the unit does not switch itself off for being idle (the AUTO OFF setting), e.g. while playing or recording unattended. Cleared when the app stops |
+| `enaga::system::frame_rate(fps)` | how often `draw` is called, 20 to 60 ([Display](#the-frame-rate-enagasystemframe_ratefps)) |
 | `enaga::system::speaker(bool on)` | `false` mutes the built-in speaker, e.g. while monitoring the built-in microphone (feedback). The user's SPEAKER setting still wins. Released when the app stops |
 | `enaga::system::headphones()` | `true` while headphones are plugged in; the speaker is cut in hardware meanwhile. Poll it, e.g. in `update` |
 | `enaga::system::input(source, level)` | chooses the audio input ([The input](#the-input-enagasysteminputsource-level)) |
+| `enaga::system::input_gain(db)` | extra gain on it, 0 to 59.5 dB (the same section) |
 | `enaga::system::battery()` | the battery: 0-4 (4 full) while the unit runs on batteries, -1 on USB or adapter power. It follows the voltage over several seconds, using the user's BATTERY setting (ALKALINE, NiMH, LITHIUM). At 0 Enaga shows a warning and, if the level stays there for 30 seconds, switches the unit off, stopping the app as POWER does, so its `stop()` and file closing run before the supply gives out |
 | `enaga::system::device()` | which device Enaga runs on: `ENAGA_DEVICE_SMPLTREK`, `ENAGA_DEVICE_LOFI12XT`, `ENAGA_DEVICE_CYDRUMS` or `ENAGA_DEVICE_UNKNOWN`. The three have the same board and controls in the same places; use it for what differs, such as labels printed on the panel |
 
@@ -472,6 +509,7 @@ They are what `init()` and `stop()` should use.
 | `save(path, data, bytes)` | writes a whole file **safely**: a card pulled or power lost mid-save leaves the old file or the new one, never a mix (`read_all` finds either) |
 | `info(path, Info &out)` | name, size and flags (`ENAGA_FILE_FOLDER`) of a file or folder |
 | `remove(path)` | a file, or an empty folder |
+| `rename(from, to)` | renames or moves a file or folder, making the folders above `to`. Both must be where the app may write. Nothing is replaced: `ENAGA_FILE_EXISTS` when `to` is there already. `ENAGA_FILE_BUSY` while it's open, `ENAGA_FILE_BAD_PATH` for a folder into itself |
 | `make_folder(path)` | a folder and its parents; `ENAGA_FILE_OK` if it exists |
 | `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`) |
 
@@ -1833,13 +1871,13 @@ and the functions the C++ layer wraps:
 |---|---|
 | `log`, `ms`, `fatal`, `audio_load`, `audio_load_peak` | `enaga::log`, `ms`, `fatal`, `audio_load`, `audio_load_peak` |
 | `audio_load_average`, `audio_load_max`, `audio_overruns` | `enaga::audio_load_average`, `audio_load_max`, `audio_overruns` |
-| `text(canvas, x, y, text, grey)` | `Canvas::text` |
+| `text(canvas, x, y, text, grey)`, `text_scaled(canvas, x, y, text, grey, scale)` | `Canvas::text` |
 | `led(led, red, green, blue)` | `pad_led`, `step_led`, `button_led`, `vol_led`, `mic_led`, `value_led` |
 | `file_open`, `file_close`, `file_size`, `file_seek`, `file_read`, `file_write` | `files::File` |
-| `file_info`, `file_remove`, `file_make_folder`, `file_read_all`, `file_save`, `file_data_folder` | `files::info`, `remove`, `make_folder`, `read_all`, `save`, `data_folder` |
+| `file_info`, `file_remove`, `file_rename`, `file_make_folder`, `file_read_all`, `file_save`, `file_data_folder` | `files::info`, `remove`, `rename`, `make_folder`, `read_all`, `save`, `data_folder` |
 | `file_load`, `file_list` | `files::load`, `list` |
 | `stream_open`, `stream_create`, `stream_read`, `stream_write`, `stream_status`, `stream_close` | `files::Stream` |
-| `open_menu`, `set_busy`, `speaker`, `headphones`, `device`, `input`, `battery` | `enaga::system::` the same names |
+| `open_menu`, `set_busy`, `speaker`, `headphones`, `device`, `input`, `input_gain(half_db)`, `frame_rate(fps)`, `battery` | `enaga::system::` the same names |
 | `midi_send(ports, data, bytes)` (0 queued, -1 no room), `midi_channel` | `enaga::midi::send` and the helpers, `channel` |
 | `clock_control(command, value)`, `clock_state`, `clock_ticks(ticks, max)` | `enaga::clock::` control, `state`, `ticks` |
 | `usb_send(out, stereo, frames)`, `usb_outputs` | `enaga::usb::send`, `outputs` |

@@ -33,6 +33,10 @@ static void host_text(u8 *target, int x, int y, const char *text, u8 grey)
 {
     if (target == canvas) gfx_text(x, y, text, grey);
 }
+static void host_text_scaled(u8 *target, int x, int y, const char *text, u8 grey, uint32_t scale)
+{
+    if (target == canvas && scale - 1u < ENAGA_TEXT_SCALE_MAX) gfx_text_scaled(x, y, text, grey, (int)scale);
+}
 static uint32_t host_audio_load(void) { return audio_cycles_last / (AUDIO_BUDGET_CYCLES / 1000u); }
 static uint32_t host_audio_load_peak(void) { return audio_cycles_peak / (AUDIO_BUDGET_CYCLES / 1000u); }
 static uint32_t host_audio_load_average(void) { return (audio_cycles_smooth >> 8) / (AUDIO_BUDGET_CYCLES / 1000u); }
@@ -53,6 +57,14 @@ static int32_t host_headphones(void) { return audio_headphones(); }
 static uint32_t host_device(void) { return device_id; }
 static int32_t host_battery(void) { return battery_level(); }
 static int32_t host_input(uint32_t source, uint32_t level) { return audio_input(source, level); }
+static int32_t host_input_gain(uint32_t half_db) { return audio_input_gain(half_db); }
+u32 app_frame_ms = DRAW_MS;
+static int32_t host_frame_rate(uint32_t fps)
+{
+    if (fps < ENAGA_FRAME_RATE || fps > ENAGA_FRAME_RATE_MAX) return -1;
+    app_frame_ms = 1000u / fps;
+    return 0;
+}
 static int32_t host_midi_send(uint32_t ports, const uint8_t *data, uint32_t bytes) { return midi_send(ports, data, bytes); }
 static uint32_t host_midi_channel(void) { return (uint32_t)midi_channel_setting; }
 static int32_t host_clock_control(uint32_t command, int32_t value) { return clock_control(command, value); }
@@ -71,7 +83,8 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     host_open_menu, host_set_busy, host_speaker, host_headphones, host_device, host_input, host_midi_send,
     host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
     host_usb_outputs, worker_start, worker_yield, worker_running, host_audio_load_average, host_audio_load_max,
-    host_audio_overruns,
+    host_audio_overruns, host_input_gain, files_rename,
+    host_text_scaled, host_frame_rate,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */
@@ -91,6 +104,7 @@ static void release_app_state(void)          /* main context: what the kernel ho
     audio_speaker_app = 1;                    /* the next app starts with the speaker as the setting says */
     audio_speaker_apply();
     audio_input_reset();
+    app_frame_ms = DRAW_MS;
     clock_app_stopped();
     files_app_stopped();
     leds_off();
@@ -149,6 +163,8 @@ static void refuse_package(const char *who, int status, const enaga_package_head
         if (h->abi_version > ENAGA_ABI_VERSION) refuse("", who, " NEEDS NEWER ENAGA");
         else refuse("", who, " NEEDS AN UPDATE");
         break;
+    case ENAGA_LOAD_ENTRY_FAILED:             /* its runtime wants a longer host table than this Enaga's */
+        refuse("", who, " NEEDS NEWER ENAGA"); break;
     case ENAGA_LOAD_WINDOW: refuse("", who, " TOO LARGE"); break;
     default: refuse("REINSTALL ", who, ""); break;            /* truncated, damaged, not an app */
     }
@@ -513,6 +529,7 @@ void apps_service(u32 ms)                     /* each pass: a switch to finish; 
     if (drop_cleanup) {                       /* files, LEDs and the speaker have their own paths after a drop */
         drop_cleanup = 0;
         audio_input_reset();
+        app_frame_ms = DRAW_MS;
         clock_app_stopped();
     }
     if (received_run && !app_current && !files_reset_pending) start_received();

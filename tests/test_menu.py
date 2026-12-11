@@ -204,6 +204,20 @@ class Menu(unittest.TestCase):
                         s = self.state(emu)
                         self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, message), s)
 
+    def test_an_app_that_wants_more_than_this_enaga_has(self):
+        """The same ABI, but the app's host table is longer than Enaga's (it was built with a later SDK): a newer Enaga
+        is what it needs, not reinstalling. Here Enaga says its table is shorter than it is."""
+        with tempfile.TemporaryDirectory() as d:
+            image = self.card(d, ["TONE"])
+            card.put(image, "/ENAGA/LAST.TXT", b"TONE\nSTARTING\n")   # it failed last time: the menu opens
+            with self.boot(image) as emu:
+                self.assertEqual(self.state(emu)["menu"], 1)
+                size = emu.names["app_host"] + 4
+                emu.cpu.write(size, (int.from_bytes(emu.cpu.read(size, 4), "little") - 4).to_bytes(4, "little"))
+                self.press(emu, OK)
+                s = self.state(emu)
+                self.assertEqual((s["menu"], s["running"], s["message"]), (1, False, "TONE NEEDS NEWER ENAGA"), s)
+
     def test_a_refused_app_leaves_no_app_named(self):
         """Choosing an app built for another ABI over a running one: the running one stops, the new one is refused,
         and STATUS names no app (unit session 19: it still named the one before)."""

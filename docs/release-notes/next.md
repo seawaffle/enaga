@@ -23,6 +23,11 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 - **`wav::StreamPlayer` plays a WAV file of any length from the card,** at any rate and pitch: a backing track, a song, a long recording. It reads the header, streams the file, and converts the rate with `SamplePlayer`'s interpolation as the frames come, so a 44.1 kHz file plays at 48 kHz for about 0.7 % of the block (the `Resampler` would take 5 %). Playback starts once the ring is full; if the card falls behind, the player waits and goes on from the same frame. See the API reference, "WAV headers".
 - **PC tests can check an app's USB outputs.** `set_usb_outputs(ENAGA_USB_OUTPUTS)` has the stand-in host act as a computer recording Multitrack, and `usb_sent(out)` gives what the app sent to each Out, block by block, as Enaga would send it. Before, the stand-in host had no computer recording, so `usb::outputs()` was always 0 and sends were dropped.
 - **Long emulator runs are faster.** `enaga emulate` has the emulator compile the code a run spends its time in, with your C++ compiler; results and cycle counts are unchanged. `ENAGA_COMPILED=0` turns it off.
+- **Input gain:** `enaga::system::input_gain(db)` raises a quiet input by 0 to 59.5 dB ahead of the converters, live, so a knob can drive it.
+- **Renaming and moving files:** `files::rename(from, to)`, for files and folders. It never replaces anything.
+- **More to draw with:** `Canvas` has `line`, `frame`, `circle`, `disc` and `image`, and `text` takes a size, 1 to 8.
+- **Smoother screens:** `enaga::system::frame_rate(fps)` calls `draw` up to 60 times a second, from 20. It costs main-loop time, never the sound's, and gives way to card streams that run low.
+- **Apps built with this SDK need this Enaga or later.** On 0.6.0 they don't start (`APP ENTRY FAILED`). Apps already installed keep working.
 - **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.
 
 - **Streams read the card in bigger, sector-aligned pieces,** up to 32 KiB. On a unit, 8 WAV files playing beside 8 recordings no longer drop out, and opened streams are ready sooner. The API reference ("Streams") now says how many streams a heavy `audio` leaves room for.

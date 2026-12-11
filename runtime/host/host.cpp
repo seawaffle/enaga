@@ -270,6 +270,37 @@ int32_t file_remove(const char *path) {
     g_folders.erase(key);
     return ENAGA_FILE_OK;
 }
+bool within(const std::string &key, const std::string &folder) { return key.compare(0, folder.size() + 1, folder + "/") == 0; }
+int32_t file_rename(const char *from, const char *to) {
+    if (int32_t r = usable(from)) return r;
+    if (int32_t r = usable(to)) return r;
+    const std::string key = upper(from), target = upper(to);
+    if (!writable(key) || !writable(target)) return ENAGA_FILE_DENIED;
+    const bool file = g_files.count(key) != 0;
+    if (!file && !is_folder(key)) return ENAGA_FILE_NOT_FOUND;
+    if (!file && within(target, key)) return ENAGA_FILE_BAD_PATH;
+    for (const Open &o : g_open)
+        if (o.used && o.key == key) return ENAGA_FILE_BUSY;
+    if (target != key && (g_files.count(target) || is_folder(target))) return ENAGA_FILE_EXISTS;
+    if (file) {
+        std::vector<uint8_t> bytes = std::move(g_files[key].bytes);
+        g_files.erase(key);
+        put(to, std::move(bytes));
+        return ENAGA_FILE_OK;
+    }
+    const std::map<std::string, CardFile> files = std::move(g_files);
+    const std::set<std::string> folders = std::move(g_folders);
+    g_files.clear();
+    g_folders.clear();
+    for (const auto &[k, f] : files)
+        put(within(k, key) ? to + f.path.substr(key.size()) : f.path, f.bytes);
+    for (const std::string &f : folders)
+        g_folders.insert(f == key || within(f, key) ? target + f.substr(key.size()) : f);
+    make_parents(target + "/");
+    for (Open &o : g_open)
+        if (o.used && within(o.key, key)) o.key = target + o.key.substr(key.size());
+    return ENAGA_FILE_OK;
+}
 int32_t file_make_folder(const char *path) {
     if (int32_t r = usable(path)) return r;
     std::string key = upper(path);
@@ -481,6 +512,8 @@ enaga_host_t make() {
     h.sample_rate = ENAGA_SAMPLE_RATE;
     h.block_frames = ENAGA_BLOCK_FRAMES;
     h.text = [](uint8_t *, int, int, const char *, uint8_t) {};
+    h.text_scaled = [](uint8_t *, int, int, const char *, uint8_t, uint32_t) {};
+    h.frame_rate = [](uint32_t fps) { return int32_t(fps >= ENAGA_FRAME_RATE && fps <= ENAGA_FRAME_RATE_MAX ? 0 : -1); };
     h.audio_load = [] { return 0u; };
     h.audio_load_peak = [] { return 0u; };
     h.audio_load_average = [] { return 0u; };
@@ -493,6 +526,7 @@ enaga_host_t make() {
     h.file_seek = file_seek;
     h.file_info = file_info;
     h.file_remove = file_remove;
+    h.file_rename = file_rename;
     h.file_make_folder = file_make_folder;
     h.file_read_all = file_read_all;
     h.file_save = file_save;
@@ -513,6 +547,7 @@ enaga_host_t make() {
     h.headphones = [] { return int32_t(0); };
     h.device = [] { return uint32_t(ENAGA_DEVICE_SMPLTREK); };
     h.input = [](uint32_t, uint32_t) { return int32_t(0); };
+    h.input_gain = [](uint32_t half_db) { return int32_t(half_db <= 119 ? 0 : -1); };
     h.midi_send = [](uint32_t, const uint8_t *data, uint32_t bytes) {
         g_midi.emplace_back(data, data + bytes);
         return int32_t(0);

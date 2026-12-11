@@ -31,6 +31,9 @@ extern "C" {
 
 #define ENAGA_SCREEN_W        128
 #define ENAGA_SCREEN_H        128           /* canvas: row-major, one byte per pixel, grey 0 (black) to 15 */
+#define ENAGA_FRAME_RATE      20u           /* draws a second, unless the app asks for more (frame_rate) */
+#define ENAGA_FRAME_RATE_MAX  60u
+#define ENAGA_TEXT_SCALE_MAX  8u            /* text_scaled's largest: characters 40 x 56 */
 #define ENAGA_SAMPLE_RATE     48000u
 #define ENAGA_BLOCK_FRAMES    64u           /* audio callback block: 1.33 ms */
 #define ENAGA_USB_OUTPUTS     8u            /* stereo Outs to the computer besides Main, at high speed */
@@ -354,6 +357,21 @@ typedef struct enaga_host {
     uint32_t (*audio_load_average)(void);
     uint32_t (*audio_load_max)(int32_t reset);
     uint32_t (*audio_overruns)(void);
+    /* Extra gain on the input, in half decibels (0-119), in the codec's amplifiers ahead of its converters, on both
+     * channels: added to what `input`'s source and level set, the sum held at 59.5 dB. 0, -1 out of range, -2 if the
+     * codec did not answer. The sound is not interrupted: the codec moves half a decibel at a time. Kept when `input`
+     * changes, without effect on ENAGA_INPUT_USB, and back to 0 when the app stops. Main context; under 1 ms. */
+    int32_t (*input_gain)(uint32_t half_db);
+    /* Renames or moves a file or folder, making the folders above `to`. Both paths where the app may write. Nothing is
+     * replaced: ENAGA_FILE_EXISTS when `to` is there already (but the case of a name can change). ENAGA_FILE_BUSY while
+     * it is open, ENAGA_FILE_BAD_PATH for a folder into itself. Immediate, like file_remove. */
+    int32_t (*file_rename)(const char *from, const char *to);
+    /* As text, each of the font's pixels a block of scale x scale (1 to ENAGA_TEXT_SCALE_MAX; others draw nothing):
+     * characters 5 x 7 times the scale, 6 x scale apart. */
+    void (*text_scaled)(uint8_t *canvas, int x, int y, const char *text, uint8_t grey, uint32_t scale);
+    /* How often draw is called, at most: ENAGA_FRAME_RATE (20, as an app starts) to ENAGA_FRAME_RATE_MAX (60) times a
+     * second. 0, or -1 out of range. Frames beyond 20 a second are left out while a stream runs low. Main context. */
+    int32_t (*frame_rate)(uint32_t fps);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */
@@ -364,7 +382,7 @@ typedef struct enaga_app {
     void *context;
     int (*init)(void *context);             /* 0 on success */
     void (*update)(void *context, uint32_t ms);
-    void (*draw)(void *context, uint8_t *canvas);   /* about 20 times a second; ENAGA_SCREEN_W x _H bytes */
+    void (*draw)(void *context, uint8_t *canvas);   /* 20 times a second (frame_rate); ENAGA_SCREEN_W x _H bytes */
     void (*stop)(void *context);            /* before unloading; save state here */
     void (*event)(void *context, const enaga_event_t *event);   /* main context */
     /* Audio context (EDMA interrupt): `frames` interleaved stereo frames, L R L R, full scale +-1.0. `in` is

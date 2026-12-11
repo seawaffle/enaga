@@ -2,7 +2,7 @@
 // AudioWorklet. website/static/try/engine.mjs calls what is exported here; the app's own code is the same source as on a unit.
 //
 // One thread runs everything, as the unit's one core does: web_block() is an audio block, then a pass of Enaga's
-// main loop (firmware/kernel/main.c): a file request, update(), and draw() every 50 ms. Time is the audio's: ms
+// main loop (firmware/kernel/main.c): a file request, update(), and draw() every 50 ms (or as frame_rate says). Time is the audio's: ms
 // counts blocks, so a run with the same input gives the same samples. What the stand-in host leaves out and a page
 // needs is filled in here: text (the firmware's own drawing, firmware/hal/gfx.c, linked in), lights, transport events,
 // and log and fatal (the page's). A worker job still runs to its end inside worker_start, so a long one stops the sound.
@@ -32,6 +32,7 @@ const enaga_app_t *enaga_app_main(void);
 // firmware/hal/gfx.c, and the display driver it calls, which nothing here uses.
 extern uint8_t canvas[ENAGA_SCREEN_W * ENAGA_SCREEN_H];
 void gfx_text(int x, int y, const char *s, uint8_t grey);
+void gfx_text_scaled(int x, int y, const char *s, uint8_t grey, int scale);
 int oled_flush(const uint8_t *) { return 0; }
 int oled_dma_start(const uint8_t *) { return 0; }
 int oled_dma_poll(void) { return 0; }
@@ -48,7 +49,7 @@ const enaga_app_t *g_app = nullptr;
 float g_in[2 * ENAGA_BLOCK_FRAMES], g_out[2 * ENAGA_BLOCK_FRAMES];
 uint8_t g_leds[ENAGA_LED_COUNT][3];
 uint64_t g_blocks = 0;
-uint32_t g_drawn = 0, g_last_draw = 0;
+uint32_t g_drawn = 0, g_last_draw = 0, g_frame_ms = 1000u / ENAGA_FRAME_RATE;
 std::deque<enaga_event_t> g_transport;
 int32_t (*g_clock_control)(uint32_t, int32_t);
 
@@ -81,6 +82,14 @@ void set_up_host() {
     h.fatal = [](const char *reason) { page_fatal(reason); };
     h.text = [](uint8_t *target, int x, int y, const char *text, uint8_t grey) {
         if (target == canvas) gfx_text(x, y, text, grey);
+    };
+    h.text_scaled = [](uint8_t *target, int x, int y, const char *text, uint8_t grey, uint32_t scale) {
+        if (target == canvas && scale - 1u < ENAGA_TEXT_SCALE_MAX) gfx_text_scaled(x, y, text, grey, int(scale));
+    };
+    h.frame_rate = [](uint32_t fps) {
+        if (fps < ENAGA_FRAME_RATE || fps > ENAGA_FRAME_RATE_MAX) return int32_t(-1);
+        g_frame_ms = 1000u / fps;
+        return int32_t(0);
     };
     h.led = [](uint32_t led, uint32_t red, uint32_t green, uint32_t blue) {
         if (led >= ENAGA_LED_COUNT) return;
@@ -144,7 +153,7 @@ EXPORT(web_block) void web_block(void) {
     }
     if (g_app->update) g_app->update(g_app->context, now());
     stand_in::run_files(1);
-    if (now() - g_last_draw >= 50 || !g_drawn) {
+    if (now() - g_last_draw >= g_frame_ms || !g_drawn) {
         g_last_draw = now();
         if (g_app->draw) g_app->draw(g_app->context, canvas);
         g_drawn++;

@@ -28,6 +28,7 @@ inline int32_t read_all(const char *path, void *buffer, uint32_t max) { return h
 inline int32_t save(const char *path, const void *data, uint32_t bytes) { return host().file_save(path, data, bytes); }
 inline int32_t info(const char *path, Info &out) { return host().file_info(path, &out); }
 inline int32_t remove(const char *path) { return host().file_remove(path); }
+inline int32_t rename(const char *from, const char *to) { return host().file_rename(from, to); }   // or move; never replaces
 inline int32_t make_folder(const char *path) { return host().file_make_folder(path); }
 
 // Callbacks as a plain function and its argument...

@@ -3,7 +3,8 @@
 //
 //   AUDIO  STEP 1: 750 Hz left only, STEP 2: 1500 Hz right only, STEP 3: 750 Hz both, STEP 4: off. VALUE: level.
 //          IN L/R: input peaks over the last half second, per mille of full scale. STEP 9-14 choose the input
-//          (built-in mic, Hi-Z, dynamic mic, stereo line, mono line, USB) and B its level (LOW, NORMAL, HIGH).
+//          (built-in mic, Hi-Z, dynamic mic, stereo line, mono line, USB), B its level (LOW, NORMAL, HIGH) and C the
+//          extra gain, 0-59 dB, 1 a detent (shown as +dB).
 //   LOAD   STEP 1: SYNTH voices (saw + biquad), STEP 2: SAMPLE voices (16-bit playback streaming through an
 //          8 MiB bank in DDR), STEP 3: GRAIN voices (as SAMPLE, but each voice jumps to a random place every
 //          block). STEP 5-8: 16, 64, 128, 256 voices; VALUE: voices +-1, A: +-8. Shows the highest load in the
@@ -198,6 +199,10 @@ public:
             input_level_ = clamp(input_level_ + delta, 0, 2);
             input_result_ = enaga::system::input(input_source_, input_level_);
         }
+        if (page_ == 0 && encoder == 2) {
+            input_gain_ = clamp(input_gain_ + delta, 0, 59);
+            input_result_ = enaga::system::input_gain(float(input_gain_));
+        }
         if (page_ == 1 && (encoder == 4 || encoder == 1)) {
             voices_ = clamp(int(voices_) + delta * (encoder == 4 ? 1 : 8), 0, kMaxVoices);
             load_window_ = 0;
@@ -328,7 +333,7 @@ private:
         canvas.rect(0, 86, int(in_shown_[1] / 8), 3, 15);
         static const char *const kSources[6] = {"MIC", "HI-Z", "DYN MIC", "LINE ST", "LINE MONO", "USB"};
         static const char *const kLevels[3] = {"LOW", "NORM", "HIGH"};
-        canvas.text(0, 98, (Line() << kSources[input_source_] << " " << kLevels[input_level_]
+        canvas.text(0, 98, (Line() << kSources[input_source_] << " " << kLevels[input_level_] << " +" << input_gain_
                                    << (input_result_ ? " ERR" : "")).str());
         canvas.text(0, 110, "STEP 9-14 SRC  B LVL", 6);
     }
@@ -689,7 +694,7 @@ private:
     uint32_t midi_in_ = 0, midi_out_ = 0, midi_last_[4] = {}, sysex_bytes_ = 0, sysex_shown_ = 0;
     bool clock_on_ = false;
     uint32_t clock_last_ = 0, clock_count_ = 0;
-    int input_source_ = ENAGA_INPUT_LINE_STEREO, input_level_ = ENAGA_INPUT_NORMAL, input_result_ = 0;
+    int input_source_ = ENAGA_INPUT_LINE_STEREO, input_level_ = ENAGA_INPUT_NORMAL, input_result_ = 0, input_gain_ = 0;
     int note_pad_ = -1, note_velocity_ = 0, note_pressure_ = 0;
     uint32_t pad_raw_[15] = {}, pad_messages_ = 0, pad_messages_last_ = 0, pads_per_second_ = 0;
     int position_[5] = {};

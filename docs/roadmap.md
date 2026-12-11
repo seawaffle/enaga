@@ -88,8 +88,8 @@ smpltrek-re `docs/19-unused-chip-features.md` lists what the stock firmware neve
 - **PRUs:** the two PRUs are free while an app runs. Today only the switch to stock firmware uses them.
 - **Memory protection:** MPU2 and the megamodule's protection could keep an app from overwriting Enaga, so that every
   app fault could be recovered.
-- **USB host:** a USB keyboard or controller would go past what the stock firmware does. It needs a unit check that
-  VBUS is powered in host mode (HW-69) first.
+- **USB host:** a USB keyboard or controller would go past what the stock firmware does. But the port
+  gives no power as a host (unit session 27), so it would take a powered hub.
 - **L2 as RAM:** measured at 1-4 % faster than DDR through the cache, so it is low priority.
 
 ### 4. Hardware not yet checked on a unit
@@ -97,7 +97,6 @@ smpltrek-re `docs/19-unused-chip-features.md` lists what the stock firmware neve
 - **Not checked:** DIN MIDI, the clock and SYNC, and the battery thresholds.
 - **Unconfirmed:** three input routes, pad velocity and calibration, the LED brightness steps, and the channels'
   timing.
-- **No API:** input gain.
 
 A product app relies on all of them.
 
@@ -184,7 +183,7 @@ of streams works on a unit.
 
 - One or two unit sessions with the equipment: DIN MIDI, clock and SYNC, battery, input routes, pad calibration,
   LEDs and channel timing.
-- Input gain in the API.
+- Input gain in the API: built and heard on a unit (2026-12-11).
 
 **Exit:** hardware.md's open checks are closed, and every input and output the panel has is in docs/api.md.
 
@@ -205,7 +204,7 @@ of streams works on a unit.
 
 - **(decision)** Patch GCC to pipeline float loops. This fixes the cause of gap 1 for everyone, but it's a
   compiler project.
-- **(decision)** USB host: MIDI keyboards and controllers, and maybe USB storage.
+- **(decision)** USB host: MIDI keyboards and controllers, and maybe USB storage, all with their own power.
 - **(decision)** Memory protection: Enaga protected from apps.
 - **(decision)** Resume: keep a paused app in memory across a switch.
 - **(decision)** PRUs for apps: an interface to run small real-time programs, if a use appears.

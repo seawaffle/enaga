@@ -119,13 +119,6 @@ static const u8 *glyph(char c)
     return font[19];                      /* '?' */
 }
 
-static int scale = 1;
-
-void gfx_scale(int s)                     /* font pixels drawn as s x s blocks; the status page uses 2 */
-{
-    scale = s;
-}
-
 void gfx_art(int x, int y, const char *rows, int w, int h)
 {
     int i, j;
@@ -136,7 +129,7 @@ void gfx_art(int x, int y, const char *rows, int w, int h)
         }
 }
 
-void gfx_text(int x, int y, const char *s, u8 grey)
+void gfx_text_scaled(int x, int y, const char *s, u8 grey, int scale)   /* font pixels as scale x scale blocks */
 {
     for (; *s; s++, x += 6 * scale) {
         const u8 *g = glyph(*s);
@@ -149,6 +142,8 @@ void gfx_text(int x, int y, const char *s, u8 grey)
                             gfx_pixel(x + cx * scale + sx, y + cy * scale + sy, grey);
     }
 }
+
+void gfx_text(int x, int y, const char *s, u8 grey) { gfx_text_scaled(x, y, s, grey, 1); }
 
 void gfx_hex(int x, int y, u32 value, int digits, u8 grey)
 {

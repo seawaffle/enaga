@@ -7,7 +7,7 @@
  * display, the panel MCU link (90, B1, A0), audio, card. Before any of it Enaga sets its own cache
  * configuration (hal/cache.c) and logs the one it was handed. Then interrupts are enabled, the
  * boot policy picks an app (apps.c apps_boot) or opens the menu, and kernel_loop runs: inputs become events for the app, `update` runs every pass,
- * `draw` every 50 ms with the frame sent by EDMA (the loop keeps running while it goes out; a frame still in
+ * `draw` every 50 ms, or as often as the app asks (frame_rate), with the frame sent by EDMA (the loop keeps running while it goes out; a frame still in
  * flight delays the next draw), and the power key held one second switches the unit off. With no app
  * (none found, or one that failed) Enaga shows its own status page. Each pass feeds the watchdog (watchdog.c).
  *
@@ -462,6 +462,15 @@ static void poll_power(u32 ms)
     }
 }
 
+/* Every DRAW_MS, or sooner when the app asked for it (frame_rate) and has the screen. The extra frames give way to
+ * the card: none while a stream is running low, since a draw holds up the loop that feeds it. */
+static int draw_due(u32 ms)
+{
+    u32 since = ms - last_draw;
+    if (since >= DRAW_MS) return 1;
+    return app_current && !menu_active && since >= app_frame_ms && !files_streams_low();
+}
+
 void kernel_loop(void)
 {
     int busy, filing, marked;
@@ -501,7 +510,7 @@ void kernel_loop(void)
         if (battery_poll(ms)) shutdown_with("BATTERY EMPTY");
         kernel_stage = 4;
         busy = display_dma ? oled_dma_poll() : 0;   /* also releases the chip select after a frame */
-        if (ms - last_draw >= 50 && !busy) {        /* a frame still in flight delays the next draw */
+        if (!busy && draw_due(ms)) {                /* a frame still in flight delays the next draw */
             last_draw = ms;
             kernel_stage = 5;
             if (menu_active && !menu_status) menu_draw();
