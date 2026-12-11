@@ -3900,6 +3900,42 @@ Roadmap step 3.2's first set, the ones a stock-style effects rack needs most. Ea
   square shape; the phaser's all-pass level, a notch where two stages meet, bounded at full feedback; the flanger's
   impulse and echo; every effect the same in blocks of 17 and 64 and in place.
 
+### The library's second set: auto-wah, tape, pitch shifter, multiband, stretch player, FFT (2026-12-11)
+
+The rest of roadmap step 3.2, all block functions built by cl6x with C++ classes, tested in `tests/dsp/host.cpp`
+(`effects_2`) for what each should do, for the same output in blocks of 17 and 64, and in place.
+
+- **`AutoWah`:** a peak follower on the louder channel and a TPT state-variable filter. The cutoff is set at
+  control points every 16 samples, counted across calls as the phaser's, and held between them; the envelope
+  moves little in 16 samples and the held coefficients pipeline. The band-pass is scaled by k so it peaks at 0 dB
+  at any q: a wah's resonance shouldn't make it louder. 3,583 cycles, stereo.
+- **`Tape`:** tanh (level kept as the saturator's), then a line read before it is written at a delay wandering by
+  two sines (wow 0.6 Hz, flutter 6.3 Hz), a one-pole high cut and white hiss. Sines rather than random wander keep
+  it simple and the depth exact (the test measures 20 cents from the zero crossings). The first version put the
+  sines and the curve in one loop, which cl6x couldn't schedule (11,066 cycles); split, 6,499. The hiss takes one
+  random draw a sample, its two halves swapped for the right channel.
+- **`PitchShifter`:** the classic two taps half a window apart on one delay line, sliding at 1 - ratio a sample,
+  crossfaded with sin² and cos² so each is silent where it jumps. The tap's position is a 32-bit phase, so it wraps
+  without a branch. Good for live sound; not formant-preserving, and it smears transients as any of its kind.
+- **`MultibandCompressor`:** fourth-order Linkwitz-Riley crossovers as pairs of Butterworth biquads, through the
+  cascade function. An LR4 low-pass and high-pass sum to the second-order all-pass at their frequency, so the low
+  band goes through that all-pass at the upper crossover and all three bands line up: at ratio 1 the sum is flat
+  within 1 % (tested at six frequencies). Three compressors are most of its 18,111 cycles.
+- **`StretchPlayer`:** WSOLA over two `enaga_sample_player`s as grains, so every sample format, the interpolation
+  and the loop come from the player. A grain starts every half grain; its start may move ±192 frames to where 64
+  points (every second frame, channels summed) best match what the other grain is reading then (normalised
+  cross-correlation). The first grain starts half-way through its window at full gain, so playing starts at once.
+  The search's region is filled with the format chosen outside the loops, and the dot product keeps four sums so
+  the adds overlap: a grain's block went from 66,484 to 32,500 cycles. That block is still 6.6 %; spreading the
+  search over the blocks before it would flatten it, if an app needs that.
+- **`Fft`:** a real FFT as a complex one of half the size, then split. Radix 2, its tables (twiddles and the
+  bit-reversed order) on the heap. Two things got it from 38,567 to 20,831 cycles at 1024 points: each stage loops
+  over the twiddles or over the groups, whichever is longer, and the split loop walks k up and size / 2 - k down
+  with two restrict pointers, which cl6x then pipelines (it couldn't schedule the indexed form). The butterflies
+  are bound by loads and stores (ii 5); 64-bit loads would need cl6x-only code, which the library hasn't had.
+- **Costs** (emulator, cl6x, a block): auto-wah 3,583, tape 6,499, pitch shifter 4,661, multiband 18,111, FFT 5,373
+  (256 points) and 20,831 (1024), stretch 5,076 (32,500 in a grain's block). In `tests/apps/bench` for B1 on the unit.
+
 ### A streamed long-file player: `wav::StreamPlayer` (2026-12-08)
 
 Roadmap step 3.1's second half. The benchmark's stock-sized app streamed its 44.1 kHz file through two

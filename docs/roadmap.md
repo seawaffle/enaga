@@ -171,7 +171,8 @@ In this order (card first: decided 2026-12-07):
 2. **A wider library** first: EQ blocks, saturation and tape, phaser, flanger, auto-wah, tremolo, pan, multiband
    compression, pitch-shift and time-stretch, and an FFT. Each built with cl6x and measured with the benchmark.
    **First set built** (2026-12-08): EQ, flanger, phaser, tremolo and auto-pan, saturator (measured on
-   the unit in session 26). Still to come: tape, auto-wah, multiband compression, pitch-shift and time-stretch, FFT.
+   the unit in session 26). **Second set built** (2026-12-11): tape, auto-wah, multiband compression, a pitch
+   shifter, a stretch player (time-stretch) and an FFT, measured on the emulator; the unit's figures are next.
 3. **Background copies on EDMA for apps:** TC1 or EDMA3_1 for memory-to-memory and card-to-memory moves.
 4. **(decided 2026-12-07)** cl6x stays optional. GCC alone is a supported set-up, and the docs state its cost
    plainly (api.md, "What fits in a block").

@@ -1311,6 +1311,21 @@ voice.player.set_loop(enaga::dsp::SamplePlayer::forward, loop_start, loop_end);
 voice.player.render_add(left, right, frames, sample_.rate_for(semitones), gain * pan_l, gain * pan_r);
 ```
 
+**`StretchPlayer`** plays a `Sample` at a speed and a pitch of its own: slower without going lower, or higher
+without getting shorter. It plays overlapping grains, each faded in and out, and starts each where the sample best
+matches what the grain before it is playing (WSOLA), so sustained sounds stay smooth. Sharp attacks can sound
+doubled, more so at slow speeds; a shorter grain helps.
+
+| Member | Does |
+|---|---|
+| `start(sample, loop = false, grain_s = 0.04, out_rate = 48000)`, `start(sample, start, end, loop, grain_s = 0.04, out_rate = 48000)` | the whole sample, or frames `start` to `end`, looping between them if `loop` (the loop must join smoothly, as for `SamplePlayer`). Grains of 20-100 ms: 40 ms suits most material, longer for pads, shorter for drums |
+| `render(left, right, n, speed, rate)` | writes `n` frames (a mono sample into `left` only). `speed` and `rate` are source frames per output frame, each up to 8: `sample.rate_for(0)` for both plays it as recorded; half that `speed` takes twice as long at the same pitch; `rate_for(12)` as the `rate` is an octave up at the same length. Speed 0 holds one moment. Zeros after the end; returns the frames played |
+| `active()`, `stop()`, `position()` | whether it is playing; stop; where the playing is, in frames |
+| C: `enaga_stretch_player` (`enaga_stretch_player_start`, `enaga_stretch_player_render`); `ENAGA_STRETCH_SEEK`, `ENAGA_STRETCH_POINTS` | the same |
+
+It costs about 5,000 cycles a block for a mono sample, and about 32,500 in a block where a grain starts (one in 15
+at 40 ms), when it searches for the best match. Its state is about 2.4 KB, most of it the search's buffers.
+
 ### Voices: `VoiceAllocator`, `NoteStack`
 
 In `<enaga/dsp/voices.hpp>`: which of an app's voices plays each note. Plain C++ (no C state); the voices
@@ -1500,10 +1515,35 @@ dry signal can be mixed back. `Saturator(rate = 48000)`; `set(drive_db, bias = 0
 0-1, mix 0 (dry) to 1; `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap. It doesn't
 oversample: at high drive, the harmonics of high notes alias. Put a low-pass before it to soften that.
 
+**`AutoWah`**: a resonant filter whose cutoff follows the playing's level (a peak follower on the louder channel):
+a wah when it's a band-pass, an envelope filter when it's a low-pass. `AutoWah(rate = 48000)`; `set(sensitivity,
+low_hz, high_hz, q = 4, attack_s = 0.005, release_s = 0.1, output = AutoWah::band, mix = 1)`: sensitivity 0-1 is
+0 to 40 dB of gain on the level, so quieter playing still opens it fully; it sweeps from `low_hz` when quiet to
+`high_hz` when loud; q 0.5-20; `AutoWah::low` for the low-pass. The band-pass peaks at 0 dB whatever q, and the
+low-pass rises by q at its cutoff. `process(in_l, in_r, out_l, out_r, n)` (out may be in); `envelope()` is the
+follower's level, for a meter or to drive something else. Needs no heap.
+
+**`Tape`**: saturation, wow and flutter, a high cut and hiss. `init(rate)`; `set(drive_db, wow, flutter,
+cutoff_hz = 12000, hiss_db = -120)`: drive 0-24 dB into a tanh (a full-scale input comes out at full scale, so
+quiet sounds come up by the drive); wow and flutter 0-1, the pitch wandering slowly (0.6 Hz, up to about 20 cents)
+and quickly (6.3 Hz, up to about 15), both channels together as on one tape; the high cut 1-20 kHz; hiss -120 dB
+(none) to -30. `process(in_l, in_r, out_l, out_r, n)` (out may be in). The sound comes out about 5 ms late.
+
+**`PitchShifter`**: shifts live sound up to two octaves either way: two taps slide along a delay line at the new
+pitch, and each fades out as it jumps back and the other fades in. `init(rate)`; `set(semitones, window_ms = 50)`:
+semitones -24 to 24, fractions too; the window 20-100 ms, longer for smoother low notes and chords, shorter for
+tighter drums. `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the shifted signal: in place, a harmony
+over the dry sound; into cleared buffers, the shifted sound alone. Its delay is between half the window and the
+whole of it. It suits leads, harmonies and effects; for a sample, `StretchPlayer` sounds cleaner.
+
 C: `enaga_flanger` (`enaga_flanger_memory`, `enaga_flanger_init`, `enaga_flanger_set`, `enaga_flanger_process`),
 `enaga_phaser` (`enaga_phaser_init`, `enaga_phaser_set`, `enaga_phaser_process`; `ENAGA_PHASER_STAGES`, 12, the
 most stages), `enaga_tremolo` (`enaga_tremolo_init`, `enaga_tremolo_set`, `enaga_tremolo_process`) and
-`enaga_saturator` (`enaga_saturator_init`, `enaga_saturator_set`, `enaga_saturator_process`). The EQ's C form is
+`enaga_saturator` (`enaga_saturator_init`, `enaga_saturator_set`, `enaga_saturator_process`), `enaga_autowah`
+(`enaga_autowah_init`, `enaga_autowah_set`, `enaga_autowah_process`; `ENAGA_SVF_BAND` or `ENAGA_SVF_LOW`),
+`enaga_tape` (`enaga_tape_memory`, `enaga_tape_init`, `enaga_tape_set`, `enaga_tape_process`) and
+`enaga_pitch_shifter` (`enaga_pitch_shifter_memory`, `enaga_pitch_shifter_init`, `enaga_pitch_shifter_set`,
+`enaga_pitch_shifter_process`). The EQ's C form is
 four `enaga_biquad_design` calls and two `enaga_biquad_cascade` calls a channel.
 
 Each of these keeps its lines in one heap block; several delays or effects working together are staggered across
@@ -1541,15 +1581,54 @@ clicking, and below the ceiling the signal passes exactly. It recovers with the 
 | `latency()` | the delay in samples: the look-ahead, less one |
 | `reduction_db()` | the most gain reduction in the last `process` call, 0 or more, for a meter |
 
+**`MultibandCompressor`**: three bands split by fourth-order Linkwitz-Riley crossovers, each with its own
+compressor (stereo linked), added back. With every band at ratio 1 the output has the input's level at every
+frequency: the bands sum to an all-pass.
+
+| Member | Does |
+|---|---|
+| `MultibandCompressor(rate = 48000)` | crossovers at 200 Hz and 2 kHz, each band's compressor as `Compressor`'s defaults |
+| `set_crossovers(low_hz, high_hz)` | 20 Hz up to 0.4 of the rate, high above low |
+| `set_band(band, threshold_db, ratio, attack_s, release_s, knee_db = 6, makeup_db = 0)` | `MultibandCompressor::low`, `mid` or `high`, as `Compressor::set` |
+| `process(left, right, n)` | in place; `right` may be `nullptr` (mono) |
+| `reduction_db(band)` | a band's gain reduction now, for a meter |
+
 **`Bitcrusher`**: fewer bits and a lower sample rate, with no filtering, so it aliases; that is the sound.
 `set(bits, rate_hz, rate = 48000)` takes `bits` from 1 to 24 (2^bits levels across -1 to 1; fractions of a bit
 sweep smoothly; 24 is as good as untouched) and `rate_hz` up to the sample rate (each sample taken is held until
 the next). `process(left, right, n)` crushes a block.
 
 C: `enaga_compressor` (`enaga_compressor_init`, `enaga_compressor_set`, `enaga_compressor_process`),
+`enaga_multiband` (`enaga_multiband_init`, `enaga_multiband_set_crossovers`, `enaga_multiband_process`; its
+`band[3]` are `enaga_compressor`s),
 `enaga_limiter` (`enaga_limiter_memory`, `enaga_limiter_init`, `enaga_limiter_set`, `enaga_limiter_latency`,
 `enaga_limiter_process`) and `enaga_crusher` (`enaga_crusher_init`, `enaga_crusher_set`,
 `enaga_crusher_process`).
+
+### FFT: `Fft`
+
+`<enaga/dsp/fft.hpp>`. A real FFT of a power-of-two size from 16 to 4096, and its inverse: for a spectrum
+analyser, a tuner, or work in the frequency domain. Bin k is k × rate / size Hz.
+
+| Member | Does |
+|---|---|
+| `init(size)` | in `init()`, since its tables come from the heap; `false` if the size isn't a power of two from 16 to 4096 |
+| `forward(in, out)` | `size` samples to their spectrum, unscaled. `out[0]` is bin 0 (DC) and `out[1]` bin size / 2, both real; then `out[2k]` and `out[2k + 1]` are bin k's real and imaginary parts, k from 1 to size / 2 - 1. Out may be in |
+| `inverse(in, out)` | a spectrum laid out the same way back to samples: `inverse(forward(x))` gives `x`. Out may be in |
+| `Fft::magnitudes(spectrum, out, size)` | the size / 2 + 1 magnitudes, bins 0 to size / 2. A sine of amplitude a gives a × size / 2 at its bin, a × size / 4 through a Hann window |
+| `Fft::hann(w, n)` | a periodic Hann window, w[i] = sin²(π i / n); frames overlapped by half add to 1 |
+| `size()` | the size |
+| C: `enaga_fft` (`enaga_fft_memory`, `enaga_fft_init`, `enaga_fft_forward`, `enaga_fft_inverse`, `enaga_fft_magnitudes`), `enaga_hann_window`; `ENAGA_FFT_MIN`, `ENAGA_FFT_MAX` | the same |
+
+```cpp
+// A spectrum of the last 1024 samples, for a display: windowed, transformed, its magnitudes.
+for (int i = 0; i < 1024; i++) frame_[i] = window_[i] * recent_[i];   // window_ from Fft::hann, once
+fft_.forward(frame_, spectrum_);
+enaga::dsp::Fft::magnitudes(spectrum_, levels_, 1024);                // levels_[k]: k x 46.9 Hz
+```
+
+A 1024-point transform takes about 21,000 cycles, 4 % of a block: run it once every few blocks rather than in every
+one, or in `update` for a display.
 
 ### What fits in a block
 
@@ -1583,11 +1662,20 @@ get:
 | `Phaser`, stereo, 4 / 8 stages | 5,734 / 7,682 | 1.2 % / 1.5 % | 9,552 / 16,332 |
 | `Tremolo`, stereo | 1,422 | 0.3 % | 14,431 |
 | `Saturator`, stereo | 4,285 | 0.9 % | 23,737 |
+| `AutoWah`, stereo * | 3,583 | 0.7 % | 7,606 |
+| `Tape`, stereo * | 6,499 | 1.3 % | 38,137 |
+| `PitchShifter`, stereo * | 4,661 | 0.9 % | 14,795 |
+| `MultibandCompressor`, stereo * | 18,111 | 3.7 % | 78,065 |
+| `Fft`, 256 / 1024 points forward * | 5,373 / 20,831 | 1.1 % / 4.2 % | 20,115 / 92,120 |
+| `StretchPlayer`, mono, a block / a block that starts a grain * | 5,076 / 32,500 | 1.0 % / 6.6 % | 22,562 / 112,322 |
 | `Limiter`, stereo | 6,331 | 1.3 % | 16,138 |
 | `Bitcrusher`, stereo | 567 | 0.1 % | 5,891 |
 | `enaga_tanh_buffer` (saturation) | 1,788 | 0.4 % | 11,380 |
 | `Resampler`, 64 outputs of one channel | 12,818 | 2.6 % | 32,917 |
 | `enaga_float_to_int16` | 305 | under 0.1 % | 2,570 |
+
+\* Emulator figures (`tools/bench.py`); the unit's are to come. The emulator charges nothing for a cache miss, so
+the unit's are usually a little higher.
 
 - **The library is always cl6x's build**, whether or not you have cl6x installed. Its block functions are the
   fast path for every app.
