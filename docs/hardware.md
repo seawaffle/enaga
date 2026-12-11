@@ -888,4 +888,13 @@ and `synth`, and look at the screenshots.
     (16 runs) and B6 on build `1c22868` after the recording fix: docs/benchmark-plan.md "Session 21". Session 24 (build `1b5b26b`)
     ran B6 with the program-cache readings: docs/benchmark-plan.md "Session 24".
 
+47. **The newer app calls** (`tests/apps/basics`, unit session 27): `unit_test.py --scripts benchmark b9` renames a file,
+    measures the input's noise at six gains on three sources (it should rise with the gain) and what 20, 30 and 60 draws
+    a second cost. Then, by ear: headphones in, knob A turned from 0 to 40 dB and back while someone talks into the
+    microphone. No click, step or gap.
+
+48. **5 V on the USB port as a host** (`tests/apps/usbhost`, smpltrek-re HW-69; unit session 27): no adapter. On wall power,
+    start it, unplug the USB cable, wait for PLUG IN. `UH 5V YES` means the board powers the port when the chip asks;
+    `UH 5V NO` that it asked (`R 1`) and nothing came, so a USB keyboard would need its own power.
+
 Afterwards the official update restores the unit ("Installing and recovery").
