@@ -706,8 +706,8 @@ song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
   `underruns()` counts it, and the file goes on from the same frame when the data comes, so nothing is skipped.
 - **Interpolation:** 4-point cubic, the same as `SamplePlayer`'s, frame for frame. Below the file's own rate
   that's clean; well above it (more than an octave up), high frequencies alias, as they do in `SamplePlayer`.
-- **Cost:** about 3,500 cycles a block for a 16-bit stereo file at 44.1 kHz played at 48 kHz, 0.7 % of the block
-  (emulator; the unit's figure is to come). The `Resampler` would take about 26,000.
+- **Cost:** about 4,000 cycles a block for a 16-bit stereo file at 44.1 kHz played at 48 kHz, 0.8 % of the block,
+  reading included (unit session 26: eight of them took 7.7 %). The `Resampler` would take about 26,000.
 - **The ring:** a power of two of at least `ENAGA_STREAM_RING_MIN`, as a stream's; 256 KiB holds 1.4 s of 16-bit
   stereo at 48 kHz. Each player is one of the app's 16 streams, and holds one of its 16 files while it reads the
   header.
@@ -1634,7 +1634,7 @@ one, or in `update` for a display.
 
 A block is 64 frames, 1.33 ms: **496,000 cycles** at 372 MHz. `enaga::audio_load()` gives the share an app's
 `audio` took, and Enaga itself takes about 3 %. The figures below were measured on a unit (benchmark B1 and B3,
-`docs/benchmark-plan.md`, unit sessions 20 and 21, Enaga 0.6.0).
+`docs/benchmark-plan.md`, unit sessions 20 and 21, Enaga 0.6.0; the second set of effects and `Fft` in session 28).
 
 **Library functions,** cycles a call for one 64-frame block, the code and data already in the cache. In a real
 app the caches are colder and effects that walk delay lines cost more (the reverb took 18,451 in the workload
@@ -1662,20 +1662,17 @@ get:
 | `Phaser`, stereo, 4 / 8 stages | 5,734 / 7,682 | 1.2 % / 1.5 % | 9,552 / 16,332 |
 | `Tremolo`, stereo | 1,422 | 0.3 % | 14,431 |
 | `Saturator`, stereo | 4,285 | 0.9 % | 23,737 |
-| `AutoWah`, stereo * | 3,583 | 0.7 % | 7,606 |
-| `Tape`, stereo * | 6,499 | 1.3 % | 38,137 |
-| `PitchShifter`, stereo * | 4,661 | 0.9 % | 14,795 |
-| `MultibandCompressor`, stereo * | 18,111 | 3.7 % | 78,065 |
-| `Fft`, 256 / 1024 points forward * | 5,373 / 20,831 | 1.1 % / 4.2 % | 20,115 / 92,120 |
-| `StretchPlayer`, mono, a block / a block that starts a grain * | 5,076 / 32,500 | 1.0 % / 6.6 % | 22,562 / 112,322 |
+| `AutoWah`, stereo | 3,711 | 0.7 % | 7,647 |
+| `Tape`, stereo | 7,961 | 1.6 % | 39,369 |
+| `PitchShifter`, stereo | 6,983 | 1.4 % | 16,949 |
+| `MultibandCompressor`, stereo | 19,007 | 3.8 % | 78,177 |
+| `Fft`, 256 / 1024 points forward | 5,423 / 20,893 | 1.1 % / 4.2 % | 20,300 / 92,761 |
+| `StretchPlayer`, mono, a block / a block that starts a grain | 5,095 / 32,626 | 1.0 % / 6.6 % | 22,738 / 119,267 |
 | `Limiter`, stereo | 6,331 | 1.3 % | 16,138 |
 | `Bitcrusher`, stereo | 567 | 0.1 % | 5,891 |
 | `enaga_tanh_buffer` (saturation) | 1,788 | 0.4 % | 11,380 |
 | `Resampler`, 64 outputs of one channel | 12,818 | 2.6 % | 32,917 |
 | `enaga_float_to_int16` | 305 | under 0.1 % | 2,570 |
-
-\* Emulator figures (`tools/bench.py`); the unit's are to come. The emulator charges nothing for a cache miss, so
-the unit's are usually a little higher.
 
 - **The library is always cl6x's build**, whether or not you have cl6x installed. Its block functions are the
   fast path for every app.

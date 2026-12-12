@@ -4828,3 +4828,26 @@ Unit session 27 recorded an app whose callback takes 80 % of the block at 4.8 fr
   rate the sync was measured at.
 - **The recording's cost to `audio`:** none to speak of. At 80 % load on the unit, 60 s of recording added no overrun; TONE's
   peak went from 3.8 to 5.0 % of the block (USB audio's interrupts), its average stayed at 1.2 to 1.5 %.
+
+### Unit session 28: effects, code fetch, stream peaks, EDMA copies, faster screens (2026-12-11)
+
+Build `7fe647e`, USB audio closed while timing. Every script passed; the card had no error. Figures in
+`docs/benchmark-plan.md` ("Session 28"); api.md's table has the second set of effects' unit costs: within 5 % of the
+emulator, except `Tape` (7,961 against 6,499) and `PitchShifter` (6,983 against 4,661).
+
+- **Code fetched in sequence from L2 costs 6 cycles a fetch packet at least,** as the emulator's model predicted to
+  the tenth. So the cost of code out of L1P is now known for calls (session 25) and for straight-line code.
+- **A large app's benchmark matched the emulator** within 0.2 to 1.1 points (19.3, 21.1 and 30.6 % mean against
+  19.0, 20.9 and 29.5). Its earlier run (22.1, 24.5, 34.3) had USB audio open, on an older build. Its profile spent 9 % of
+  the CPU in the runtime's `memset`, a byte loop: 1 byte a cycle.
+- **B4's peaks above their setting are the app's own stream reads,** done after the spin, through `files_stream_read`'s
+  unpipelined copy (6 cycles a word, or a byte for a buffer that isn't word-aligned). Nothing outside the app.
+- **EDMA copies on TC1 leave the audio alone** and cost the CPU a sixth of `memcpy`'s cycles at 1 MiB, but slow its
+  own DDR use 3 to 5 times while they run. On TC0, 4 KiB transfers stopped the audio until a restart: the audio has no
+  recovery from that, which matters only if something else ever shares TC0 with it in bulk.
+- **Screens on the Connect page kept up** (`SCREEN_CHANGED`), and `enaga video` at 80 % load recorded 28.6 frames a
+  second (session 27: 4.8) with no overrun or late packet.
+- **Sync:** flashes came 42.4 to 44.4 ms after their clicks (three takes, median; 39.4 under load), against session
+  27's 35; the MP4s, already corrected by 35, measured 16 and 8 ms. Within a frame at 30 a second; `SYNC_MS` left at -35.
+- **B10's first run stopped the audio** because the brief's filter `b1` also matched `b10_dma`. Briefs name scripts
+  exactly (`b1_`).

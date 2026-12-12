@@ -397,3 +397,50 @@ Cycles a call, one run:
 - **For developers:** keep an audio path's code together, and call through as little code each block as the work
   needs. A block that calls into many functions L2 has dropped pays about 330 cycles for each, which an
   inlined or grouped loop doesn't.
+
+
+## Session 28 (2026-12-11): code fetch in sequence, the stream peaks, EDMA copies
+
+Build `7fe647e`, USB audio closed throughout. `~/smpltrek-debug/session-28/FINDINGS-session-28.md` has every figure.
+
+**B6, straight-line code,** 1,536 fetch packets, 1 to 8 instructions in parallel; cycles a fetch packet:
+
+| | 1 wide | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|
+| L1P holds it | 8.0 | 4.0 | 2.0 | 1.1 |
+| L1P empty, L2 holds it | 8.0 | 6.0 | 6.0 | 6.0 |
+| L2 empty too (DDR) | 40.8 | 40.7 | 40.8 | 40.8 |
+
+- **Code fetched in sequence from L2 takes at least 6 cycles a fetch packet,** as the manual's L2 figure and the
+  emulator's prediction (80, 60, 60, 60 in tenths, exactly). Wide code gains nothing over 2-wide until it is in L1P.
+- **From DDR: about 163 cycles a 128-byte line,** 4 packets; a data load's miss is 138.
+
+**B8, the peaks above the setting** (B4's runs that spin `audio` to a set load, twice): the peak is the app's own
+callback (its longest call is within 10 to 20 per mille of the peak in every run), and the extra is the work after
+the spin, in the longest call: about 6 per mille a playback stream read, 20 for two 16-bit recordings, 19 a `wav::StreamPlayer`. Nothing
+outside the app; no peak above 94 %. The reads are dear because `files_stream_read` copies with an unpipelined loop
+(6 cycles a word, or a byte when the app's buffer isn't word-aligned, as B4's `uint8_t` scratch buffer wasn't): 16
+streams without a spin spent 12 % of the CPU in it.
+
+- **The PC sampler aliased:** at 2,500 µs, 15/8 of a block, it only ever sampled 8 places in the block, all in the
+  spin when the spin covered them. An interval that isn't a simple fraction of 1,333.3 µs avoids that.
+
+**B10, EDMA against `memcpy`,** DDR to DDR, cycles a KiB:
+
+| | 1 KiB | 16 KiB | 128 KiB | 1 MiB |
+|---|---:|---:|---:|---:|
+| `memcpy` | 5,557 | 4,143 | 4,227 | 4,254 |
+| EDMA on TC1, trigger to completion | 2,856 | 1,687 | 1,631 | 1,626 |
+| writing back the source (L2WBAR) | 1,759 | 1,481 | 1,449 | 524 |
+| invalidating the destination (L2IBAR) | 372 | 224 | 214 | 214 |
+
+- **EDMA copies at about 229 MB/s against `memcpy`'s 87,** and costs the CPU only the cache work: 738 cycles a KiB at
+  1 MiB, a sixth of `memcpy`'s.
+- **But it slows the CPU's own DDR use while it runs:** a load missing the caches 1,433 tenths alone, 7,000 with TC1
+  copying; `memcpy` 4,222 cycles a KiB alone, 14,188 meanwhile.
+- **On TC1 it leaves the audio alone:** 1 KiB to 1 MiB transfers, 400 ms each, no missed event, underrun or overrun,
+  the longest gap between callbacks 1,343 µs against 1,333.
+- **On TC0, the audio's controller, 4 KiB transfers stopped the audio** (1 KiB was clean): one transmit underrun, no
+  missed event, and no more audio blocks until the unit was switched off and on. The same twice.
+- Registers: QUETCMAP `0x10` (queue 0 to TC0, 1 to TC1), each TC's REVID `0x40008B00` and TCCFG `0x212`; TCSTAT idle
+  `0x1900` (`0x1100` and `0x0100` once, 4 s after power-on).
