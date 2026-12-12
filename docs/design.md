@@ -4837,9 +4837,11 @@ emulator, except `Tape` (7,961 against 6,499) and `PitchShifter` (6,983 against 
 
 - **Code fetched in sequence from L2 costs 6 cycles a fetch packet at least,** as the emulator's model predicted to
   the tenth. So the cost of code out of L1P is now known for calls (session 25) and for straight-line code.
-- **A large app's benchmark matched the emulator** within 0.2 to 1.1 points (19.3, 21.1 and 30.6 % mean against
-  19.0, 20.9 and 29.5). Its earlier run (22.1, 24.5, 34.3) had USB audio open, on an older build. Its profile spent 9 % of
-  the CPU in the runtime's `memset`, a byte loop: 1 byte a cycle.
+- **A large app's benchmark matched the emulator** within 0.2 to 1.1 points (19.3, 21.1 and 30.6 % mean against 19.0,
+  20.9 and 29.5). Its earlier run (22.1, 24.5, 34.3) had USB audio open, on an older build: the emulator puts that at
+  2 to 3 points more than its own USB audio costs. Its profile, taken at 1,500 µs, aliased (8 places in the block; see
+  the benchmark plan), so its 9 % in `memset` was one place, at the callback's start; the emulator gives `memset`
+  0.4 %.
 - **B4's peaks above their setting are the app's own stream reads,** done after the spin, through `files_stream_read`'s
   unpipelined copy (6 cycles a word, or a byte for a buffer that isn't word-aligned). Nothing outside the app.
 - **EDMA copies on TC1 leave the audio alone** and cost the CPU a sixth of `memcpy`'s cycles at 1 MiB, but slow its

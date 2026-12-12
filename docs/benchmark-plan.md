@@ -419,11 +419,12 @@ Build `7fe647e`, USB audio closed throughout. `~/smpltrek-debug/session-28/FINDI
 callback (its longest call is within 10 to 20 per mille of the peak in every run), and the extra is the work after
 the spin, in the longest call: about 6 per mille a playback stream read, 20 for two 16-bit recordings, 19 a `wav::StreamPlayer`. Nothing
 outside the app; no peak above 94 %. The reads are dear because `files_stream_read` copies with an unpipelined loop
-(6 cycles a word, or a byte when the app's buffer isn't word-aligned, as B4's `uint8_t` scratch buffer wasn't): 16
-streams without a spin spent 12 % of the CPU in it.
+(6 cycles a word, or a byte when the app's buffer isn't word-aligned, as B4's `uint8_t` scratch buffer wasn't): with
+16 streams and no spin, the longest call took 103 per mille.
 
-- **The PC sampler aliased:** at 2,500 µs, 15/8 of a block, it only ever sampled 8 places in the block, all in the
-  spin when the spin covered them. An interval that isn't a simple fraction of 1,333.3 µs avoids that.
+- **The PC sampler aliased:** at 2,500 µs (15/8 of a block) and at 1,500 (9/8, the large app's profile) it only
+  ever sampled 8 places in the block, so its shares are those places, not time. In B4 every callback sample was in
+  the spin. An interval that isn't a simple fraction of 1,333.3 µs avoids that: 1,511, or the tool's default, 1,013.
 
 **B10, EDMA against `memcpy`,** DDR to DDR, cycles a KiB:
 
