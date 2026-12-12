@@ -102,6 +102,7 @@ static void poll_for(u32 ms)                  /* a pause in the MCU start messag
 enum { PAD_UP, PAD_RISING, PAD_DOWN };
 static u8 pad_state[15];
 static u16 pad_peak[15];
+static u32 pad_rise_ms[15];                   /* when the reading first crossed the press level: the press's time */
 
 /* Pad pressure, after Lofi-12 XT's (smpltrek-re XF-23). A press starts a countdown of PRESSURE_SETTLE reports (about
  * 150 ms, while the hit settles); the reading then becomes the baseline, and pressing more than PRESSURE_RISE above it
@@ -195,21 +196,26 @@ static void pressure_update(int channel, unsigned value, enaga_event_t *e)
 static void pad_press(int channel, enaga_event_t *e)
 {
     unsigned peak = pad_peak[channel] < PAD_FULL ? pad_peak[channel] : PAD_FULL;
+    u32 ms = e->ms;
     pad_state[channel] = PAD_DOWN;
     e->type = ENAGA_EVENT_PAD_PRESS;
     e->value = peak <= pad_press_level ? 1 : 1 + (int)(126u * (peak - pad_press_level) / (PAD_FULL - pad_press_level));
+    e->ms = pad_rise_ms[channel];             /* the hit, not the report after it that gave the velocity */
     deliver(e);
+    e->ms = ms;
 }
 
-static void on_pad(int channel, unsigned value)
+/* ms: when the reading arrived (uart1.c), which a busy main loop can make earlier than now. */
+static void on_pad(int channel, unsigned value, u32 ms)
 {
     enaga_event_t e;
     if (channel >= 15) { battery_reading(value); return; }   /* channel 15 is the battery (power.c) */
-    e.id = (u16)channel; e.ms = timer_ms();
+    e.id = (u16)channel; e.ms = ms;
     if (pad_state[channel] == PAD_UP && value >= pad_press_level) {
         if (remote_active) remote_release();  /* the unit's own pad takes over */
         pad_state[channel] = PAD_RISING;
         pad_peak[channel] = (u16)value;
+        pad_rise_ms[channel] = ms;
         pressure_start(channel);
     } else if (pad_state[channel] == PAD_RISING) {
         if (value > pad_peak[channel]) pad_peak[channel] = (u16)value;

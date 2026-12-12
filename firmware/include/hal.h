@@ -54,7 +54,7 @@ extern u32 oled_dma_frames, oled_dma_timeouts;
 /* MIDI DIN on UART0 (uart0.c): bytes in and out through rings, moved by its interrupt. */
 void uart0_init(void);
 void uart0_isr(void);
-int  uart0_read(u8 *byte);            /* 1 and the next received byte, or 0 when none is waiting */
+int  uart0_read(u8 *byte, u32 *ms);  /* 1 and the next received byte and when it came, or 0 when none is waiting */
 u32  uart0_tx_free(void);             /* bytes the transmit queue can take */
 int  uart0_tx_empty(void);            /* the queue is empty (its last byte at least in the transmitter) */
 int  uart0_send(const u8 *data, u32 bytes);   /* all or nothing: 0, or -1 if the queue lacks room */
@@ -64,6 +64,7 @@ void uart1_init(void);
 void uart1_send(u8 byte);
 int  uart1_poll(void);                /* parses what the MCU sent; returns 1 when a message completed */
 void uart1_irq_start(void);           /* from now on the EDMA (or, failing that, the receive interrupt) collects the bytes */
+void uart1_mark(void);               /* the audio interrupt, once a block: timing for the panel's bytes (uart1.c) */
 extern int uart1_dma_failed;          /* 1: the EDMA reception never moved, so the receive interrupt took over */
 void uart1_isr(void);
 extern u16 pad_value[16];             /* channels 0-14 pads, 15 battery; 14-bit values */
@@ -73,7 +74,7 @@ extern u32 uart1_rx_bytes;            /* bytes received, whether or not they mad
 extern u32 uart1_overruns, uart1_ring_lost;   /* receive bytes lost: in the FIFO (LSR OE), ring full */
 extern u8 uart1_rx_last;              /* the last of them */
 extern int uart1_loopback_ok;         /* 1 = the receiver self-test at set-up passed (internal loopback) */
-extern void (*pad_callback)(int channel, unsigned value);
+extern void (*pad_callback)(int channel, unsigned value, u32 ms);   /* ms: when the reading arrived */
 void led_set(u8 a, u8 b, u8 c, u8 value);
 
 void keys_init(void);

@@ -96,6 +96,8 @@ On the unit only: the emulator's card has no real timing.
 - **A fragmented card:** the same on a card filled and partly cleared, so the files aren't contiguous.
 - **Through `wav::StreamPlayer`** (added 2026-12-08): 8 files at 44.1 kHz played at 48 kHz, alone, beside 4 24-bit
   recordings, and with the callback at 80 %: the player's cost in the load, and its underruns.
+- **Input lag** (added 2026-12-12): each run's `B4 LAG` line, how long the panel's raw pad readings waited between
+  arriving and reaching the app (`event_ms()` to `on_pad`): the lateness a busy card adds to a pad hit.
 
 **Result:**
 - the number of streams the docs can promise, with ring sizes;

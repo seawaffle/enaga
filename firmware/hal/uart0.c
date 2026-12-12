@@ -34,6 +34,7 @@ u32 uart0_rx_bytes, uart0_tx_bytes, uart0_overruns, uart0_ring_lost, uart0_line_
 #define TX_RING 2048u
 #define RT_RING 16u
 static u8 rx_ring[RX_RING], tx_ring[TX_RING], rt_ring[RT_RING];
+static u32 rx_ms[RX_RING];                    /* each received byte's arrival time, ms */
 static volatile u32 rx_head, rx_tail, tx_head, tx_tail, rt_head, rt_tail;
 
 u32 irq_global_disable(void);
@@ -76,7 +77,7 @@ void uart0_isr(void)
         if (lsr & LSR_ERRORS) uart0_line_errors++;
         uart0_rx_bytes++;
         clock_midi_byte(b);                   /* MIDI clock and transport, timed here (kernel/clock.c) */
-        if (rx_head - rx_tail < RX_RING) rx_ring[rx_head++ % RX_RING] = b;
+        if (rx_head - rx_tail < RX_RING) { rx_ms[rx_head % RX_RING] = timer_ms(); rx_ring[rx_head++ % RX_RING] = b; }
         else uart0_ring_lost++;
     }
     if (lsr & LSR_OE) uart0_overruns++;
@@ -84,10 +85,11 @@ void uart0_isr(void)
     transmit();
 }
 
-int uart0_read(u8 *byte)
+int uart0_read(u8 *byte, u32 *ms)
 {
     if (rx_tail == rx_head) return 0;
     *byte = rx_ring[rx_tail % RX_RING];
+    *ms = rx_ms[rx_tail % RX_RING];
     rx_tail++;
     return 1;
 }

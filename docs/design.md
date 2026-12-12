@@ -4853,3 +4853,26 @@ emulator, except `Tape` (7,961 against 6,499) and `PitchShifter` (6,983 against 
   27's 35; the MP4s, already corrected by 35, measured 16 and 8 ms. Within a frame at 30 a second; `SYNC_MS` left at -35.
 - **B10's first run stopped the audio** because the brief's filter `b1` also matched `b10_dma`. Briefs name scripts
   exactly (`b1_`).
+
+### Input events carry their arrival time (2026-12-12)
+
+An independent feature review asked for input timing before the 1.0 freeze. An event's `ms` was the time the main
+loop read it, and the main loop can be busy for tens of milliseconds (a card read; up to a quarter of a second while
+recording, api.md "Streams"), so pad hits during card work got late, bunched times.
+
+- **Pads:** the panel's bytes come by EDMA into a ring the main loop reads (uart1.c). Now the audio interrupt notes,
+  once a block, how many bytes the channel has written and the time (`uart1_mark`: a PaRAM read and `timer_ms`). A
+  byte's time is that of the first mark that counted it, so within a block (1.33 ms) of its arrival. 512 marks
+  (680 ms) cover the 8 KiB ring. A press takes the time its reading first crossed the press level, not the next
+  report's that gives its velocity (3.8 ms later).
+- **DIN MIDI:** the receive interrupt stamps each byte; a message has its last byte's time.
+- **Not stamped:** keys and knobs (debounced in the main loop) and USB MIDI (TinyUSB's buffer, read in the main loop).
+- **For apps:** `enaga::event_ms()`, set by the SDK's event dispatch from `ms`; the C++ callbacks had no way to see
+  it. No ABI change.
+- **Tests:** `tests/test_input_timing.py`, with an app whose `update` spins 20 ms: presses and notes carry times
+  within 7 and 3 ms of the hit while the app hears of them up to 20 ms later. With read-time stamps both fail
+  (12 ms out). B4 and B8 log each run's lag (`B4 LAG`), from the panel's continuous readings, for a unit session.
+- **Not done: reading the inputs inside the card driver's waits** (`sd_wait_hook`). Pads are delivered to the app as
+  they are parsed, so that would run the app's event code in the middle of a card transfer, and an app's event may
+  itself use the card. A hit still sounds as late as the main loop is. Making it sound on time needs input that
+  `audio()` can read directly: a decision for the 1.0 interface, after the unit's lag figures.

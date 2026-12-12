@@ -35,6 +35,7 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 - **More to draw with:** `Canvas` has `line`, `frame`, `circle`, `disc` and `image`, and `text` takes a size, 1 to 8.
 - **Smoother screens:** `enaga::system::frame_rate(fps)` calls `draw` up to 60 times a second, from 20. It costs main-loop time, never the sound's, and gives way to card streams that run low.
 - **Apps built with this SDK need this Enaga or later.** On 0.6.0 they don't start (`APP ENTRY FAILED`). Apps already installed keep working.
+- **`enaga::event_ms()`: when an event happened.** In an event callback it gives the time a pad was hit or a DIN MIDI message arrived, within 1.33 ms, even when Enaga's main loop was busy with the card and delivered it later. Use it to record a performance in time. Keys, knobs and USB MIDI carry the time Enaga read them.
 - **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.
 
 - **Streams read the card in bigger, sector-aligned pieces,** up to 32 KiB. On a unit, 8 WAV files playing beside 8 recordings no longer drop out, and opened streams are ready sooner. The API reference ("Streams") now says how many streams a heavy `audio` leaves room for.
