@@ -1,27 +1,33 @@
 #include "string.h"
 #include <stdint.h>
 
-/* The few string functions FatFs and GCC's code generation need; byte loops, nothing clever, except memcpy. */
+/* The few string functions FatFs and GCC's code generation need; byte loops, nothing clever, except memcpy and
+ * memset. */
 
-/* memcpy moves words when the two addresses are equally aligned (sector buffers, rings), four at a time: about 1
- * cycle a byte against 6. A misaligned word access doesn't fault on this chip, it rounds the address down, so the
- * head and tail go by bytes. GCC doesn't use the non-aligned load for packed words, so a copy between differently
- * aligned addresses stays byte-wise. no-tree-loop-distribute-patterns keeps GCC from turning the loops into a call
- * to memcpy itself. */
+/* memcpy moves doublewords when the two addresses are equally aligned to 8 (sector buffers, rings), words when to
+ * 4, else bytes: about 0.25, 0.5 and 2 cycles a byte, from the caches. A misaligned access doesn't fault on this
+ * chip, it rounds the address down, so the head and tail go by bytes. restrict lets GCC pipeline each loop (6 cycles a
+ * byte without), and counted loops are the form it pipelines. no-tree-loop-distribute-patterns keeps GCC from turning
+ * the loops into a call to memcpy itself; no-unroll-loops keeps it from unrolling them instead (unrolled, the app
+ * runtime's copy crashes GCC 13). */
 typedef uint32_t __attribute__((may_alias)) copy_word;
-__attribute__((optimize("no-tree-loop-distribute-patterns")))
-void *memcpy(void *dst, const void *src, size_t n)
+typedef uint64_t __attribute__((may_alias)) copy_dword;
+__attribute__((optimize("no-tree-loop-distribute-patterns", "no-unroll-loops")))
+void *memcpy(void *restrict dst, const void *restrict src, size_t n)
 {
-    unsigned char *d = dst; const unsigned char *s = src;
-    if (n >= 8 && !(((uintptr_t)d ^ (uintptr_t)s) & 3)) {
+    unsigned char *restrict d = dst; const unsigned char *restrict s = src;
+    if (n >= 16 && !(((uintptr_t)d ^ (uintptr_t)s) & 7)) {
+        while ((uintptr_t)d & 7) { *d++ = *s++; n--; }
+        copy_dword *restrict dq = (copy_dword *)d; const copy_dword *restrict sq = (const copy_dword *)s;
+        size_t count = n >> 3;
+        for (size_t i = 0; i < count; i++) dq[i] = sq[i];
+        d += count << 3; s += count << 3; n &= 7;
+    } else if (n >= 8 && !(((uintptr_t)d ^ (uintptr_t)s) & 3)) {
         while ((uintptr_t)d & 3) { *d++ = *s++; n--; }
-        copy_word *dw = (copy_word *)d; const copy_word *sw = (const copy_word *)s;
-        for (; n >= 16; n -= 16, dw += 4, sw += 4) {
-            uint32_t a = sw[0], b = sw[1], c = sw[2], e = sw[3];
-            dw[0] = a; dw[1] = b; dw[2] = c; dw[3] = e;
-        }
-        for (; n >= 4; n -= 4) *dw++ = *sw++;
-        d = (unsigned char *)dw; s = (const unsigned char *)sw;
+        copy_word *restrict dw = (copy_word *)d; const copy_word *restrict sw = (const copy_word *)s;
+        size_t count = n >> 2;
+        for (size_t i = 0; i < count; i++) dw[i] = sw[i];
+        d += count << 2; s += count << 2; n &= 3;
     }
     while (n--) *d++ = *s++;
     return dst;
@@ -33,10 +39,23 @@ void *memmove(void *dst, const void *src, size_t n)
     else { d += n; s += n; while (n--) *--d = *--s; }
     return dst;
 }
+/* memset stores doublewords between a byte-wise head and tail: about 8 bytes a cycle against 1. */
+typedef uint64_t __attribute__((may_alias)) fill_dword;
+__attribute__((optimize("no-tree-loop-distribute-patterns", "no-unroll-loops")))
 void *memset(void *dst, int value, size_t n)
 {
     unsigned char *d = dst;
-    while (n--) *d++ = (unsigned char)value;
+    const unsigned char v = (unsigned char)value;
+    if (n >= 16) {
+        while ((uintptr_t)d & 7) { *d++ = v; n--; }
+        const uint32_t w = v * 0x01010101u;
+        const uint64_t q = (uint64_t)w << 32 | w;
+        fill_dword *dq = (fill_dword *)d;
+        size_t count = n >> 3;
+        for (size_t i = 0; i < count; i++) dq[i] = q;
+        d += count << 3; n &= 7;
+    }
+    while (n--) *d++ = v;
     return dst;
 }
 int memcmp(const void *a, const void *b, size_t n)

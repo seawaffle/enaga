@@ -2,7 +2,7 @@ Draft notes for the release after 0.6.0, kept as changes land (docs/design.md, "
 At the release, rename this file to the tag (`v0.x.y.md`), which `release.yml` publishes, write its opening, and start
 a new `next.md`. GitHub shows a release's line breaks as written: the published file has one line per paragraph.
 
-**What has been tested on a unit.** The USB recording fix (unit session 24), the recordings in bigger pieces (session 21) and the filters in place (session 20).
+**What has been tested on a unit.** The USB recording fix (unit session 24), the recordings in bigger pieces (session 21) and the filters in place (session 20). The faster `memset` and `memcpy` are not yet.
 
 ## For users
 
@@ -35,6 +35,7 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 - **More to draw with:** `Canvas` has `line`, `frame`, `circle`, `disc` and `image`, and `text` takes a size, 1 to 8.
 - **Smoother screens:** `enaga::system::frame_rate(fps)` calls `draw` up to 60 times a second, from 20. It costs main-loop time, never the sound's, and gives way to card streams that run low.
 - **Apps built with this SDK need this Enaga or later.** On 0.6.0 they don't start (`APP ENTRY FAILED`). Apps already installed keep working.
+- **`memset` and `memcpy` are faster,** and so are stream reads and writes, which copy through `memcpy` now: `memset` stores 8 bytes a cycle (from 1), `memcpy` copies 8 at a time between addresses equally aligned to 8 and about three times faster between differently aligned ones. Zeroing a buffer (`float buf[64] = {}` becomes a `memset` call) is about five times faster, reading a stream into a buffer that isn't 4-byte aligned about three times. Nothing to change in your code; rebuild to get the new `memset` and `memcpy`.
 - **What fits in a block** (API reference, DSP library): what each library function and a whole stock-sized app cost on a unit, what your own loops cost built by GCC rather than cl6x, and how to lay out code and buffers for the caches.
 
 - **Streams read the card in bigger, sector-aligned pieces,** up to 32 KiB. On a unit, 8 WAV files playing beside 8 recordings no longer drop out, and opened streams are ready sooner. The API reference ("Streams") now says how many streams a heavy `audio` leaves room for.

@@ -127,27 +127,33 @@ void *malloc(size_t bytes) { return heap_alloc(bytes); }
 void free(void *pointer) { heap_free(pointer); }
 
 // GCC emits calls to these for struct copies and initialisers even when freestanding.
-// memcpy moves words when the two addresses are equally aligned, four at a time: about 1 cycle a byte against 6.
-// A misaligned word access doesn't fault on this chip, it rounds the address down, so the head and tail go by
-// bytes; between differently aligned addresses the copy stays byte-wise. no-tree-loop-distribute-patterns keeps
-// GCC from turning the loops into a call to memcpy itself. The firmware's copy (firmware/hal/libc_min.c) is the
-// same.
+// memcpy moves doublewords when the two addresses are equally aligned to 8, words when to 4, else bytes: about 0.25,
+// 0.5 and 2 cycles a byte, from the caches. A misaligned access doesn't fault on this chip, it rounds the address
+// down, so the head and tail go by bytes. __restrict lets GCC pipeline each loop (6 cycles a byte without), and
+// counted loops are the form it pipelines. no-tree-loop-distribute-patterns keeps GCC from turning the loops into a
+// call to memcpy itself; no-unroll-loops keeps -funroll-loops off them (unrolled, this copy crashes GCC 13). The
+// firmware's copy (firmware/hal/libc_min.c) is the same.
 typedef uint32_t __attribute__((may_alias)) copy_word;
-__attribute__((optimize("no-tree-loop-distribute-patterns")))
-void *memcpy(void *destination, const void *source, size_t bytes) {
-    auto *d = static_cast<unsigned char *>(destination);
-    auto *s = static_cast<const unsigned char *>(source);
-    if (bytes >= 8 && !((reinterpret_cast<uintptr_t>(d) ^ reinterpret_cast<uintptr_t>(s)) & 3)) {
+typedef uint64_t __attribute__((may_alias)) copy_dword;
+__attribute__((optimize("no-tree-loop-distribute-patterns", "no-unroll-loops")))
+void *memcpy(void *__restrict destination, const void *__restrict source, size_t bytes) {
+    auto *__restrict d = static_cast<unsigned char *>(destination);
+    auto *__restrict s = static_cast<const unsigned char *>(source);
+    const auto apart = reinterpret_cast<uintptr_t>(d) ^ reinterpret_cast<uintptr_t>(s);
+    if (bytes >= 16 && !(apart & 7)) {
+        while (reinterpret_cast<uintptr_t>(d) & 7) { *d++ = *s++; --bytes; }
+        auto *__restrict dq = reinterpret_cast<copy_dword *>(d);
+        auto *__restrict sq = reinterpret_cast<const copy_dword *>(s);
+        const size_t count = bytes >> 3;
+        for (size_t i = 0; i < count; i++) dq[i] = sq[i];
+        d += count << 3; s += count << 3; bytes &= 7;
+    } else if (bytes >= 8 && !(apart & 3)) {
         while (reinterpret_cast<uintptr_t>(d) & 3) { *d++ = *s++; --bytes; }
-        auto *dw = reinterpret_cast<copy_word *>(d);
-        auto *sw = reinterpret_cast<const copy_word *>(s);
-        for (; bytes >= 16; bytes -= 16, dw += 4, sw += 4) {
-            uint32_t a = sw[0], b = sw[1], c = sw[2], e = sw[3];
-            dw[0] = a; dw[1] = b; dw[2] = c; dw[3] = e;
-        }
-        for (; bytes >= 4; bytes -= 4) *dw++ = *sw++;
-        d = reinterpret_cast<unsigned char *>(dw);
-        s = reinterpret_cast<const unsigned char *>(sw);
+        auto *__restrict dw = reinterpret_cast<copy_word *>(d);
+        auto *__restrict sw = reinterpret_cast<const copy_word *>(s);
+        const size_t count = bytes >> 2;
+        for (size_t i = 0; i < count; i++) dw[i] = sw[i];
+        d += count << 2; s += count << 2; bytes &= 3;
     }
     while (bytes--) *d++ = *s++;
     return destination;
@@ -159,9 +165,23 @@ void *memmove(void *destination, const void *source, size_t bytes) {
     else { d += bytes; s += bytes; while (bytes--) *--d = *--s; }
     return destination;
 }
+// memset stores doublewords between a byte-wise head and tail: about 8 bytes a cycle against 1. Apps zero buffers
+// with it every block: GCC turns `float buf[64] = {}` into a call.
+typedef uint64_t __attribute__((may_alias)) fill_dword;
+__attribute__((optimize("no-tree-loop-distribute-patterns", "no-unroll-loops")))
 void *memset(void *destination, int value, size_t bytes) {
     auto *d = static_cast<unsigned char *>(destination);
-    while (bytes--) *d++ = static_cast<unsigned char>(value);
+    const auto v = static_cast<unsigned char>(value);
+    if (bytes >= 16) {
+        while (reinterpret_cast<uintptr_t>(d) & 7) { *d++ = v; --bytes; }
+        const uint32_t w = v * 0x01010101u;
+        const uint64_t q = uint64_t(w) << 32 | w;
+        auto *dq = reinterpret_cast<fill_dword *>(d);
+        const size_t count = bytes >> 3;
+        for (size_t i = 0; i < count; i++) dq[i] = q;
+        d += count << 3; bytes &= 7;
+    }
+    while (bytes--) *d++ = v;
     return destination;
 }
 int memcmp(const void *a, const void *b, size_t bytes) {
