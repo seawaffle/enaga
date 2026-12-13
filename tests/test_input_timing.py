@@ -54,6 +54,32 @@ class InputTiming(unittest.TestCase):
                 late.append(heard - when)
             self.assertGreater(max(late), 8, (hits, got))               # the app heard of some well after
 
+    def test_presses_keep_their_times_after_a_long_stall(self):
+        """A main loop away longer than the panel's DMA ring lasts (8 KiB, about 680 ms of readings) loses bytes; the
+        presses after it must still carry their own times, not ones a ring earlier (unit session 29)."""
+        from emulate import Emulation
+        with Emulation(HERE / "apps" / "padtime") as emu:
+            emu.cpu.panel_stream(True)
+            self.assertIsNone(emu.run(BOOT + 700 * MS)["error"])               # the app running, its updates too
+            emu.key(19, True)                                               # F1: the next update() spins 1 s
+            self.assertIsNone(emu.run(60 * MS)["error"])                       # past a 20 ms update: keys are read between
+            emu.key(19, False)
+            self.assertIsNone(emu.run(1200 * MS)["error"])
+            self.assertGreater(emu.word("uart1_ring_lost"), 0, "the stall should lap the DMA ring")
+            hits = []
+            for i in range(4):
+                self.assertIsNone(emu.run((40 + 7 * i) * MS // 10)["error"])
+                hits.append(enaga_ms(emu))
+                emu.cpu.panel_level(i, 3000)
+                self.assertIsNone(emu.run(60 * MS)["error"])
+                emu.cpu.panel_level(i, 0)
+            self.assertIsNone(emu.run(60 * MS)["error"])
+            got = self.reports(emu, "PT")[-4:]
+            self.assertEqual(len(got), 4, emu.log())
+            for hit, (when, heard) in zip(hits, got):
+                self.assertGreaterEqual(when - hit, -1, (hits, got))
+                self.assertLessEqual(when - hit, 7, (hits, got))
+
     def test_a_din_note_keeps_the_time_it_came(self):
         from emulate import Emulation
         with Emulation(HERE / "apps" / "padtime") as emu:

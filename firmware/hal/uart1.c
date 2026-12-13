@@ -135,7 +135,7 @@ static u32 dma_stuck_since;                    /* wall_cycles when bytes were fi
 #define MARKS 512u                              /* 512 audio blocks, 680 ms */
 static volatile u32 mark_bytes[MARKS], mark_ms[MARKS];   /* bytes the channel had written in all, and when */
 static volatile u32 mark_head;                 /* marks made; written by the audio interrupt only */
-static u32 mark_offset, mark_total;            /* the audio interrupt's: the last destination offset, bytes in all */
+static volatile u32 mark_offset, mark_total;   /* the audio interrupt's: the last destination offset, bytes in all */
 static u32 mark_tail;                          /* uart1_poll's: the first mark that may not have counted taken_total */
 static u32 taken_total;                        /* bytes taken from dma_ring in all */
 
@@ -226,7 +226,21 @@ static void dma_take(u32 from, u32 to)         /* dma_ring[from, to) into the ri
 
 static void dma_poll(void)
 {
-    u32 head = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING, lsr;
+    u32 head, marks, total, offset, written, lsr;
+    do {                                       /* the channel's offset and the last mark's, with no mark between */
+        marks = mark_head;
+        total = mark_total;
+        offset = mark_offset;
+        head = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING;
+    } while (marks != mark_head);
+    if (dma_on) {
+        /* Bytes the channel has written in all, less those waiting: the count of the first waiting byte. If the main
+         * loop was away longer than the ring lasts (680 ms of panel readings), the channel wrote over bytes nobody
+         * read, and taken_total would stay that far behind: every later byte would take the time of a mark a ring
+         * earlier (unit session 29: 682 ms from then on). */
+        written = total + (head - offset) % DMA_RING - (head - dma_tail) % DMA_RING;
+        if (written - taken_total - 1 < 0x80000000u) { uart1_ring_lost += written - taken_total; taken_total = written; }
+    }
     if (head != dma_tail) {
         if (head < dma_tail) {                 /* round the end */
             dma_take(dma_tail, DMA_RING);
