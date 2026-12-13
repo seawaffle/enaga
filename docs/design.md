@@ -4853,3 +4853,21 @@ emulator, except `Tape` (7,961 against 6,499) and `PitchShifter` (6,983 against 
   27's 35; the MP4s, already corrected by 35, measured 16 and 8 ms. Within a frame at 30 a second; `SYNC_MS` left at -35.
 - **B10's first run stopped the audio** because the brief's filter `b1` also matched `b10_dma`. Briefs name scripts
   exactly (`b1_`).
+
+### Faster `memset` and `memcpy` (2026-12-11)
+
+Unit session 28 found B4's stream reads costing about 6 per mille of the block each, through `files_stream_read`'s
+own copy loop, which GCC didn't pipeline (6 cycles a word, or a byte for a buffer not word-aligned). The runtime's
+`memset` was a byte loop too. (The session's 9 % of a large app's time in `memset` was an aliased profile; the
+emulator gives it 0.4 % of the block, so that app gains little.)
+
+- **`memset`** (firmware and app runtime) stores doublewords between a byte-wise head and tail, a pipelined loop of
+  one `STDW` a cycle.
+- **`memcpy`** copies doublewords when the two addresses are equally aligned to 8, words when to 4, else bytes. Its
+  parameters are `restrict` and its loops counted: GCC pipelines them only so (without `restrict` it can't move a
+  load ahead of the store before it). `no-unroll-loops` on both, since the runtime is built with `-funroll-loops`
+  and GCC 13.3 crashed unrolling this `memcpy`.
+- **Stream reads and writes** go through `memcpy`; `copy_bytes` is gone.
+- **On the emulator,** 512 bytes: `memcpy` 180 cycles aligned to 8 (340 before), 321 to 4 (340), 1,068 misaligned
+  (3,611); `memset` 111 (527). `tests/test_memcpy.py` now checks `memset` too, and the misaligned speed. Not yet
+  measured on a unit.

@@ -1,5 +1,6 @@
 #include "kernel.h"
 #include "ff.h"
+#include "string.h"
 
 /* The file service for apps (docs/design.md "Files"; the app's view is in include/enaga/abi.h).
  *
@@ -825,17 +826,6 @@ int32_t files_stream_create(const char *path, uint32_t reserve, void *ring, uint
     return i;
 }
 
-static void copy_bytes(u8 *dst, const u8 *src, u32 n)
-{
-    if (!(((u32)dst | (u32)src | n) & 3)) {
-        u32 *d = (u32 *)dst;
-        const u32 *s = (const u32 *)src;
-        for (n >>= 2; n; n--) *d++ = *s++;
-    } else {
-        while (n--) *dst++ = *src++;
-    }
-}
-
 uint32_t files_stream_read(int32_t id, void *out, uint32_t bytes)
 {
     stream_t *s = stream(id);
@@ -845,8 +835,8 @@ uint32_t files_stream_read(int32_t id, void *out, uint32_t bytes)
     if (n > bytes) n = bytes;
     at = s->out & s->mask;
     first = n < s->mask + 1 - at ? n : s->mask + 1 - at;
-    copy_bytes(out, s->ring + at, first);
-    copy_bytes((u8 *)out + first, s->ring, n - first);
+    memcpy(out, s->ring + at, first);
+    memcpy((u8 *)out + first, s->ring, n - first);
     s->out += n;
     if (n < bytes && !s->eof) s->underruns++;
     return n;
@@ -861,8 +851,8 @@ uint32_t files_stream_write(int32_t id, const void *data, uint32_t bytes)
     if (n > bytes) n = bytes;
     at = s->in & s->mask;
     first = n < s->mask + 1 - at ? n : s->mask + 1 - at;
-    copy_bytes(s->ring + at, data, first);
-    copy_bytes(s->ring, (const u8 *)data + first, n - first);
+    memcpy(s->ring + at, data, first);
+    memcpy(s->ring, (const u8 *)data + first, n - first);
     s->in += n;
     if (n < bytes) s->underruns++;
     return n;

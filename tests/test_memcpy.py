@@ -1,8 +1,9 @@
-"""memcpy on the emulator's C674x: the firmware's (firmware/hal/libc_min.c) and the app runtime's
+"""memcpy and memset on the emulator's C674x: the firmware's (firmware/hal/libc_min.c) and the app runtime's
 (runtime/runtime.cpp), called directly. Every source and destination offset 0-7 against lengths 0-40 and a few
 long ones: the bytes copied, nothing around them touched, the destination returned. A misaligned word access
 doesn't fault on this chip but rounds the address down, so a wrong head or tail shows as wrong bytes here. Also
-the speed: 512 aligned bytes in under 1,000 cycles (6 cycles a byte as a byte loop).
+the speed: 512 bytes aligned in under 400 cycles, misaligned in under 1,300 (6 cycles a byte as an unpipelined
+loop). memset likewise, each value's low byte only: 512 aligned bytes in under 200 cycles (1 a byte as a byte loop).
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest discover -s tests -p test_memcpy.py -v
 """
@@ -42,7 +43,8 @@ class Memcpy(unittest.TestCase):
                       "runtime": build_app.build(HERE / "apps" / "memcpy", WORK / "memcpy-runtime")["elf"]}
 
     def call(self, cpu, function, destination, source, length):
-        """memcpy(destination, source, length): its return value and the cycles it took."""
+        """memcpy(destination, source, length), or memset(destination, value, length) with the value as source: its
+        return value and the cycles it took."""
         cpu.reset(function)
         cpu.set_register("a4", destination)
         cpu.set_register("b4", source)
@@ -73,7 +75,21 @@ class Memcpy(unittest.TestCase):
                         self.assertEqual(got, want, f"{name}: length {length}, source +{s}, destination +{d}")
             cpu.write(DESTINATION, bytes(512))
             _, cycles = self.call(cpu, function, DESTINATION, SOURCE, 512)
-            self.assertLess(cycles, 1000, f"{name}: 512 aligned bytes in {cycles} cycles")
+            self.assertLess(cycles, 400, f"{name}: 512 aligned bytes in {cycles} cycles")
+            _, cycles = self.call(cpu, function, DESTINATION, SOURCE + 1, 512)
+            self.assertLess(cycles, 1300, f"{name}: 512 misaligned bytes in {cycles} cycles")
+
+            fill = build_app.symbols(elf)["memset"]
+            for length in LENGTHS:
+                for d in range(8):
+                    cpu.write(DESTINATION, b"\xEE" * 0x1100)
+                    returned, _ = self.call(cpu, fill, DESTINATION + 8 + d, 0x1A5 + length, length)
+                    self.assertEqual(returned, DESTINATION + 8 + d)
+                    got = cpu.read(DESTINATION, 0x1100)
+                    want = b"\xEE" * (8 + d) + bytes([(0xA5 + length) & 0xFF]) * length + b"\xEE" * (0x1100 - 8 - d - length)
+                    self.assertEqual(got, want, f"{name} memset: length {length}, destination +{d}")
+            _, cycles = self.call(cpu, fill, DESTINATION, 0, 512)
+            self.assertLess(cycles, 200, f"{name} memset: 512 aligned bytes in {cycles} cycles")
 
     def test_firmware(self):
         self.check_image("firmware")
