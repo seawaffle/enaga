@@ -4869,8 +4869,13 @@ emulator gives it 0.4 % of the block, so that app gains little.)
   and GCC 13.3 crashed unrolling this `memcpy`.
 - **Stream reads and writes** go through `memcpy`; `copy_bytes` is gone.
 - **On the emulator,** 512 bytes: `memcpy` 180 cycles aligned to 8 (340 before), 321 to 4 (340), 1,068 misaligned
-  (3,611); `memset` 111 (527). `tests/test_memcpy.py` now checks `memset` too, and the misaligned speed. Not yet
-  measured on a unit.
+  (3,611); `memset` 111 (527). `tests/test_memcpy.py` now checks `memset` too, and the misaligned speed.
+- **On a unit (session 29):** copies from DDR to DDR about 20 % faster (3,280 to 3,919 cycles a KiB, from 4,170 to
+  4,570); B4's 16 streams with no spin 85 per mille, from 103. With the destination not in L1D (it was only written,
+  and L1D doesn't allocate on a write), 512 bytes took 422 cycles aligned to 8, 494 to 4, 3,100 misaligned and 414 for
+  `memset`: each store goes to L2 at about 6.5 cycles, so the width of the stores is what counts. `memset` was 512
+  byte stores before (about 3,100), so 7 times faster. The misaligned path still stores bytes and gained nothing on
+  the unit; one that loads and stores whole words, shifting the bytes into place, would.
 
 ### Input events carry their arrival time (2026-12-12)
 
@@ -4894,3 +4899,9 @@ recording, api.md "Streams"), so pad hits during card work got late, bunched tim
   they are parsed, so that would run the app's event code in the middle of a card transfer, and an app's event may
   itself use the card. A hit still sounds as late as the main loop is. Making it sound on time needs input that
   `audio()` can read directly: a decision for the 1.0 interface, after the unit's lag figures.
+- **Unit session 29:** in B4's first five runs a reading waited 0.3 to 9.6 ms on average and at most as long as the
+  run's longest main-loop gap: 390 ms in a run with recordings. From run 6 every reading was 682 ms late: that run's
+  streams took 1.3 s to open, the main loop was away longer than the 8 KiB ring lasts, the channel wrote over unread
+  bytes and `taken_total` stayed a ring behind for good. `dma_poll` now works out the count from the channel's offset
+  and the last mark's, and counts bytes written over as lost (`uart1_ring_lost`); `test_input_timing.py` stalls the
+  app for a second and failed by 647 ms before the fix. The lag figures with the fix are for the next session.

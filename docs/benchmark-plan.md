@@ -447,3 +447,28 @@ outside the app; no peak above 94 %. The reads are dear because `files_stream_re
   missed event, and no more audio blocks until the unit was switched off and on. The same twice.
 - Registers: QUETCMAP `0x10` (queue 0 to TC0, 1 to TC1), each TC's REVID `0x40008B00` and TCCFG `0x212`; TCSTAT idle
   `0x1900` (`0x1100` and `0x0100` once, 4 s after power-on).
+
+## Session 29 (2026-12-13): memcpy and memset, input lag, the large app's peaks, the stopped audio
+
+A session build (`6cceeaa`: main with the faster `memset` and `memcpy` and the input times, plus test pieces), USB
+audio closed throughout. `~/smpltrek-debug/session-29/FINDINGS-session-29.md` has every figure.
+
+- **`memcpy` and `memset`:** see design.md, "Faster `memset` and `memcpy`". B6's new figures (512 bytes, cycles):
+  `mc512_a8` 422, `mc512_a4` 494, `mc512_mis` 3,100, `ms512` 414; the emulator gives 193, 269, 1,079 and 123, as it
+  doesn't charge a store that misses L1D. B1 unchanged (within 2 %, `stretch_worst` 5 % less with GCC).
+- **B8:** each run's longest call 10 to 18 per mille less than in session 28, peaks 10 to 40 less, the overloaded
+  runs (4 recordings of 24 bits beside 8 streams) losing about a fifth fewer frames. The longest gap between
+  `update()` calls in the runs that record was about 400 ms, twice session 28's: not explained (the recordings were new
+  files this time). Two passes next time would say.
+- **Input lag** (`B4 LAG`): runs 1 to 5 good, run 6 on wrong by a ring (design.md, "Input events carry their arrival
+  time"); fixed since, not measured again yet.
+- **The large app's BENCH,** with every block's cost counted in steps of 2,048 cycles and the 20 slowest kept
+  (`ceremony-blocks.json`): mean 19.5, 21.4, 30.5 % (session 28: 19.3, 21.1, 30.6). STRES's peaks are many blocks,
+  about 60 of 12,746 over 37.6 %, and 15 of its 16 slowest fall on a 50 ms grid, the screen's rate: perhaps the
+  screen's EDMA transfer slowing the CPU's DDR loads, as B10's copies do (not tested). DEFLT's and FX's slowest blocks
+  come as a case changes, outside BENCH's measured bars.
+- **B10:** as session 28 (EDMA 1,624 cycles a KiB at 1 MiB, `memcpy` 3,402 now). TC1's TCSTAT steps once a transfer
+  (`0x1900`, `0x100`, `0x900`, `0x1100`, `0x1900`), as the emulator has it. When 4 KiB transfers on TC0 stopped the
+  audio, EDMA held no audio event and had missed none (ER and EMR bits 0 and 1 clear) and McASP0's XSTAT and RSTAT
+  read `0x50` (XDATA and RDATA clear): the McASP stopped asking, after one transmit underrun. Recovering would mean
+  restarting the McASP when blocks stop; `audio.c` doesn't.
