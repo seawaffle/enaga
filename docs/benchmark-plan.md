@@ -469,6 +469,7 @@ audio closed throughout. `~/smpltrek-debug/session-29/FINDINGS-session-29.md` ha
   come as a case changes, outside BENCH's measured bars.
 - **B10:** as session 28 (EDMA 1,624 cycles a KiB at 1 MiB, `memcpy` 3,402 now). TC1's TCSTAT steps once a transfer
   (`0x1900`, `0x100`, `0x900`, `0x1100`, `0x1900`), as the emulator has it. When 4 KiB transfers on TC0 stopped the
-  audio, EDMA held no audio event and had missed none (ER and EMR bits 0 and 1 clear) and McASP0's XSTAT and RSTAT
-  read `0x50` (XDATA and RDATA clear): the McASP stopped asking, after one transmit underrun. Recovering would mean
-  restarting the McASP when blocks stop; `audio.c` doesn't.
+  audio, EDMA held no audio event and had missed none (ER and EMR bits 0 and 1 clear). Receiving went on (its PaRAM
+  set still moved); the transmitter had stopped asking (XSTAT `0x50`, XDATA clear; its PaRAM set still) after one
+  underrun, and the audio interrupt comes from the transmit completion. Recovering would mean restarting the McASP's
+  transmitter when blocks stop; `audio.c` doesn't.
