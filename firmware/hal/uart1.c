@@ -21,7 +21,14 @@
  * the cache). So the panel's 4,200 messages a second wake the CPU not at all. A main loop held up for more than the
  * ring's 650 ms loses the oldest bytes unseen (the parser resynchronises at the next status byte). If bytes wait in
  * the FIFO while the ring doesn't move for 5 ms (the event never came: not seen on the emulator, untried on a unit),
- * it goes back to the interrupt at trigger 8 and says so in uart1_dma_failed, which the kernel logs. */
+ * it goes back to the interrupt at trigger 8 and says so in uart1_dma_failed, which the kernel logs.
+ *
+ * Arrival times: a message's time is when its bytes came, not when uart1_poll got to them, which a busy main loop
+ * (the card, a slow draw) can put tens of milliseconds later. With the EDMA, the audio interrupt calls uart1_mark
+ * once a block: how many bytes the channel had written by then, and the time. A byte's time is that of the first
+ * mark that counted it: up to a block (1.33 ms) after it came. The marks cover 680 ms, more than dma_ring; a byte
+ * older than every mark gets the oldest mark's time, and one no mark has counted yet the time now. Through the
+ * interrupt (or polling, before it), a byte's time is when it was drained from the FIFO. */
 #define UART_RBR  0x00
 #define UART_THR  0x00
 #define UART_IER  0x04
@@ -48,7 +55,7 @@ u32 uart1_ring_lost;                     /* bytes dropped because the ring was f
 u8 uart1_rx_last;
 int uart1_dma_failed;                    /* 1: the EDMA reception never moved, so the receive interrupt took over */
 int uart1_loopback_ok;                   /* the receiver self-test at set-up: a byte sent in internal loopback came back */
-void (*pad_callback)(int channel, unsigned value);
+void (*pad_callback)(int channel, unsigned value, u32 ms);
 static int loopback_test(void);
 
 void uart1_init(void)
@@ -103,9 +110,11 @@ void uart1_send(u8 byte)
  * 15 battery); `A1` + six bytes = MCU information (bytes 3-5 shown as the MCU version). */
 static u8 msg[8];
 static unsigned msg_len, msg_need;
+static u32 msg_ms;                              /* the arrival time of the message's last byte so far */
 
 #define RING 1024u                              /* bytes: about 80 ms of the MCU's traffic */
 static u8 ring[RING];
+static u32 ring_ms[RING];                       /* each byte's arrival time, ms */
 static volatile u32 ring_head, ring_tail;      /* head: written by the receiver; tail: by uart1_poll */
 static int irq_on;
 
@@ -123,13 +132,20 @@ static u32 dma_tail;                           /* the next byte of dma_ring to t
 static int dma_on;
 static u32 dma_stuck_since;                    /* wall_cycles when bytes were first seen waiting, the ring still; 0: not */
 
+#define MARKS 512u                              /* 512 audio blocks, 680 ms */
+static volatile u32 mark_bytes[MARKS], mark_ms[MARKS];   /* bytes the channel had written in all, and when */
+static volatile u32 mark_head;                 /* marks made; written by the audio interrupt only */
+static volatile u32 mark_offset, mark_total;   /* the audio interrupt's: the last destination offset, bytes in all */
+static u32 mark_tail;                          /* uart1_poll's: the first mark that may not have counted taken_total */
+static u32 taken_total;                        /* bytes taken from dma_ring in all */
+
 static void drain(void)                        /* the FIFO into the ring */
 {
     u32 lsr;
     while ((lsr = REG32(UART1 + UART_LSR)) & LSR_DR) {
         u8 b = (u8)REG32(UART1 + UART_RBR);
         if (lsr & LSR_OE) uart1_overruns++;
-        if (ring_head - ring_tail < RING) ring[ring_head++ % RING] = b;
+        if (ring_head - ring_tail < RING) { ring_ms[ring_head % RING] = timer_ms(); ring[ring_head++ % RING] = b; }
         else uart1_ring_lost++;
     }
     if (lsr & LSR_OE) uart1_overruns++;
@@ -168,6 +184,8 @@ void uart1_irq_start(void)                     /* call with interrupts off; the 
     REG32(EDMA_S1_EESR) = 1u << DMA_EVENT;
     dma_tail = 0;
     dma_stuck_since = 0;
+    mark_offset = mark_total = taken_total = 0;
+    mark_tail = mark_head;
     dma_on = 1;
     drain();                                   /* the FIFO empty, then DMA mode at once (a byte takes 21.5 us), so the */
     REG32(UART1 + UART_FCR) = 0x09;            /* first level rise is the event's: FIFO on, DMAMODE1, trigger 1 */
@@ -175,18 +193,54 @@ void uart1_irq_start(void)                     /* call with interrupts off; the 
                                                   1 at every boot): those bytes were lost before anyone listened */
 }
 
+void uart1_mark(void)                          /* the audio interrupt, once a block */
+{
+    u32 offset, n;
+    if (!dma_on) return;
+    offset = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING;
+    mark_total += (offset - mark_offset) % DMA_RING;   /* DMA_RING a power of two: right across the wrap */
+    mark_offset = offset;
+    n = mark_head % MARKS;
+    mark_bytes[n] = mark_total;
+    mark_ms[n] = timer_ms();
+    mark_head++;                               /* last: uart1_poll reads a mark only below mark_head */
+}
+
+static u32 arrival_ms(void)                    /* of the byte taken_total counts next */
+{
+    u32 head = mark_head;
+    if (head - mark_tail > MARKS - 1) mark_tail = head - (MARKS - 1);   /* the older ones are overwritten */
+    /* past every mark with mark_bytes <= taken_total (unsigned, so it holds across the wrap) */
+    while (mark_tail != head && mark_bytes[mark_tail % MARKS] - taken_total - 1 >= 0x80000000u) mark_tail++;
+    return mark_tail != head ? mark_ms[mark_tail % MARKS] : timer_ms();
+}
+
 static void dma_take(u32 from, u32 to)         /* dma_ring[from, to) into the ring */
 {
     cache_inv(dma_ring + from, to - from);
-    for (; from < to; from++) {
-        if (ring_head - ring_tail < RING) ring[ring_head++ % RING] = dma_ring[from];
+    for (; from < to; from++, taken_total++) {
+        if (ring_head - ring_tail < RING) { ring_ms[ring_head % RING] = arrival_ms(); ring[ring_head++ % RING] = dma_ring[from]; }
         else uart1_ring_lost++;
     }
 }
 
 static void dma_poll(void)
 {
-    u32 head = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING, lsr;
+    u32 head, marks, total, offset, written, lsr;
+    do {                                       /* the channel's offset and the last mark's, with no mark between */
+        marks = mark_head;
+        total = mark_total;
+        offset = mark_offset;
+        head = (REG32(PARAM(DMA_EVENT) + 0x0C) - (u32)dma_ring) % DMA_RING;
+    } while (marks != mark_head);
+    if (dma_on) {
+        /* Bytes the channel has written in all, less those waiting: the count of the first waiting byte. If the main
+         * loop was away longer than the ring lasts (680 ms of panel readings), the channel wrote over bytes nobody
+         * read, and taken_total would stay that far behind: every later byte would take the time of a mark a ring
+         * earlier (unit session 29: 682 ms from then on). */
+        written = total + (head - offset) % DMA_RING - (head - dma_tail) % DMA_RING;
+        if (written - taken_total - 1 < 0x80000000u) { uart1_ring_lost += written - taken_total; taken_total = written; }
+    }
     if (head != dma_tail) {
         if (head < dma_tail) {                 /* round the end */
             dma_take(dma_tail, DMA_RING);
@@ -216,6 +270,7 @@ int uart1_poll(void)
     else if (!irq_on) drain();
     while (ring_tail != ring_head) {
         u8 b = ring[ring_tail % RING];
+        msg_ms = ring_ms[ring_tail % RING];
         ring_tail++;
         uart1_rx_bytes++;
         uart1_rx_last = b;
@@ -238,7 +293,7 @@ int uart1_poll(void)
             } else {
                 pad_value[msg[0] & 0x0F] = (u16)(msg[1] | (msg[2] << 7));
                 pad_messages++;
-                if (pad_callback) pad_callback(msg[0] & 0x0F, pad_value[msg[0] & 0x0F]);
+                if (pad_callback) pad_callback(msg[0] & 0x0F, pad_value[msg[0] & 0x0F], msg_ms);
             }
             msg_need = 0;
             completed = 1;

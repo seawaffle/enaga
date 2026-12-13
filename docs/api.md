@@ -453,6 +453,7 @@ In `<enaga/app.hpp>`. Main context.
 |---|---|
 | `enaga::log(text)` | one line on Enaga's log, up to 39 characters (its status page shows the last lines, and `tools/usb_debug.py log` shows them on a computer as they happen: [docs/usb-debug.md](usb-debug.md)) |
 | `enaga::ms()` | milliseconds since power-on |
+| `enaga::event_ms()` | in an event callback (`on_pad_press`, `on_midi`...): when that event happened, in `ms()`. Pads and DIN MIDI carry the time they arrived, within 1.33 ms (a press: when the pad first crossed the press level), so while the main loop was busy (card work, a slow `draw`) an event can be older than `ms()`. Keys, knobs and USB MIDI carry the time Enaga read them |
 | `enaga::fatal(reason)` | stops the app at once; Enaga shows `reason` and keeps running. Does not return |
 | `enaga::system::open_menu()` | opens the Enaga menu once the current callback returns, as F1 + POWER does |
 | `enaga::system::set_busy(bool)` | while `true`, the unit does not switch itself off for being idle (the AUTO OFF setting), e.g. while playing or recording unattended. Cleared when the app stops |
@@ -1934,7 +1935,7 @@ enaga_app`, `enaga_host`, `enaga_event`, `enaga_package_header`, `enaga_file_inf
 `uint8_t *`), `stop`, `event`, `audio` and `midi_sysex` (port, data, bytes, `enaga_sysex_flags`; called only if
 `size` covers it); any may be 0.
 
-**`enaga_event_t`** (to `event`): `type`, `id`, `value`, `ms` (when Enaga read it).
+**`enaga_event_t`** (to `event`): `type`, `id`, `value`, `ms` (when it happened: as `enaga::event_ms()` says).
 
 | `type` | `id` | `value` |
 |---|---|---|

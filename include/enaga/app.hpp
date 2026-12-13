@@ -19,6 +19,11 @@ const enaga_host_t &host();                 // defined by the app runtime
 
 inline void log(const char *text) { host().log(text); }
 inline uint32_t ms() { return host().ms(); }
+namespace detail { inline uint32_t event_ms = 0; }
+// In an event callback (on_key, on_pad_press, on_midi...): when the event happened, in ms(). Pads and DIN MIDI are
+// stamped as they arrive, within 1.33 ms, so an event can be older than ms() when the main loop was busy; keys,
+// knobs and USB MIDI when Enaga read them.
+inline uint32_t event_ms() { return detail::event_ms; }
 inline uint32_t audio_load() { return host().audio_load(); }          // per mille of the block budget
 inline uint32_t audio_load_peak() { return host().audio_load_peak(); }
 inline uint32_t audio_load_average() { return host().audio_load_average(); }   // smoothed over about 0.34 s
@@ -254,6 +259,7 @@ inline void draw(void *app, uint8_t *pixels) {
 inline void stop(void *app) { static_cast<App *>(app)->stop(); }
 inline void event(void *app, const enaga_event_t *e) {
     App *a = static_cast<App *>(app);
+    enaga::detail::event_ms = e->ms;
     if (e->type == ENAGA_EVENT_KEY) a->on_key(e->id, e->value != 0);
     else if (e->type == ENAGA_EVENT_ENCODER) a->on_encoder(e->id, e->value);
     else if (e->type == ENAGA_EVENT_PAD) a->on_pad(e->id, unsigned(e->value));

@@ -1,6 +1,7 @@
 """Benchmark B8: playback and recording while audio() takes 50, 65 and 80 % of the block (tests/apps/cardload). 18 runs of
 20 s, about 7 minutes; the first time it also writes 16 files of 6 MB to /ENAGA/DATA/APP, which later runs keep. On the
-emulator only the start is checked (its card has no real timing). Results go to benchmark.json."""
+emulator only the start is checked (its card has no real timing). Each run's LAG line says how long pad readings
+waited for the main loop (event_ms() to on_pad). Results go to benchmark.json."""
 import json
 
 
@@ -23,3 +24,6 @@ def run(u):
     u.check(done, f"B4 done ({len(lines)} lines)")
     u.check(not any("FAILED" in t or "SHORT" in t or "NOT READY" in t for t in lines), "no failure line")
     u.check(sum(t.startswith("B4 RUN") for t in lines) == 18, "18 runs")
+    lags = [t for t in lines if t.startswith("B4 LAG ")]
+    u.check(len(lags) == 18, f"18 LAG lines ({len(lags)})")
+    u.check(all(int(t.split()[5]) > 0 for t in lags), "every run saw the panel's readings")

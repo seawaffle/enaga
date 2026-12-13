@@ -17,6 +17,9 @@
 //    files are a test pattern).
 //    " W" (tests/apps/cardload's runs): the streams start at byte 44, as a WAV file's samples do, so no read of 8 KiB
 //    ends on a sector. GAP on the LOAD line: the longest time between two update() calls, in ms.
+//    After it, "B4 LAG <mean> <max> N <readings> OVER5 <readings>": how long the panel's raw pad readings (about
+//    3,930 a second, touched or not) waited between arriving (event_ms()) and reaching on_pad, the mean in tenths of a
+//    ms and the rest in whole ms: what a busy card adds to a pad hit's lateness.
 // Lines start "B4 "; "B4 done" at the end. Nothing is written outside the app's own folder.
 // With SMALL.TXT in that folder (the emulator's check), files of 1 s and runs of 2 s instead.
 #include <enaga/app.hpp>
@@ -114,6 +117,15 @@ public:
         if (phase_ == prep) prep_step();
         else if (phase_ == starting) start_step();
         else if (phase_ == running && int32_t(now - run_started_) >= int32_t(seconds_ * 1000)) finish_run();
+    }
+
+    void on_pad(int, unsigned) override {
+        if (phase_ != running) return;
+        const uint32_t lag = enaga::ms() - enaga::event_ms();
+        lag_sum_ += lag;
+        lag_count_++;
+        if (lag > lag_max_) lag_max_ = lag;
+        if (lag > 5) lag_over5_++;
     }
 
     void audio(const float *, float *out, uint32_t frames) override {
@@ -222,6 +234,7 @@ private:
         audio_on_ = true;
         run_started_ = now_;
         gap_ = 0;
+        lag_sum_ = lag_count_ = lag_max_ = lag_over5_ = 0;
         phase_ = running;
     }
 
@@ -258,6 +271,12 @@ private:
         append(out, "B4 LOAD "); append(out, load_avg); append(out, " "); append(out, load_max);
         append(out, " OVR "); append(out, enaga::audio_overruns() - overruns_at_start_);
         append(out, " GAP "); append(out, gap_);
+        *out = 0;
+        enaga::log(text);
+        out = text;
+        append(out, "B4 LAG "); append(out, lag_count_ ? uint32_t(10ull * lag_sum_ / lag_count_) : 0u);
+        append(out, " "); append(out, lag_max_); append(out, " N "); append(out, lag_count_);
+        append(out, " OVER5 "); append(out, lag_over5_);
         *out = 0;
         enaga::log(text);
         if (++run_ == kRunCount) { phase_ = done; enaga::log("B4 done"); return; }
@@ -298,6 +317,8 @@ private:
     enaga::wav::Writer writers_[kMaxRecord];
     uint32_t ready_at_[kFiles] = {}, base_underruns_[kFiles] = {};
     uint32_t opened_ = 0, ready_max_ = 0, run_started_ = 0, overruns_at_start_ = 0, gap_ = 0;
+    uint64_t lag_sum_ = 0;
+    uint32_t lag_count_ = 0, lag_max_ = 0, lag_over5_ = 0;
     int run_ = 0;
     volatile bool audio_on_ = false;
     volatile int playing_ = 0, recording_ = 0;

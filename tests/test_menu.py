@@ -265,6 +265,10 @@ class Menu(unittest.TestCase):
                 self.assertEqual(self.state(emu)["menu"], 1)
                 self.press(emu, DOWN)                    # the cursor on the second line
                 self.assertIsNone(emu.run(60 * MS)["error"])
+                for _ in range(200):                     # not mid-draw: the canvas whole (kernel_loop's stages 5-6)
+                    if emu.word("kernel_stage") not in (5, 6):
+                        break
+                    self.assertIsNone(emu.run(MS // 10)["error"])
                 raw = emu.cpu.read(emu.names["menu_titles"], 48)
                 titles = [raw[i:i + 24].split(b"\0")[0].decode() for i in (0, 24)]
                 canvas = emu.cpu.read(emu.names["canvas"], 128 * 128)

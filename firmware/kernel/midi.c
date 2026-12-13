@@ -127,8 +127,9 @@ static void parse(midi_port_t *p, int port, u8 b, u32 ms)
 int midi_poll(u32 ms)                         /* main loop: returns the number of bytes taken */
 {
     u8 b;
+    u32 came;
     int n = 0, ch;
-    while (uart0_read(&b)) { parse(&din, ENAGA_MIDI_DIN, b, ms); n++; }
+    while (uart0_read(&b, &came)) { parse(&din, ENAGA_MIDI_DIN, b, came); n++; }   /* a message: its last byte's time */
     if (din.sensing && ms - din.sensed_ms > SENSE_TIMEOUT_MS) {
         din.sensing = 0;
         for (ch = 0; ch < 16; ch++) deliver(ENAGA_MIDI_DIN, (u8)(0xB0 | ch), 123, 0, ms);
