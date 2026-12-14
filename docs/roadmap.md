@@ -174,6 +174,8 @@ In this order (card first: decided 2026-12-07):
    the unit in session 26). **Second set built** (2026-12-11): tape, auto-wah, multiband compression, a pitch
    shifter, a stretch player (time-stretch) and an FFT, measured on the emulator; the unit's figures are next.
 3. **Background copies on EDMA for apps:** TC1 or EDMA3_1 for memory-to-memory and card-to-memory moves.
+   **Built** (2026-12-14): `enaga::copy::start` and `done`, memory to memory on TC1 (api.md, "Background copies").
+   The card already moves its data by EDMA, so card-to-memory needs nothing more. A unit check is next.
 4. **(decided 2026-12-07)** cl6x stays optional. GCC alone is a supported set-up, and the docs state its cost
    plainly (api.md, "What fits in a block").
 

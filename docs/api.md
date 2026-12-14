@@ -241,6 +241,38 @@ void draw(uint8_t *canvas) override {
 - **Its stack** is 256 KiB, like the main context's. Overflowing it stops the app (`APP WORKER STACK`).
 - **On a PC** (`tools/host_test.py`), `start()` runs the job to its end before returning.
 
+### Background copies
+
+Large moves of memory (a sample into place, a bank of patterns, a buffer for a bounce) can go to the chip's DMA
+engine instead of `memcpy`, in `enaga::copy` (`<enaga/app.hpp>`). The copy runs beside `update()`, the worker and the
+audio, on a transfer controller that nothing else of Enaga's uses, so it can't hold up the audio's own transfers.
+
+```cpp
+int copy = enaga::copy::start(slot_, loaded_, bytes);   // -1: refused, -2: ENAGA_COPIES copies already waiting
+...
+void update(uint32_t) override {
+    if (copy_ >= 0 && enaga::copy::done(copy_)) { use(slot_); copy_ = -1; }
+}
+```
+
+| Function | Does |
+|---|---|
+| `start(dst, src, bytes)` | main context (the worker's job included): a copy number, 0 or more; -1 for a range outside the app's own memory (its image and heap), overlapping ranges or a call from `audio()`; -2 while `ENAGA_COPIES` (8) copies wait |
+| `done(copy)` | any context: `true` once that copy has finished |
+
+- **Until `done()`,** don't write the source, and don't read or write the destination. Copies run one after another
+  in the order started, so once a copy is done, every copy started before it is too.
+- **Speed, on a unit** (session 28, DDR to DDR, 1 MiB): about 230 MB/s, against about 110 for `memcpy`. `start()`
+  itself takes the cache work: writing the source back from the cache and dropping the destination from it, about
+  740 cycles a KiB (2 ms for 1 MiB), less when the source isn't in the cache. It also copies the last part past whole
+  16 KiB with the CPU, so a copy under 16 KiB is a plain `memcpy`.
+- **While a copy runs, the CPU's own memory use is slower:** a load that misses the caches took about 5 times as long
+  on a unit, and `memcpy` 3 times. Work that stays in the caches doesn't notice. So a copy beside heavy `audio()`
+  work on large buffers (long delay lines, sample playback) costs that work some load; measure with
+  `audio_load_max()`.
+- **When the app stops** or fails, copies still waiting are dropped and Enaga waits for the one in flight.
+- **On a PC** (`tools/host_test.py`), `start()` copies at once.
+
 ## Audio
 
 `audio(in, out, frames)` gets `frames` (`ENAGA_BLOCK_FRAMES`, 64) frames of interleaved stereo float, L R L R, at
@@ -1968,6 +2000,7 @@ and the functions the C++ layer wraps:
 | `clock_control(command, value)`, `clock_state`, `clock_ticks(ticks, max)` | `enaga::clock::` control, `state`, `ticks` |
 | `usb_send(out, stereo, frames)`, `usb_outputs` | `enaga::usb::send`, `outputs` |
 | `worker_start(job, user)` (0, or -1 while a job runs), `worker_yield`, `worker_running` | `enaga::worker::start`, `yield`, `running` |
+| `copy_start(dst, src, bytes)` (a copy number, -1 refused, -2 `ENAGA_COPIES` waiting), `copy_done(copy)` | `enaga::copy::start`, `done` |
 
 **The package** on the card is an `enaga_package_header_t` (64 bytes: `magic` `ENAGA_PACKAGE_MAGIC`,
 `header_size`, `abi_version`, `load_address`, `load_size`, `bss_size`, `entry_offset`, `crc32`, `app_version`,
