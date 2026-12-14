@@ -416,6 +416,7 @@ __attribute__((optimize("unroll-loops"))) void audio_isr(void)
         u32 *tx;
         audio_callback_t fn = callback;
         uart1_mark();                         /* the panel's bytes so far, for their arrival times (uart1.c) */
+        copy_tick();                          /* an app's next background copy, if one has finished (copy.c) */
         if (input_quiet && input_quiet != INPUT_QUIET_HOLD) input_quiet--;
         if (!input_usb) usb_audio_unread();         /* the computer's audio, unread, is not left to pile up */
         if (input_usb) {

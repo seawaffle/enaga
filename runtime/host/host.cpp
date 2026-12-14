@@ -566,6 +566,14 @@ enaga_host_t make() {
     };
     h.worker_yield = [] { return int32_t(1); };
     h.worker_running = [] { return int32_t(0); };
+    h.copy_start = [](void *dst, const void *src, uint32_t bytes) {   // on a PC the copy is done before it returns
+        static int32_t copies;
+        const auto d = reinterpret_cast<uintptr_t>(dst), s = reinterpret_cast<uintptr_t>(src);
+        if (bytes && d < s + bytes && s < d + bytes) return int32_t(-1);
+        std::memcpy(dst, src, bytes);
+        return copies++ & 0x7FFFFFFF;
+    };
+    h.copy_done = [](int32_t copy) { return int32_t(copy >= 0); };
     return h;
 }
 

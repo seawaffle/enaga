@@ -117,6 +117,22 @@ inline bool yield() { return host().worker_yield() != 0; }
 inline bool running() { return host().worker_running() != 0; }
 }  // namespace worker
 
+// Background copies: large moves of memory (a sample into place, a bank of patterns, a buffer for a bounce) by the
+// EDMA's second transfer controller, so update(), the worker and the audio carry on while it copies. Worth it from
+// about 16 KiB; below that memcpy is as quick. While a copy runs, the CPU's own reads and writes of memory that isn't
+// in its cache are slower (docs/api.md, "Background copies"). On a PC (tools/host_test.py) start() copies at once.
+//
+//     int copy = enaga::copy::start(sample_, loaded_, bytes);   // -1: refused; -2: ENAGA_COPIES waiting already
+//     ...
+//     if (copy >= 0 && enaga::copy::done(copy)) use(sample_);
+namespace copy {
+// Main context (the worker's job included). Both ranges in the app's own memory, not overlapping. Until done(), don't
+// write src, and don't read or write dst. A copy number (0 or more), or -1 or -2 as above. Copies run in order.
+inline int start(void *dst, const void *src, uint32_t bytes) { return int(host().copy_start(dst, src, bytes)); }
+// Any context: true once the copy has finished.
+inline bool done(int copy) { return host().copy_done(copy) != 0; }
+}  // namespace copy
+
 namespace detail {
 template <class Plot> void arc(int r, Plot plot) {             // an eighth of a circle: (a, b), a >= b, from (r, 0)
     int a = r, b = 0, error = 1 - r;

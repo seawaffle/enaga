@@ -372,6 +372,14 @@ typedef struct enaga_host {
     /* How often draw is called, at most: ENAGA_FRAME_RATE (20, as an app starts) to ENAGA_FRAME_RATE_MAX (60) times a
      * second. 0, or -1 out of range. Frames beyond 20 a second are left out while a stream runs low. Main context. */
     int32_t (*frame_rate)(uint32_t fps);
+    /* Background copies: `bytes` from src to dst by the EDMA's second transfer controller, which nothing else uses, so
+     * update(), the worker and the audio carry on meanwhile. Both ranges in the app's own memory (its image and heap),
+     * not overlapping. copy_start (main context, the worker's job included): a copy number (0 or more), -1 for a range
+     * outside the app's memory, overlapping ranges or a call from audio(), -2 while ENAGA_COPIES copies wait. Copies
+     * run one after another in the order started. The app must not write src, nor read or write dst, until copy_done
+     * says the copy is done. copy_done (any context): 1 once the copy has finished, else 0. */
+    int32_t (*copy_start)(void *dst, const void *src, uint32_t bytes);
+    int32_t (*copy_done)(int32_t copy);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */
@@ -395,6 +403,7 @@ typedef struct enaga_app {
 } enaga_app_t;
 
 #define ENAGA_SYSEX_CHUNK 256u
+#define ENAGA_COPIES      8u                /* background copies started and not yet done, per app */
 
 typedef const enaga_app_t *(*enaga_entry_t)(const enaga_host_t *host);
 

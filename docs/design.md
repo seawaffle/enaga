@@ -4905,3 +4905,32 @@ recording, api.md "Streams"), so pad hits during card work got late, bunched tim
   bytes and `taken_total` stayed a ring behind for good. `dma_poll` now works out the count from the channel's offset
   and the last mark's, and counts bytes written over as lost (`uart1_ring_lost`); `test_input_timing.py` stalls the
   app for a second and failed by 647 ms before the fix. The lag figures with the fix are for the next session.
+
+### Background copies on TC1 (2026-12-14)
+
+Roadmap step 3.3. `copy_start(dst, src, bytes)` and `copy_done(copy)` at the end of the host table
+(`enaga::copy::start`, `done`); `firmware/kernel/copy.c`.
+
+- **TC1 alone:** every EDMA channel Enaga used was on queue 0 and so TC0: the audio by `audio.c`, the panel, the card
+  and the screen by the reset default (B10 read all four DMAQNUM registers as 0 on a unit). A 4 KiB transfer on TC0
+  stopped the audio in sessions 28 and 29; TC1 carried 1 MiB transfers beside it without a miss. Copies use channel
+  30 (UART2's receive event, never enabled) on queue 1, started by hand (ESR) and polled in IPR through the global
+  registers: no interrupt. TC1 (PSC0 module 2) is switched on at the first copy.
+- **One transfer a copy:** whole 16 KiB rows (AB-synchronised; the index fields are signed 16 bits) from the
+  destination's first 128-byte line boundary. The CPU copies the rest inside `copy_start`: under 128 bytes before,
+  under 16 KiB after (about 0.15 ms at most). So the EDMA writes only whole cache lines that hold nothing else, and no
+  later write-back of a neighbour's line can land on them; and one trigger covers a copy without chaining, which the
+  emulator CI pins (3271f48) doesn't have. Then the source is written back and the destination's lines invalidated.
+- **A queue of `ENAGA_COPIES` (8):** the next copy starts from the audio interrupt (`copy_tick`, each block) or from
+  `copy_done`, whichever sees the one before finished. Copy numbers are a running count's low 31 bits, compared
+  serially. `copy_done` works from `audio()`; `copy_start` doesn't (the cache work is too long for it).
+- **The app's end:** `apps_drop` drops the copies waiting (`copy_forget`, from any context); `release_app_state`
+  and the drop's clean-up wait for the one in flight (`copy_settle`, up to 200 ms, about 45 MiB) before the app's
+  memory can be loaded over.
+- **Not done:** fills (a `memset` by EDMA) and card-to-memory, which the card's own EDMA already covers.
+- **Tests:** `tests/test_copy.py`: twelve sizes and alignments from 0 bytes to 1 MiB + 77, with guards on both
+  sides of the destination; the refusals; nine 4 MiB copies at once (the ninth -2) finishing in order with no
+  overrun (the ninth refusal only where the emulator times transfers: CI's pin completes them at once),
+  `copy_done` from `audio()`; an app dropped with eight copies waiting and the next app copying. The emulator keeps
+  memory coherent, so the cache handling needs the unit: a copy check for the next session.
+

@@ -37,6 +37,7 @@ typedef unsigned long long u64;
 #define PSC0_SPI0   4                  /* the NOR flash: the bootloader reads it and leaves it on; Enaga never uses it */
 #define PSC0_EDMA_CC 0
 #define PSC0_EDMA_TC0 1
+#define PSC0_EDMA_TC1 2                /* background copies only (copy.c) */
 
 /* GPIO pins (bank, pin). Bank pairs share registers: bank 2n in bits 0-15, 2n+1 in bits 16-31. */
 #define POWER_KEY_BANK   3

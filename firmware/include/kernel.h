@@ -182,6 +182,12 @@ void worker_slice(void);                      /* main loop: run the job for a sl
 void worker_wind_up(void);                    /* apps_unload: give the job WORKER_WIND_UP_MS to return, then drop it */
 void worker_discard(void);                    /* forget the job (the app stopped or was dropped) */
 extern volatile int worker_executing;
+/* Background copies (copy.c) */
+int32_t copy_start(void *dst, const void *src, uint32_t bytes);   /* the host table's entries */
+int32_t copy_done(int32_t copy);
+void copy_tick(void);                         /* audio interrupt: start the next copy when one has finished */
+void copy_forget(void);                       /* any context: drop the copies waiting (the app is gone) */
+void copy_settle(void);                       /* main context: drop those waiting, wait for the one in flight */
 extern u32 worker_slices;
 
 extern int menu_active;                       /* the Enaga menu (menu.c) has the screen and inputs */

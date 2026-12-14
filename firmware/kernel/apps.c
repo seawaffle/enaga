@@ -84,7 +84,7 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
     host_usb_outputs, worker_start, worker_yield, worker_running, host_audio_load_average, host_audio_load_max,
     host_audio_overruns, host_input_gain, files_rename,
-    host_text_scaled, host_frame_rate,
+    host_text_scaled, host_frame_rate, copy_start, copy_done,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */
@@ -109,6 +109,7 @@ static void release_app_state(void)          /* main context: what the kernel ho
     files_app_stopped();
     leds_off();
     worker_discard();
+    copy_settle();
 }
 
 void apps_card_status(void)                   /* the app's own status stays while it runs */
@@ -528,6 +529,7 @@ void apps_service(u32 ms)                     /* each pass: a switch to finish; 
     if (!app_current && !audio_speaker_app) { audio_speaker_app = 1; audio_speaker_apply(); }   /* after a drop */
     if (drop_cleanup) {                       /* files, LEDs and the speaker have their own paths after a drop */
         drop_cleanup = 0;
+        copy_settle();
         audio_input_reset();
         app_frame_ms = DRAW_MS;
         clock_app_stopped();
@@ -636,6 +638,7 @@ void apps_drop(const char *reason)           /* the app failed: forget it withou
     app_stopping = 0;
     app_keep_on = 0;
     worker_discard();
+    copy_forget();                            /* the one in flight ends on its own; drop_cleanup waits for it */
     files_reset_pending = 1;                  /* the main loop drops its files and remounts (files.c) */
     drop_cleanup = 1;
     if (gie) irq_global_enable();
