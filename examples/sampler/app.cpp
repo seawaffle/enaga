@@ -23,15 +23,11 @@ enum { start_param, end_param, pitch_param, level_param, param_count };
 
 // Values short enough for a column (five characters): START and END in percent of the sample ("12.5"), PITCH
 // with its sign.
-void percent(int value, char *out) {           // tenths of a percent: 125 is "12.5"
-    enaga::ui::Line line;
-    line.fixed(value, 1);
-    line.copy_to(out, 12);
+void percent(int value, char *out, int size, void *) {   // tenths of a percent: 125 is "12.5"
+    enaga::ui::Line().fixed(value, 1).copy_to(out, size);
 }
-void semitones(int value, char *out) {
-    enaga::ui::Line line;
-    line.add(value > 0 ? "+" : "").number(value);
-    line.copy_to(out, 12);
+void semitones(int value, char *out, int size, void *) {
+    enaga::ui::Line().add(value > 0 ? "+" : "").number(value).copy_to(out, size);
 }
 
 const enaga::ui::Param params[param_count] = {
@@ -182,7 +178,7 @@ private:
             enaga::ui::Line line;
             line.add("LOADING ").number(int(loader_.progress() * 100.0f)).add('%');
             canvas.text(0, y + 20, line, 9);
-            enaga::ui::bar(canvas, 0, y + 32, enaga::ui::screen_width, int(loader_.progress() * 1000.0f), 0, 1000, 2);
+            enaga::ui::bar(canvas, 0, y + 32, enaga::ui::screen_width, 2, int(loader_.progress() * 1000.0f), 0, 1000);
             return;
         }
         if (engine_.sample(selected_).empty()) {

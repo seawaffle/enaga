@@ -14,10 +14,10 @@ using namespace enaga::dsp;
 
 const char *const kWaves[] = {"SAW", "PULSE", "TRI", "SINE"};
 const enaga::ui::Param kParams[] = {
-    {"WAVE", 0, 3, 0, kWaves},
-    {"ATTACK", 0, 2000, 5, nullptr, nullptr, "MS"},
-    {"RELEASE", 0, 4000, 400, nullptr, nullptr, "MS"},
-    {"LEVEL", 0, 100, 70, nullptr, nullptr, "%"},
+    {.name = "WAVE", .min = 0, .max = 3, .initial = 0, .labels = kWaves},
+    {.name = "ATTACK", .min = 0, .max = 2000, .initial = 5, .unit = "MS"},
+    {.name = "RELEASE", .min = 0, .max = 4000, .initial = 400, .unit = "MS"},
+    {.name = "LEVEL", .min = 0, .max = 100, .initial = 70, .unit = "%"},
 };
 enum { kWave, kAttack, kRelease, kLevel, kParamCount };
 

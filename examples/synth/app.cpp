@@ -260,7 +260,7 @@ private:
             canvas.text(9, y, p.name, 12);
             format(param, value, text);
             enaga::ui::text_right(canvas, y, text, value == patch_values_[param] ? 15 : 11);
-            enaga::ui::bar(canvas, 9, y + 8, 40, value, p.min, p.max);
+            enaga::ui::bar(canvas, 9, y + 8, 40, 1, value, p.min, p.max);
         }
     }
 

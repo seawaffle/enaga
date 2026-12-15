@@ -128,7 +128,7 @@ static void test_list() {
     check(many.cursor() == 0 && empty.cursor() == 0, "list: the cursor is 0 with no entries");
 }
 
-static void cents(int v, char *out) { std::snprintf(out, 13, "%+d CT", v); }
+static void cents(int v, char *out, int size, void *user) { std::snprintf(out, size, "%+d %s", v, static_cast<const char *>(user)); }
 
 static void test_param_page() {
     static const char *const waves[] = {"SAW", "PULSE", "SINE"};
@@ -151,10 +151,15 @@ static void test_param_page() {
     check(page.key(ENAGA_KEY_PUSH_B, true) == Action::changed && values[1] == 0, "params: a push resets");
     check(page.key(ENAGA_KEY_PUSH_B, true) == Action::none, "params: a push at the initial value does nothing");
     char text[16];
-    page.format(0, text); check(std::strcmp(text, "SINE") == 0, "params: labels");
+    static char unit[] = "CT";
+    page.set_user(unit);
+    page.format(0, text, sizeof text); check(std::strcmp(text, "SINE") == 0, "params: labels");
     page.encoder(1, 7);
-    page.format(1, text); check(std::strcmp(text, "+7 CT") == 0, "params: a format function");
-    page.format(2, text); check(std::strcmp(text, "10MS") == 0, "params: number and unit");
+    page.format(1, text, sizeof text); check(std::strcmp(text, "+7 CT") == 0, "params: a format function");
+    page.format(2, text, sizeof text); check(std::strcmp(text, "10MS") == 0, "params: number and unit");
+    page.format(1, text, 3); check(std::strcmp(text, "+7") == 0, "params: format kept to the size given");
+    check(page.encoder(-1, 1) == Action::none && page.value(-1) == 0 && page.value(6) == 0 && !page.set_value(6, 1)
+          && !page.set_value(-1, 1), "params: knobs and parameters the page hasn't");
     check(page.key(ENAGA_KEY_SELECT_RIGHT, true) == Action::moved && page.group() == 1, "params: select flips");
     check(page.encoder(2, 1) == Action::none, "params: knob C past the last group's end does nothing");
     check(page.encoder(1, 3) == Action::changed && values[5] == 3, "params: knob B in group 2 is the sixth");
@@ -178,14 +183,22 @@ static void test_dialog() {
     check(!dialog.active() && dialog.key(ENAGA_KEY_OK, true) == Action::none, "dialog: closed takes nothing");
     dialog.open("SAVE OVER\nPATCH 3?");
     check(dialog.active(), "dialog: open");
-    check(dialog.key(ENAGA_KEY_STEP1, true) == Action::moved && dialog.active(), "dialog: other keys swallowed");
+    check(dialog.key(ENAGA_KEY_STEP1, true) == Action::taken && dialog.encoder(0, 1) == Action::taken && dialog.active(),
+          "dialog: other keys and knobs taken");
     g_drawn.clear();
     enaga::Canvas canvas(g_pixels);
     dialog.draw(canvas);
     check(find("SAVE OVER") && find("PATCH 3?") && find("OK:YES  CLR:NO"), "dialog: lines and answers");
     check(dialog.key(ENAGA_KEY_OK, true) == Action::yes && !dialog.active(), "dialog: OK is yes and closes");
-    dialog.open("DELETE?");
+    char made[16];
+    std::strcpy(made, "DELETE KICK?");
+    dialog.open(made, "DELETE", "KEEP");
+    std::strcpy(made, "GONE");
+    g_drawn.clear();
+    dialog.draw(canvas);
+    check(find("DELETE KICK?") && find("OK:DELETE  CLR:KEEP"), "dialog: the text copied; the answers' words");
     check(dialog.key(ENAGA_KEY_CLR, true) == Action::no && !dialog.active(), "dialog: CLR is no and closes");
+    check(dialog.encoder(0, 1) == Action::none, "dialog: closed, knobs pass");
 }
 
 static void test_text_entry() {
@@ -194,13 +207,14 @@ static void test_text_entry() {
     check(std::strcmp(entry.text(), "BASS 1") == 0, "text: upper case; unknown characters become spaces");
     check(entry.encoder(1, 1) == Action::changed && entry.text()[0] == 'C', "text: knob B changes the character");
     check(entry.key(ENAGA_KEY_DOWN, true) == Action::changed && entry.text()[0] == 'B', "text: down steps back");
-    check(entry.key(ENAGA_KEY_LEFT, true) == Action::none, "text: left stops at the start");
+    check(entry.key(ENAGA_KEY_LEFT, true) == Action::taken, "text: left stops at the start, taken");
     check(entry.encoder(0, 20) == Action::moved && entry.cursor() == 7, "text: knob A moves, stopping at the end");
     entry.encoder(4, -1);                        // the last box: space back to '!'
     check(std::strcmp(entry.text(), "BASS 1 !") == 0, "text: VALUE wraps through the set");
     entry.encoder(4, 1);
     check(std::strcmp(entry.text(), "BASS 1") == 0, "text: trailing spaces trimmed");
-    check(entry.key(ENAGA_KEY_F2, true) == Action::moved && entry.active(), "text: other keys swallowed");
+    check(entry.key(ENAGA_KEY_F2, true) == Action::taken && entry.key(ENAGA_KEY_F2, false) == Action::taken
+          && entry.encoder(2, 1) == Action::taken && entry.active(), "text: other keys and knobs taken");
     g_drawn.clear();
     enaga::Canvas canvas(g_pixels);
     entry.draw(canvas);
@@ -282,17 +296,17 @@ static void test_frame_and_notice() {
 static void test_bars_and_meters() {
     enaga::Canvas canvas(g_pixels);
     blank();
-    bar(canvas, 10, 50, 40, 64, 0, 127);
+    bar(canvas, 10, 50, 40, 1, 64, 0, 127);
     check(px(10, 50) == 9 && px(29, 50) == 9 && px(30, 50) == 2 && px(49, 50) == 2 && px(50, 50) == 0, "bar: lit to the value");
     blank();
-    bar(canvas, 10, 50, 40, 500, 0, 127, 3);
+    bar(canvas, 10, 50, 40, 3, 500, 0, 127);
     check(px(49, 52) == 9 && px(50, 52) == 0, "bar: clamped, and h high");
     blank();
-    bar_centred(canvas, 0, 50, 40, -25, -50, 50);
+    bar_centred(canvas, 0, 50, 40, 1, -25, -50, 50);
     check(px(10, 50) == 9 && px(9, 50) == 2 && px(19, 50) == 9 && px(20, 49) == 6 && px(25, 50) == 2,
           "bar_centred: from the middle to the left");
     blank();
-    bar_centred(canvas, 0, 50, 40, 50, -50, 50);
+    bar_centred(canvas, 0, 50, 40, 1, 50, -50, 50);
     check(px(21, 50) == 9 && px(39, 50) == 9 && px(15, 50) == 2, "bar_centred: and to the right");
     blank();
     meter(canvas, 0, 20, 4, 40, 0.5f, 0.75f);                // upright: bottom half lit, the peak above it
@@ -368,8 +382,8 @@ static void test_pad_map() {
     pads.label(0, "C");
     pads.label(1, "C#X");
     pads.label(99, "NO");
-    pads.light(1, 12);
-    pads.light(2, 200);
+    pads.level(1, 12);
+    pads.level(2, 200);
     pads.select(2);
     check(pads.selected() == 2, "pads: select");
     blank();

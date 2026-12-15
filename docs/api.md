@@ -696,7 +696,7 @@ take_.close();                                           // in the main context,
 
 | Member | Does |
 |---|---|
-| `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
+| `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` (a `Loader::Options`) combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
 | `not_wav` (-64), `no_memory` (-65) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on) |
@@ -976,9 +976,11 @@ Each `key(key, down)` and `encoder(encoder, delta)` returns an `Action`:
 - `moved`, `changed`;
 - `chosen` (OK on a list entry, or text accepted);
 - `back` (CLR on a list);
-- `yes` and `no` (a dialog answered).
+- `yes` and `no` (a dialog answered);
+- `taken`: an open dialog or text entry took the event and nothing changed, so the app gives it to nothing else.
 
-The widgets keep pointers to what the app gives them (names, parameters, values), which must outlive them. Main
+The widgets keep pointers to the names, titles, parameters and values the app gives them, which must outlive them.
+Text given to open a dialog, a text entry, a notice or a file browser (its folder and extension) is copied. Main
 context only. The controls follow the original firmware's: knobs A-D for parameters, the selection buttons under
 the screen for groups, UP / DOWN or VALUE in lists, OK and CLR to answer. F1 stays the app's.
 
@@ -1007,12 +1009,12 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 - **Setting up:** construct it, or call `set(title, params, count, values)`, with an array of `Param` and the
   app's own `int` values, one per parameter. The page only changes those values.
 - **Changes:** after `Action::changed`, `changed()` is the parameter. `set_value(param, value)` sets one from the
-  app, clamped. `value(param)` reads one. `set_values(values)` swaps in another array for the same parameters
+  app, clamped (`false` for a parameter the page hasn't). `value(param)` reads one (0 for one it hasn't). `set_values(values)` swaps in another array for the same parameters
   (another track's, say) and keeps the group on show; `set` starts again at the first group.
 - **Speed:** one detent moves a parameter by its `step`. When a parameter has more than
   `ParamPage::wide_steps` (100) steps, turning it quickly moves it further: a detent within 60 ms of the last one
-  the same way counts three, within 30 ms eight. `set_acceleration(false)` turns that off. (The times are first
-  guesses, to be tried on a unit.)
+  the same way counts three, within 30 ms eight. `set_acceleration(false)` turns that off. The times and counts may
+  be retuned in any release; `wide_steps` is the one fixed number.
 - **Groups from the app:** `groups()`, `group()` and `show_group(n)`. `set_group_names(names)`, a name for each
   group, shows them as tabs on the title line, the current one lit, in place of "group/groups" (which stays when
   the names do not fit beside the title).
@@ -1022,17 +1024,21 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
   with a bar for the value's place in its range, and the value at the right, brighter when it is not the
   initial one.
 - **A `Param`** has, in this order, `name` (12 characters show), `min`, `max` and `initial`, and how to show the
-  value: `labels` (a name per step from `min`), `format`, a `void (*)(int value, char *out)` writing up to 12
-  characters and a terminating 0, or the number with an optional `unit`; then `step`, how far a detent moves it
-  (1). So `{"CUTOFF", 0, 127, 64, nullptr, hertz}`, or with designated initialisers
-  `{.name = "DELAY", .min = 0, .max = 2000, .initial = 250, .unit = "MS", .step = 10}`. The page's
-  `format(param, out)` gives the text shown.
+  value: `labels` (a name for every value from `min` to `max`), `format`, a
+  `void (*)(int value, char *out, int size, void *user)` writing at most `size` bytes with the terminating 0 (`size`
+  is at least 13; 12 characters show), or the number with an optional `unit`; then `step`, how far a detent moves
+  it (1). Fill it by name: `{.name = "CUTOFF", .min = 0, .max = 127, .initial = 64, .format = hertz}`,
+  `{.name = "DELAY", .min = 0, .max = 2000, .initial = 250, .unit = "MS", .step = 10}`. `user` is the page's
+  `set_user(pointer)`, for the app's own state (nullptr until set). The page's `format(param, out, size)` gives the
+  text shown.
 
 **`Dialog`**: a question in a box over the screen.
-- `open(message, yes = "OK", no = "CLR")`. The message has up to three lines, split at `'\n'`, 19 characters each.
-- While it is `active()`, `key` takes every key. OK gives `yes`, CLR `no`, and both close it; `close()` closes it
-  without an answer.
-- `draw(canvas)` after the page, so it sits on top. `encoder` does nothing.
+- `open(message, yes = "YES", no = "NO")`. The message has up to three lines, split at `'\n'`, 19 characters each;
+  `yes` and `no` (6 characters each) are the answers' words, shown as `OK:YES  CLR:NO` (`open("DELETE KICK?",
+  "DELETE", "KEEP")` shows `OK:DELETE  CLR:KEEP`). It copies all three.
+- While it is `active()`, it takes every key and knob. OK gives `yes`, CLR `no`, and both close it; anything else
+  gives `taken`. `close()` closes it without an answer.
+- `draw(canvas)` after the page, so it sits on top.
 
 **`TextEntry`**: editing a short name.
 - `open(title, initial, chars)` takes up to `max_chars` (16). Lower case in `initial` becomes upper case, and
@@ -1040,7 +1046,8 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 - **Moving:** LEFT / RIGHT or knob A move the cursor.
 - **Changing:** VALUE, knob B or UP / DOWN step the character under it through `characters`: space, A-Z, 0-9 and
   `- + . # !`. All are safe in file names.
-- **Answering:** OK gives `chosen` and CLR `no`, both closing it. While it is `active()` it takes every key.
+- **Answering:** OK gives `chosen` and CLR `no`, both closing it. While it is `active()` it takes every key and knob:
+  what changes nothing gives `taken`.
 - **Reading:** `text()` is the text without trailing spaces, and `cursor()` the position.
 - `draw(canvas, top)` shows the title, the text in boxes with the cursor's lit, and the controls.
 
@@ -1058,7 +1065,7 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 **`PadMap`**: the fifteen pads as they lie on the panel, for a screen that says what each pad does. Two staggered
 rows like a piano's keys: eight below (pads 0, 2, ... 14, left to right) and seven above (pads 1, 3, ... 13), each
 upper pad over the gap between two lower ones.
-- `label(pad, text)` (two characters show), `light(pad, grey)` (0 dark to 15), `select(pad)` to frame one (-1 for
+- `label(pad, text)` (two characters show), `level(pad, grey)` (0 dark to 15), `select(pad)` to frame one (-1 for
   none) and `selected()`. The map takes no events: the app sets it, from `on_pad_press` and `on_pad_release`, say.
 - `draw(canvas, top)` draws the upper row at `top` and the lower one under it, `PadMap::height` (28) pixels in all.
 - `PadMap::x(pad)` and `PadMap::upper(pad)` give a pad's place, for drawing more over it; each pad is
@@ -1122,7 +1129,7 @@ other as `?`.
 - `showing()`, `text()` (empty once the time is up) and `clear()`.
 
 **Bars and meters.**
-- `bar(canvas, x, y, w, value, min, max, h, grey)`: a value's place in its range, a dim track `w` pixels long and
+- `bar(canvas, x, y, w, h, value, min, max, grey = 9)`: a value's place in its range, a dim track `w` pixels long and
   `h` high (1 by default), lit from the left up to the value. `ParamPage` draws its bars with it.
 - `bar_centred(...)`, with the same arguments, is lit from the middle of the range towards the value, with a mark
   at the middle: for values either side of a centre, such as pan or detune.
@@ -2092,8 +2099,8 @@ From Enaga 1.0, `ENAGA_ABI_VERSION` stays 1 for every 1.x release, and Enaga onl
   until 2.0.
 - **Structures may grow at their end.** A later release may add fields after the last one of a public structure
   (`enaga_envelope_shape`, `enaga_sample`, `ui::Param`...). Fill structures by field name, `{.attack = 0.01f}`,
-  or with their `make()` functions, never by position: a positional `{0.01f, 0.2f}` stops building when a field
-  is added.
+  or with their `make()` functions, never by position: when a structure inside another grows, the values after it
+  in a positional list land on the wrong fields.
 - **Fixed for all of 1.x:** 48 kHz, blocks of 64 frames, the 128 x 128 screen of 16 greys, and the app's load
   address (`ENAGA_APP_BASE`).
 - **Limits only go up:** `ENAGA_FILES_OPEN` (16), `ENAGA_STREAMS` (16), `ENAGA_COPIES` (8), `ENAGA_SYSEX_CHUNK`
