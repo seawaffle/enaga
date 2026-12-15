@@ -191,7 +191,8 @@ typedef struct enaga_package_header {
 /* Files (docs/design.md "Files"). Paths are absolute card paths in UTF-8 ("/SAMPLES/Kick 01.wav"); names
  * compare without regard to case. An app reads anywhere and writes only in its own folder,
  * /ENAGA/DATA/<package name>/, and the shared /SAMPLES/ and /RECORD/ (folders are created as needed).
- * Every file call is for the main context: from audio() it returns ENAGA_FILE_WRONG_CONTEXT. */
+ * Every file call is for the main context: from audio() it returns ENAGA_FILE_WRONG_CONTEXT. New file errors stay
+ * above -64: -64 to -127 are the SDK libraries' own (enaga::wav::not_wav...), in the same results. */
 enum enaga_file_error {
     ENAGA_FILE_OK = 0,
     ENAGA_FILE_NO_CARD = -1,                /* no card, or it was removed (handles opened before are dead) */

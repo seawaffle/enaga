@@ -155,6 +155,8 @@ inline const char *error_name(int32_t result) {
     case ENAGA_FILE_TOO_BIG: return "TOO BIG";
     case ENAGA_FILE_BUSY: return "BUSY";
     case ENAGA_FILE_WRONG_CONTEXT: return "WRONG CONTEXT";
+    case -64: return "NOT A WAV";               // wav::not_wav
+    case -65: return "NO MEMORY";               // wav::no_memory
     default: return result >= 0 ? "OK" : "ERROR";
     }
 }

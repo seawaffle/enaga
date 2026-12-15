@@ -54,7 +54,8 @@ private:
         while (index_ < kFiles) {
             char path[16] = "/SAMPLES/0.WAV";
             path[9] = char('0' + index_);
-            int32_t r = loader_.load<&Sampler::loaded>(path, samples_[index_], this, index_ != 7, index_ == 6);   // 6: int16
+            int32_t r = loader_.load<&Sampler::loaded>(path, samples_[index_], this, index_ == 7 ? enaga::wav::Loader::keep_rate
+                                                   : index_ == 6 ? enaga::wav::Loader::as_int16 : enaga::wav::Loader::Options(0));
             if (r >= 0) return;
             line("L", index_, r, 0, 0);                     // failed at once: no callback
             index_++;

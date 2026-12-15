@@ -696,12 +696,12 @@ take_.close();                                           // in the main context,
 
 | Member | Does |
 |---|---|
-| `load<&T::done>(path, sample, object, to_output_rate = true, int16 = false)`, `load(path, sample, done, user, ...)` | starts loading (`int16`: into an int16 sample, half the memory); `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
+| `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
-| `not_wav` (-64), `no_memory` (-65) (enum `LoadError`) | its errors besides `ENAGA_FILE_*`: not a WAV it can read (a sample rate outside `min_rate` - `max_rate` included), or no room on the heap for the sample (the app goes on) |
+| `not_wav` (-64), `no_memory` (-65) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on) |
 | `chunk_bytes` | 16,384, read and converted per step |
-| `min_rate`, `max_rate` | 8,000 and 192,000: the sample rates it takes (a lower one would make each step's conversion too long) |
+| `min_sample_rate`, `max_sample_rate` | 8,000 and 192,000 Hz: the sample rates it takes (a lower one would make each step's conversion too long) |
 
 ```cpp
 enaga::wav::Loader loader_;
@@ -723,23 +723,21 @@ interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz,
 | Member | Does |
 |---|---|
 | `open(path, ring, ring_bytes)` | starts opening: `ENAGA_FILE_OK` (then the header is read in the background and the stream opened), or an error at once. Main context |
-| `ready()` | main context: `true` once the ring has filled. **Playback starts the first time it says so**; until then `render` is silent and reads nothing, so the start never stutters. Call it from `update` until it's `true`, and again after `seek` |
+| `ready()` | main context: `true` once the ring has filled, so the next `render` plays. Playback starts at the first `render` after that whether or not anything asked; until then `render` is silent and reads nothing, so the start never stutters. The same after `seek` |
 | `state()` | main context: `closed`, `opening`, `filling`, `playing`, `ended` (played to its end), or a negative error: the open's (`not_wav` for a file it can't read, a sample rate outside `Loader`'s included), or the stream's (the card went or failed) |
 | `render(left, right, n, rate)` | in `audio`: up to `n` frames, advancing `rate` source frames per output frame, into `left` and `right` as `SamplePlayer::render` (a mono file into `left` only). Silent where there's nothing to play. Returns the frames played |
 | `render_add(left, right, n, rate, gain_l, gain_r)` | the same, added in (a mono file into both), with gains gliding from the last call's |
 | `rate_for(semitones, out_rate = 48000)` | the `rate` that plays the file `semitones` up at the output rate (0: as recorded) |
-| `seek(frame)` | main context: plays from that frame of the file once `ready()` is `true` again, silent until then |
+| `seek(frame)` | main context: plays from that frame of the file once the ring has filled again, silent until then |
 | `close()` | main context: stops and closes; the ring is the app's again |
 | `finished()` | any context: the file has played to its end |
 | `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now; blocks a dry ring cut short |
-| `max_rate` | 4: the highest `rate` (two octaves up for a 48 kHz file); above it, 4 |
+| `max_speed` | 4: the highest `rate` (source frames per output frame: two octaves up for a 48 kHz file); above it, 4 |
 
 ```cpp
 enaga::wav::StreamPlayer song_;
 song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);              // main context; ring_ from the heap
-// in update():
-if (!playing_ && song_.ready()) playing_ = true;              // ready() starts it
-// in audio():
+// in audio(): silent until the ring has filled, then playing
 song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
 ```
 

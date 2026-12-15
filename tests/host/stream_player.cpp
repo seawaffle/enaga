@@ -47,7 +47,7 @@ static bool open_and_fill(wav::StreamPlayer &p, const char *path) {
     if (p.open(path, ring, sizeof ring) != ENAGA_FILE_OK) return false;
     if (p.state() != wav::StreamPlayer::opening || p.ready()) return false;
     run_files();
-    return p.state() == wav::StreamPlayer::filling && p.ready() && p.state() == wav::StreamPlayer::playing;
+    return p.state() == wav::StreamPlayer::filling && p.ready();
 }
 
 int main() {
@@ -61,13 +61,12 @@ int main() {
             p.open("/SAMPLES/A.WAV", ring, sizeof ring) == ENAGA_FILE_OK && peak(play(p, 64, 1.0f)) == 0);
     run_files();
     t.check("the header read", p.state() == wav::StreamPlayer::filling && p.frames() == 3000 && p.format().rate == 48000);
-    t.check("still silent until ready()", peak(play(p, 64, 1.0f)) == 0 && p.position() == 0);
-    t.check("ready() starts it", p.ready() && p.state() == wav::StreamPlayer::playing);
+    t.check("ready() once filled, without starting it", p.ready() && p.state() == wav::StreamPlayer::filling);
 
     // At its own rate: the file's samples exactly, and nothing after the data chunk.
     int made = 0;
     Buffer out = play(p, 3100, 1.0f, &made);
-    t.same("its own rate gives its samples", slice(out, 0, 6000), source);
+    t.same("its own rate gives its samples, started by the render alone", slice(out, 0, 6000), source);
     t.check("then silence", peak(slice(out, 6000, out.size())) == 0 && made == 3000);
     t.check("the end", p.finished() && p.state() == wav::StreamPlayer::ended && p.position() == 3000);
     t.check("no underruns", p.underruns() == 0);
@@ -88,7 +87,7 @@ int main() {
         t.near("frames made at that rate", double(made), std::ceil(3000.0 / rate), 1);
         t.same("the same samples as SamplePlayer", slice(got, from, to), slice(want, from, to));
     }
-    t.check("a rate above max_rate is max_rate", p.seek(0) == 0 && p.ready() && (play(p, 64, 9.0f), p.position() == 256));
+    t.check("a rate above max_speed is max_speed", p.seek(0) == 0 && p.ready() && (play(p, 64, 9.0f), p.position() == 256));
 
     // A dry ring: the block cut short, counted, and the file goes on from the same frame.
     t.check("seek", p.seek(1000) == ENAGA_FILE_OK && p.ready() && p.position() == 1000);

@@ -93,7 +93,7 @@ class Sampler(unittest.TestCase):
             (WORK / f"{n}.wav").write_bytes(data)
             files[f"/SAMPLES/{n}.WAV"] = WORK / f"{n}.wav"
         (WORK / "4.wav").write_bytes(bytes(range(256)) * 4)                    # not a WAV
-        (WORK / "9.wav").write_bytes(make_wav(1, 4000, 16, 0.25)[0])           # below Loader::min_rate
+        (WORK / "9.wav").write_bytes(make_wav(1, 4000, 16, 0.25)[0])           # below Loader::min_sample_rate
         files["/SAMPLES/9.WAV"] = WORK / "9.wav"
         files["/SAMPLES/4.WAV"] = WORK / "4.wav"                               # and no 5.WAV at all
         with Emulation(HERE / "apps" / "sampler", card_files=files, card_mib=8) as emu:
