@@ -81,6 +81,7 @@ void watchdog_isr(void)
     }
     if (audio_in_callback && now - audio_callback_start > WATCHDOG_AUDIO_MS * TICKS_PER_MS)
         apps_fatal("APP HUNG IN AUDIO");
+    audio_check();
     if (app_stopping && now - app_stop_start > APPS_STOP_MS * TICKS_PER_MS)
         apps_fatal("APP STOP TOO LONG");
     if (now - fed > WATCHDOG_MAIN_MS * TICKS_PER_MS) {

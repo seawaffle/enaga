@@ -4934,3 +4934,34 @@ Roadmap step 3.3. `copy_start(dst, src, bytes)` and `copy_done(copy)` at the end
   `copy_done` from `audio()`; an app dropped with eight copies waiting and the next app copying. The emulator keeps
   memory coherent, so the cache handling needs the unit: a copy check for the next session.
 
+### Unit session 30: copies stopped the audio; the output now restarts (2026-12-14)
+
+Build `4d216f6` (main `879c570` and B11, `tests/apps/copycheck`). The audio stopped for good about 2 s into B11's
+first run and stayed stopped for the session: the block count froze with no overrun, so McASP0's transmitter had
+underrun once and stopped asking for words, as after sessions 28 and 29's 4 KiB transfers on TC0. It came before
+B11's queue step, so in its correctness checks or timings: copies of 16 KiB to 1 MiB + 77 bytes. B8 and the scripted
+checks ran without audio and measured nothing (B8's loads `0 0`, empty recordings; 5 of 7 scripts).
+
+- **The copies arrived whole:** 24 of 24 in both runs, read straight after `done()` and again from DDR after the
+  caches were emptied, with the CPU writing beside the destination meanwhile. Most ran with the audio already stopped,
+  so without the audio interrupt's own cache operations beside them.
+- **Figures** (cycles; the audio stopped, so nothing else running): `start()` 4,453 for 4 KiB, 489,865 for 1 MiB just
+  written (1.3 ms, about a block; 456,471 from empty caches); transfers 2,295 a KiB (session 28's B10: 1,626); eight
+  4 MiB copies 153 KiB a millisecond; `memcpy` 3,246 a KiB alone and 74,689 while a copy runs (session 28: 14,188);
+  `memset` into DDR 1,959 a KiB from empty caches, 768 into lines L2 holds. One cache operation as the audio
+  interrupt's: 911 to write back and invalidate 512 bytes just written, 343 just read, 295 to invalidate; on 64
+  bytes 377, 197 and 169.
+- **No EDMA fill:** a fill by EDMA would move about as fast as a copy (1,600 to 2,300 a KiB), against `memset`'s
+  1,959.
+- **The output restarts now.** `audio_check`, from the watchdog's 10 ms tick, restarts the transmitter alone when the
+  blocks haven't moved for two ticks and no callback is running (a callback past its block is the watchdog's): the
+  transmitter's serializer, state machine and frame sync into reset, the transmit event cleared, PaRAM set 1 back to
+  the ring's one-word-short start, and out of reset in `mcasp_start`'s order. The receiver and the clocks, which the
+  codec drives, run on. STATUS `AUDIO_RESTARTS` counts them, and each logs `AUDIO RESTARTED`. On the emulator
+  (smpltrek-re `6ae190b` models the stop) the blocks stopped for 28 ms and went on (`tests/test_audio_restart.py`,
+  which fails without the restart). Its capture can't show which slot each word lands in after a restart (it numbers
+  slots by counting words); on a unit the codec's frame sync sets slot 0 as at power-on, to be checked by ear.
+- **Next:** B12 (`tests/apps/copydiag`) runs each part of a copy on its own (switching TC1 on, small copies, 1 MiB
+  cache write-back and invalidate, whole-L2 write-back, copies from empty and full caches, `memcpy` beside a copy),
+  and puts each restart down to its step.
+

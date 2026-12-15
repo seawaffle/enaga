@@ -245,7 +245,11 @@ void draw(uint8_t *canvas) override {
 
 Large moves of memory (a sample into place, a bank of patterns, a buffer for a bounce) can go to the chip's DMA
 engine instead of `memcpy`, in `enaga::copy` (`<enaga/app.hpp>`). The copy runs beside `update()`, the worker and the
-audio, on a transfer controller that nothing else of Enaga's uses, so it can't hold up the audio's own transfers.
+audio, on a transfer controller that nothing else of Enaga's uses.
+
+**Under investigation:** on a unit (session 30), copies of 1 MiB beside the audio stopped the audio's output. Enaga
+now restarts the output within about 30 ms (`AUDIO RESTARTED` in the log; heard as a short gap), and the cause is
+being measured. Until then, expect a gap in the sound when a large copy starts.
 
 ```cpp
 int copy = enaga::copy::start(slot_, loaded_, bytes);   // -1: refused, -2: ENAGA_COPIES copies already waiting

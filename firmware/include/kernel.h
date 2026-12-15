@@ -146,7 +146,8 @@ int  audio_input_gain(unsigned half_db);      /* on top of the route's, 0-119: 0
 void audio_input_reset(void);                 /* back to LINE_STEREO, NORMAL (between apps) */
 void audio_silence_now(void);                 /* zero the transmit ring at once (crash paths) */
 void audio_irq_rearm(void);                   /* re-evaluate the EDMA interrupt (after leaving the ISR abnormally) */
-extern volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak;
+void audio_check(void);                       /* watchdog tick: restart the McASP's transmitter if it stopped */
+extern volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak, audio_restarts;
 extern volatile u32 audio_cycles_smooth, audio_cycles_window, audio_overruns_base;
 extern volatile int audio_in_callback;        /* the app's callback is running, since audio_callback_start (TSC) */
 extern volatile u32 audio_callback_start;
