@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Make the Enaga SDK: what building an app needs, without the rest of the repository.
 
-    python3 -B tools/make_sdk.py v0.6.0                  # -> build/dist/enaga-sdk-v0.6.0.zip
-    python3 -B tools/make_sdk.py v0.6.0 --prebuilt       # a release: fails without cl6x
+    python3 -B tools/make_sdk.py v1.0.0                  # -> build/dist/enaga-sdk-v1.0.0.zip
+    python3 -B tools/make_sdk.py v1.0.0 --prebuilt       # a release: fails without cl6x
 
 The zip holds enaga-sdk-<tag>/ with the headers (include/), the app runtime and the DSP library's sources
 (runtime/), the build tool (tools/build_app.py, tools/paths.py), the host test tool (tools/host_test.py), the USB
@@ -29,7 +29,7 @@ TREES = ["include", "runtime", "template", "examples/tone", "examples/widgets", 
          "examples/recorder"]
 FILES = ["LICENSE", "enaga", "tools/enaga_cli.py", "tools/build_app.py", "tools/host_test.py", "tools/objcache.py", "tools/paths.py", "tools/usb_debug.py",
          "tools/video.py", "tools/release_app.py", "tools/enaga_app.py",
-         "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md"]
+         "docs/getting-started.md", "docs/api.md", "docs/usb-debug.md", "docs/migrating-to-1.0.md"]
 README = """Enaga SDK {tag}
 
 Everything needed to build apps for Enaga, the replacement firmware for the Sonicware SmplTrek, Lofi-12 XT and
@@ -49,7 +49,7 @@ CyDrums. Start with docs/getting-started.md.
   VERSION       the release of Enaga this SDK builds for
   examples/     tone (the smallest app), widgets (the UI toolkit), synth (a full instrument), sampler (WAV files
                 on the pads, with tests on a PC), recorder (the input to WAV files)
-  docs/         getting-started.md, api.md, usb-debug.md
+  docs/         getting-started.md, api.md, usb-debug.md, migrating-to-1.0.md
 """
 
 
