@@ -13,6 +13,8 @@
 
 #include <enaga/files.hpp>
 
+#include <type_traits>
+
 namespace enaga {
 
 class Settings {
@@ -64,7 +66,10 @@ public:
         int k = find(key);
         return k < 0 ? fallback : values_[k];
     }
-    int32_t get(const char *key, int32_t fallback) const {
+    // Whole numbers, any integer type in (int, long, int32_t...), int32_t out.
+    template <class I> requires(std::is_integral_v<I> && !std::is_same_v<I, bool>)
+    int32_t get(const char *key, I fallback_in) const {
+        const int32_t fallback = int32_t(fallback_in);
         int k = find(key);
         if (k < 0) return fallback;
         const char *p = values_[k];
@@ -96,7 +101,9 @@ public:
         }
         return true;
     }
-    bool set(const char *key, int32_t value) {
+    template <class I> requires(std::is_integral_v<I> && !std::is_same_v<I, bool>)
+    bool set(const char *key, I value_in) {
+        const int32_t value = int32_t(value_in);
         char digits[12];
         int n = 0;
         uint32_t v = value < 0 ? 0u - uint32_t(value) : uint32_t(value);
