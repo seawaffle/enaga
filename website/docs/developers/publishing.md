@@ -139,11 +139,10 @@ the repository. If your own script puts the source together first, name the fold
 ## Which releases of Enaga it runs on
 
 An app is built against Enaga's **app interface**, the table of functions Enaga gives it, numbered
-`ENAGA_ABI_VERSION` in `include/enaga/abi.h` and stamped in the package. New functions are only ever added at the
-end of the table, so an app built with one release's SDK runs on that release and every later one with the same
-interface number. An app that needs functions the Enaga on the unit doesn't have yet refuses to start.
-If a release ever has to change the table in another way, the number goes up, and apps need building again with
-that release's SDK: set `enaga` to it and tag a new version.
+`ENAGA_ABI_VERSION` in `include/enaga/abi.h` and stamped in the package. From Enaga 1.0 the number stays 1 and
+Enaga only adds to the interface, so an app built with any 1.x SDK runs on that release and every later 1.x. An app
+built with a newer SDK than the unit's Enaga refuses to start and says it needs a newer Enaga, so set `enaga` to the
+oldest release that has what your app uses. The full promise is in the API reference, "Compatibility".
 
 ## Reviews, and removal
 

@@ -1,8 +1,8 @@
 # Enaga API reference
 
 What an app can use, header by header. This is the reference; `docs/getting-started.md` goes from nothing to an
-app on the card, and `examples/tone` (minimal) and `examples/synth` (a whole instrument) are working code. The interface is
-**provisional until 1.0** (`ENAGA_ABI_VERSION` 1): names and the binary layout may still change.
+app on the card, and `examples/tone` (minimal) and `examples/synth` (a whole instrument) are working code. From 1.0
+the interface only grows: [Compatibility](#compatibility) says what that promises.
 In the repository, `tests/test_api_docs.py` fails when a public name in `include/enaga/` is missing here.
 
 | Header | What it gives |
@@ -44,6 +44,7 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 20. [Testing on a PC](#testing-on-a-pc)
 21. [The C interface](#the-c-interface)
 22. [Language and runtime](#language-and-runtime)
+23. [Compatibility](#compatibility)
 
 ## Building and installing an app
 
@@ -400,7 +401,8 @@ to 0.5.0, A and B were the other way round, as the panel reports them.)
 
 ### Pads
 
-Fifteen pads, numbered 0-14 as the panel controller reports them (docs/hardware.md "LED map" has their places).
+Fifteen pads, numbered 0-14 as the panel controller reports them, in two staggered rows: eight below (the even
+pads, 0, 2, ... 14, left to right) and seven above (the odd, 1, 3, ... 13). docs/hardware.md "LED map" has their places.
 
 - `on_pad_press(pad, velocity)`: a note starts when a pad's reading crosses the threshold the user's PADS setting
   chooses (1,600 / 1,000 / 600 for LOW / MEDIUM / HIGH). It is sent one reading later (at most 3.8 ms), with
@@ -513,7 +515,8 @@ In `<enaga/files.hpp>`, namespace `enaga::files`. **Main context only.**
 and exFAT cards; names compare without regard to case. `.`, `..` and empty parts are refused.
 
 **Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`), and the shared
-`/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed.
+`/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed, these three included, and
+`make_folder` may make one of the three itself; anything else outside them is `ENAGA_FILE_DENIED`.
 
 **Results** are a byte count, a count, a handle or `ENAGA_FILE_OK` (0), or a negative `enaga_file_error`:
 
@@ -869,7 +872,9 @@ way).
 **Following it in the audio callback.** `ticks(out, max)` (audio context) lists the ticks that fall in the block
 being computed. Each `Tick` has `.tick` (its number) and `.frame` (where in the block it falls), so a step can
 start on the right sample. At ordinary tempos a block holds at most one or two. A catch-up gives several at frame
-0, at most 32 a block, so ask for enough. `state()` (main or audio context) returns a `State`:
+0, at most 32 a block, so ask for enough. Every call in a block returns that block's ticks, so several parts of an
+app can each ask. A tick numbered 0 means the clock is starting from the top (a START, or a CONTINUE from position 0).
+`state()` (main or audio context) returns a `State`:
 - `.running`;
 - `.source` (`ENAGA_CLOCK_INTERNAL`, `ENAGA_CLOCK_MIDI` or `ENAGA_CLOCK_SYNC`);
 - `.tempo` in BPM;
@@ -1473,7 +1478,7 @@ modulation. Their settings are computed for that rate.
 
 | Member | Does |
 |---|---|
-| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target, not time constants), sustain 0-1, `step_rate` the rate it is stepped at |
+| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target, not time constants), sustain 0-1, `step_rate` the rate it is stepped at; an attack under one step (0) is at full level from the first step |
 | `EnvelopeShape::make(attack_s, hold_s, decay_s, sustain, release_s, step_rate)` | the same with a hold at full level between attack and decay (AHDSR); the shape's `hold` is in steps |
 | `EnvelopeShape::from_tau(attack_tau, decay_tau, sustain, release_tau, step_rate)` | from time constants (63 % of the way in one tau, 99 % in 4.6), as analogue designs give them |
 | `gate_on(retrigger_from_zero = false)` | starts the attack, from the current level unless told to restart from 0 |
@@ -2076,3 +2081,24 @@ The `_memory` functions give the floats of zeroed memory the `_init` functions n
   (`-fsanitize=null,alignment`). A null pointer, or one misaligned for its type, stops the app as `fatal` does,
   the reason naming the line: `NULL POINTER synth.cpp:120`, `MISALIGNED wav.cpp:88`. The code is larger and
   slower, so it is for finding a fault, not for release.
+
+## Compatibility
+
+From Enaga 1.0, `ENAGA_ABI_VERSION` stays 1 for every 1.x release, and Enaga only adds to what an app can use.
+
+- **Apps keep running.** An app built with any 1.x SDK runs on that release of Enaga and every later 1.x. One built
+  with a newer SDK than the unit's Enaga refuses to start with `NEEDS NEWER ENAGA` rather than misbehave.
+- **Code keeps building.** Within 1.x no public name in `include/enaga/` is removed, renamed or given a different
+  meaning. Anything that has to go is marked as going first, in the headers and the release notes, and stays
+  until 2.0.
+- **Structures may grow at their end.** A later release may add fields after the last one of a public structure
+  (`enaga_envelope_shape`, `enaga_sample`, `ui::Param`...). Fill structures by field name, `{.attack = 0.01f}`,
+  or with their `make()` functions, never by position: a positional `{0.01f, 0.2f}` stops building when a field
+  is added.
+- **Fixed for all of 1.x:** 48 kHz, blocks of 64 frames, the 128 x 128 screen of 16 greys, and the app's load
+  address (`ENAGA_APP_BASE`).
+- **Limits only go up:** `ENAGA_FILES_OPEN` (16), `ENAGA_STREAMS` (16), `ENAGA_COPIES` (8), `ENAGA_SYSEX_CHUNK`
+  (256), and `Settings`' 64 keys and 63-byte values. An app that stays within today's will always fit.
+- **Sound may improve.** A library function may become faster or more accurate in a later release (as the envelope's
+  render did in 0.6.0); its parameters keep their meaning, but its output is not promised bit for bit.
+
