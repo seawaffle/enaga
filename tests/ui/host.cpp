@@ -446,6 +446,15 @@ static void test_settings() {
     }
     check(all && enaga::Settings::max_keys == 64 && !settings.set("ONE_TOO_MANY", 1) && settings.get("K63", 0) == 63,
           "settings: 64 keys, and a 65th refused");
+    // Text values up to 63 bytes, through a save and a load; 64 refused.
+    enaga::Settings text;
+    g_file_there = false;
+    const std::string longest(63, 'v');
+    check(text.load() == ENAGA_FILE_OK && text.set("NAME", longest.c_str())
+          && !text.set("LONGER", (longest + "v").c_str()) && text.save() == ENAGA_FILE_OK, "settings: 63-byte value");
+    g_file_there = true;
+    check(text.load() == ENAGA_FILE_OK && std::string(text.text("NAME")) == longest && text.text("LONGER")[0] == 0,
+          "settings: and back from the file whole");
 }
 
 static void test_file_browser() {
@@ -673,6 +682,24 @@ void test_canvas() {
     check(lit() == 1, "line: a point");
     canvas.clear(); canvas.line(-10, -10, 200, 200, 4);
     check(lit() == 128, "line: cut off at the edges");
+
+    // rect, clipped: every placement against a pixel at a time, including off each edge, empty and negative sizes.
+    bool same = true;
+    static uint8_t want[sizeof g_pixels];
+    const int places[] = {-140, -5, 0, 3, 120, 127, 128, 200};
+    const int sizes[] = {-3, 0, 1, 9, 130, 300};
+    for (int x : places) for (int y : places) for (int w : sizes) for (int h : sizes) {
+        std::memset(want, 1, sizeof want);
+        for (int j = y; j < y + h; j++)
+            for (int i = x; i < x + w; i++)
+                if (i >= 0 && i < 128 && j >= 0 && j < 128) want[j * 128 + i] = 9;
+        canvas.clear(1);
+        canvas.rect(x, y, w, h, 9);
+        same = same && std::memcmp(want, g_pixels, sizeof want) == 0;
+    }
+    check(same, "rect: clipped at every edge, nothing for empty sizes");
+    canvas.clear(6);
+    check(lit() == 128 * 128 && g_pixels[0] == 6 && g_pixels[128 * 128 - 1] == 6, "clear: every pixel");
 
     canvas.clear(); canvas.frame(1, 1, 4, 3, 5);
     check(picture(0, 0, 6, 5) == "....../.5555./.5..5./.5555./....../", "frame");

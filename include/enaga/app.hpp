@@ -150,12 +150,18 @@ class Canvas {
 public:
     explicit Canvas(uint8_t *pixels) : pixels_(pixels) {}
     static constexpr int width = ENAGA_SCREEN_W, height = ENAGA_SCREEN_H;
-    void clear(uint8_t grey = 0) { for (int i = 0; i < width * height; i++) pixels_[i] = grey; }
+    // clear and rect fill whole rows with memset (doublewords), not a byte and a pointer reload a pixel.
+    void clear(uint8_t grey = 0) { __builtin_memset(pixels_, grey, width * height); }
     void pixel(int x, int y, uint8_t grey) {
         if (unsigned(x) < unsigned(width) && unsigned(y) < unsigned(height)) pixels_[y * width + x] = grey;
     }
-    void rect(int x, int y, int w, int h, uint8_t grey) {
-        for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) pixel(i, j, grey);
+    void rect(int x, int y, int w, int h, uint8_t grey) {     // clipped to the screen
+        int x_end = x + w > width ? width : x + w, y_end = y + h > height ? height : y + h;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x >= x_end) return;
+        for (uint8_t *row = pixels_ + y * width + x; y < y_end; y++, row += width)
+            __builtin_memset(row, grey, size_t(x_end - x));
     }
     // size 2-8: larger, each of the font's pixels a block that size (characters 6 x size apart, 7 x size high).
     void text(int x, int y, const char *s, uint8_t grey = 15, int size = 1) {
