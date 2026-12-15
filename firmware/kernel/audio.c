@@ -27,7 +27,12 @@
  * switched jack: smpltrek-re HW-15, confirmed on the unit in session 3). Switching it fades the output around it.
  *
  * Cost accounting: cycles from interrupt entry to exit per block (audio_cycles_last/peak) against
- * AUDIO_BUDGET_CYCLES; a block that took longer than its budget counts as an overrun. */
+ * AUDIO_BUDGET_CYCLES; a block that took longer than its budget counts as an overrun.
+ *
+ * Recovery: McASP0's transmitter stops for good at its first underrun, when the EDMA is late with a word (SPRUH79C
+ * 23.0.21.6.2, "reset the McASP"): it raises no more transmit events, so the ring and the blocks stop. Unit sessions
+ * 28 and 29 saw it after long transfers on TC0, session 30 while an app's background copies ran. audio_check, from
+ * the watchdog's 10 ms tick, restarts the transmitter alone when the blocks have stopped for two ticks. */
 
 #define FRAMES AUDIO_FRAMES
 #define WORDS (2 * FRAMES)
@@ -39,6 +44,8 @@
 #define EDMA_CCERRCLR (EDMA + 0x031C)
 /* Shadow region 1: the C6748 DSP's region, whose completions raise event 8 (EDMA3_0_CC0_INT1). */
 #define EDMA_DRAE1    (EDMA + 0x0348)
+#define EDMA_S1_ECR   (EDMA + 0x2208)
+#define EDMA_S1_EECR  (EDMA + 0x2228)
 #define EDMA_S1_EESR  (EDMA + 0x2230)
 #define EDMA_S1_SECR  (EDMA + 0x2240)
 #define EDMA_S1_IESR  (EDMA + 0x2260)
@@ -77,7 +84,7 @@
 #define PDIR     (MCASP0 + 0x14)
 
 
-volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak;
+volatile u32 audio_blocks, audio_overruns, audio_cycles_last, audio_cycles_peak, audio_restarts;
 /* For apps (apps.c): the cost smoothed over about 256 blocks (0.34 s; cycles x 256, each block's capped at four
  * budgets so one stall can't swamp it), the highest since the app last reset it, and audio_overruns when the app's
  * callback was set. */
@@ -145,10 +152,12 @@ static void param_set(unsigned n, u32 opt, u32 src, u32 dst, u32 bcnt, u32 bidx,
     REG32(PARAM(n) + 0x1C) = 1;                        /* CCNT 1 */
 }
 
+#define RX_OPT 0x00100201u                     /* the original values; transmit adds TCINTEN (TCC 1) */
+#define TX_OPT 0x00101202u
+#define FIRST  (WORDS - 1)                     /* the original one-word-short first transfer */
+
 static void edma_setup(void)
 {
-    const u32 rx_opt = 0x00100201, tx_opt = 0x00101202;    /* the original values; transmit adds TCINTEN (TCC 1) */
-    const u32 first = WORDS - 1;                           /* the original one-word-short first transfer */
     REG32(EDMA_EMCR) = 0xFFFFFFFFu; REG32(EDMA_EMCRH) = 0xFFFFFFFFu;   /* the board set-up's clears */
     REG32(EDMA_QEMCR) = 0xFFFFFFFFu; REG32(EDMA_CCERRCLR) = 0xFFFFFFFFu;
     /* The bootloader copies Enaga by EDMA and leaves its completion state behind. Any channel left both
@@ -158,12 +167,12 @@ static void edma_setup(void)
     REG32(EDMA_IECR) = 0xFFFFFFFFu; REG32(EDMA_IECRH) = 0xFFFFFFFFu;
     REG32(EDMA_ICR) = 0xFFFFFFFFu; REG32(EDMA_ICRH) = 0xFFFFFFFFu;
     REG32(EDMA_DMAQNUM0) = 0;                                          /* channels 0-7 on queue 0 */
-    param_set(64, rx_opt, MCASP0_DATA, (u32)rx_c, WORDS, 4u << 16, 0x4000 + 0x20 * 65);
-    param_set(0, rx_opt, MCASP0_DATA, (u32)rx_c, first, 4u << 16, 0x4000 + 0x20 * 65);
-    param_set(65, rx_opt, MCASP0_DATA, (u32)rx_d, WORDS, 4u << 16, 0x4000 + 0x20 * 64);
-    param_set(66, tx_opt, (u32)tx_a, MCASP0_DATA, WORDS, 4, 0x4000 + 0x20 * 67);
-    param_set(1, tx_opt, (u32)tx_a, MCASP0_DATA, first, 4, 0x4000 + 0x20 * 67);
-    param_set(67, tx_opt, (u32)tx_b, MCASP0_DATA, WORDS, 4, 0x4000 + 0x20 * 66);
+    param_set(64, RX_OPT, MCASP0_DATA, (u32)rx_c, WORDS, 4u << 16, 0x4000 + 0x20 * 65);
+    param_set(0, RX_OPT, MCASP0_DATA, (u32)rx_c, FIRST, 4u << 16, 0x4000 + 0x20 * 65);
+    param_set(65, RX_OPT, MCASP0_DATA, (u32)rx_d, WORDS, 4u << 16, 0x4000 + 0x20 * 64);
+    param_set(66, TX_OPT, (u32)tx_a, MCASP0_DATA, WORDS, 4, 0x4000 + 0x20 * 67);
+    param_set(1, TX_OPT, (u32)tx_a, MCASP0_DATA, FIRST, 4, 0x4000 + 0x20 * 67);
+    param_set(67, TX_OPT, (u32)tx_b, MCASP0_DATA, WORDS, 4, 0x4000 + 0x20 * 66);
     REG32(EDMA_DRAE1) |= 3;                   /* channels 0 and 1 belong to shadow region 1 */
     REG32(EDMA_S1_ICR) = 3;
     REG32(EDMA_S1_IESR) = 2;                  /* interrupt on transmit completion only */
@@ -470,6 +479,43 @@ __attribute__((optimize("unroll-loops"))) void audio_isr(void)
     REG32(EDMA_S1_IEVAL) = 1;                 /* raise the interrupt again if another completion is pending */
     cycles = tsc_read() - start;
     account(cycles);
+}
+
+/* The transmitter's part of mcasp_start again, after an underrun stopped it: serializer, state machine and frame
+ * sync into reset (the clocks, which the receiver shares, run on), event 1 cleared, PaRAM set 1 back to the ring's
+ * one-word-short start in tx_a, then out of reset in the start's order. GBLCTL's receive bits are written back as
+ * they are. */
+static void restart_transmit(void)
+{
+    const u32 receive = REG32(GBLCTL) & 0x1Fu;
+    REG32(GBLCTL) = receive | 0x200u;                  /* XHCLKRST alone */
+    REG32(EDMA_S1_EECR) = 2; REG32(EDMA_S1_ECR) = 2; REG32(EDMA_S1_SECR) = 2; REG32(EDMA_EMCR) = 2;
+    param_set(1, TX_OPT, (u32)tx_a, MCASP0_DATA, FIRST, 4, 0x4000 + 0x20 * 67);
+    tx_last = 0;
+    REG32(EDMA_S1_EESR) = 2;
+    REG32(XSTAT) = 0xFFFF;
+    REG32(GBLCTL) = receive | 0x600u;                  /* XSRCLR: the first word goes into XBUF */
+    if (wait_gblctl(0x600u) < 0) { log_line("AUDIO RESTART FAILED"); return; }
+    REG32(GBLCTL) = receive | 0xE00u;                  /* XSMRST */
+    if (wait_gblctl(0xE00u) < 0) { log_line("AUDIO RESTART FAILED"); return; }
+    REG32(GBLCTL) = receive | 0x1E00u;                 /* XFRST */
+    if (wait_gblctl(0x1E00u) < 0) { log_line("AUDIO RESTART FAILED"); return; }
+    audio_restarts++;
+    log_line("AUDIO RESTARTED");
+}
+
+void audio_check(void)                        /* the watchdog's tick, every 10 ms */
+{
+    static u32 seen, still;
+    if (audio_status != 0 || audio_in_callback || audio_blocks != seen) {   /* a callback past its block is the
+                                                * watchdog's (APP HUNG IN AUDIO), not a stopped transmitter */
+        seen = audio_blocks;
+        still = 0;
+        return;
+    }
+    if (++still < 2) return;
+    still = 0;
+    restart_transmit();
 }
 
 void audio_irq_rearm(void)                    /* an app failed inside the callback: keep the interrupt alive */
