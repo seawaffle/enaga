@@ -775,7 +775,7 @@ void stop() override { settings.set("TEMPO", tempo); settings.save(); }
 | `changed()` | whether there is something to save |
 
 Limits: `max_keys` (64) keys; keys up to `key_bytes` - 1 (23) bytes without `=` or a line break; text values up
-to `value_bytes` - 1 (31); the file up to 1,824 bytes. Lines other than `KEY=VALUE` are dropped on a save. Enaga's
+to `value_bytes` - 1 (63); the file up to 5,696 bytes. Lines other than `KEY=VALUE` are dropped on a save. Enaga's
 own settings are separate and not here.
 
 ## MIDI
