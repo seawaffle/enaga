@@ -9,6 +9,20 @@ The freeze fixes what exists: the binary interface (`abi.h`) and, if promised, t
 Anything new can still be added in 1.x. So the question for each finding is whether it needs an existing thing to
 change. Very few do.
 
+## Decided (2026-12-15)
+
+- The interface stays number 1; nothing in it changes layout.
+- 1.0 promises both the binary interface and the C++ SDK: nothing removed, renamed or changed in meaning within
+  1.x without being marked as going first (api.md, "Compatibility").
+- Structures may grow at their end; apps fill them by field name or `make()`.
+- Settings values up to 63 bytes (done).
+- A plain `new` that finds no room stops the app; `new (std::nothrow)` is in the first rules (done).
+- Fixed for 1.x: 48 kHz, 64-frame blocks, the 128 x 128 screen, the app's load address. Limits only go up.
+
+Done on this branch besides: `Canvas::clear` and `rect` by memset; `make_folder` on the three write areas
+themselves; `.gitattributes`; a warning when an app's `*.ti.c` is built by GCC; `emulate.py .`; the docs items in
+section 4 that weren't there. Still to do before 1.0: a pass over the C++ headers for names to regret.
+
 ## 1. Decide before 1.0
 
 Each changes the meaning of something that already exists, or a constant apps compile in.
