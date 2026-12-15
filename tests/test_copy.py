@@ -115,6 +115,9 @@ ENAGA_APP(T)
         self.assertEqual(report["app_status"], "APP RUNNING", report["log"])
         self.assertEqual((self.value("g_ok"), self.value("g_bad")), (12, 0), f"first bad case {self.value('g_result')}")
         self.assertEqual(report["audio_overruns"], 0)
+        # TC1 below TC0 and the DSP on the system bus (MSTPRI1 bits 12-14; unit session 32); TC0's field untouched
+        mstpri1 = struct.unpack("<I", emu.cpu.read(0x01C14114, 4))[0]
+        self.assertEqual((mstpri1 >> 12 & 7, mstpri1 >> 8 & 7), (4, 0))
 
     def test_refusals_and_a_queue_in_order(self):
         # g_result: 0 overlap, 1 kernel memory, 2 beyond the app's memory, 3 from audio(); 4-12 nine 4 MiB copies

@@ -247,9 +247,10 @@ Large moves of memory (a sample into place, a bank of patterns, a buffer for a b
 engine instead of `memcpy`, in `enaga::copy` (`<enaga/app.hpp>`). The copy runs beside `update()`, the worker and the
 audio, on a transfer controller that nothing else of Enaga's uses.
 
-**Under investigation:** on a unit (session 30), copies of 1 MiB beside the audio stopped the audio's output. Enaga
-now restarts the output within about 30 ms (`AUDIO RESTARTED` in the log; heard as a short gap), and the cause is
-being measured. Until then, expect a gap in the sound when a large copy starts.
+**Beside the audio:** a copy runs on its own transfer controller, given a lower priority on the chip's bus than the
+audio's and the processor's, so the sound keeps running and the app's own memory work slows only a little (about 1.3
+times while a copy runs, measured on a unit). Should the sound's output ever stop, Enaga restarts it within about
+30 ms (`AUDIO RESTARTED` in the log).
 
 ```cpp
 int copy = enaga::copy::start(slot_, loaded_, bytes);   // -1: refused, -2: ENAGA_COPIES copies already waiting

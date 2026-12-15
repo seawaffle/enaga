@@ -4965,3 +4965,37 @@ checks ran without audio and measured nothing (B8's loads `0 0`, empty recording
   cache write-back and invalidate, whole-L2 write-back, copies from empty and full caches, `memcpy` beside a copy),
   and puts each restart down to its step.
 
+### Unit sessions 31 and 32: copies starved the audio on the bus; TC1 now has a lower priority (2026-12-15)
+
+**Session 31** (build `6c9c7c2`: the restart, B12 `tests/apps/copydiag`). B12 ran each part of a copy on its own:
+restarts followed only the steps with a real TC1 copy (1 MiB and 4 MiB: 11 restarts in 16 copies), none followed
+1 MiB cache write-backs or invalidates, the whole-L2 write-back, switching TC1 on or 16 KiB copies. So it is TC1's
+traffic, not the cache work. A CPU `memcpy` beside a copy ran 20 times slower (70,000 cycles a KiB against 3,250),
+and a USB interrupt once took 1.2 ms. The restart worked every time (114), and a left-only tone after one was heard
+in the left ear. B11's copies arrived whole, but its audio check failed: 51 restarts a run. B8: the main loop's
+longest gap while recording is about 200 ms (up to 224).
+
+Neither the original firmware nor Enaga sets the chip's bus priorities, so at run time EDMA3_0 TC0 and TC1 share
+priority 0 in MSTPRI1, above the DSP's 2, and the DDR controller's PBBPR is at its reset value 0xFF.
+
+**Session 32** (build `6e30b6f`, branch `session-32`, never merged: a debug command `TUNE` set the bus at run time; B13
+`tests/apps/copybus`, 4 batches of 4 x 1 MiB and 2 x 4 MiB copies under each setting; medians, cycles a KiB):
+
+| Setting | Restarts | `memcpy` beside a copy | Copies |
+|---|---|---|---|
+| at reset (three times) | 16 to 17 | 70,400 | 2,619 (1 MiB from before `start()`) |
+| MSTPRI1 TC1 at 4, or 7 | 0 | 4,600 | 1.5 to 2.5 % slower |
+| PBBPR 0x20, or 0x10 | 0 | 28,300, 19,900 | 2 % slower |
+| TC1 RDRATE 4 (32 cycles between reads) | 0 | 5,600 | 78 % slower |
+| TC1 RDRATE 2 | 16 | 70,400 | unchanged |
+| the audio's transmit buffers in shared RAM | 0 | 70,400 | unchanged |
+
+Pairs added nothing to MSTPRI1 alone. With MSTPRI1 7, PBBPR 0x20 and the buffers in shared RAM all on, B11 passed:
+copies whole, no underrun, longest gap 1.9 ms, `memcpy` beside a copy 4,399 against 3,248. B8 with those three on
+had longer main-loop gaps while recording than session 31 (269 to 369 ms against 145 to 224) and slower stream start;
+one pass, and B8 runs no copies, so PBBPR is the suspect.
+
+**So:** `copy.c` sets MSTPRI1's TC1 field to 4 when it powers TC1 on, below TC0 and the DSP, level with the other
+bulk masters. PBBPR, RDRATE and the buffers stay as they were. The restart stays, for any other stall. The next unit
+session checks B11 and B8 on this build.
+
