@@ -1,0 +1,12 @@
+# Line endings stay LF on every checkout, Windows included: bash fails on "bash\r", patch on every hunk, and
+# Python's shebang lines on CR.
+* text=auto eol=lf
+enaga text eol=lf
+*.png binary
+*.bin binary
+*.ena binary
+*.ENA binary
+*.wav binary
+*.WAV binary
+# Third-party sources stay byte for byte as their authors ship them.
+firmware/third_party/** -text
