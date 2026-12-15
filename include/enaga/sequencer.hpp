@@ -4,7 +4,7 @@
 //
 //     enaga::seq::StepClock steps_;                                  // 16ths, 16 steps, 60 % swing
 //     enaga::seq::NoteOffs<32> offs_;
-//     steps_.set(enaga::clock::sixteenth, 16, 0.6f);
+//     steps_.set(enaga::clock::sixteenth_ticks, 16, 0.6f);
 //     // in audio():
 //     enaga::clock::Tick ticks[32];
 //     uint32_t n = enaga::clock::ticks(ticks, 32);
@@ -34,13 +34,13 @@ struct Step {
     uint32_t index, count, pass, tick, frame;
 };
 
-// Turns the clock's ticks into steps of `ticks_per_step` (clock::sixteenth for 16ths) in a pattern of `length`
+// Turns the clock's ticks into steps of `ticks_per_step` (clock::sixteenth_ticks for 16ths) in a pattern of `length`
 // steps, with swing: each odd step (counting from 0) starts `swing` of the way through its pair instead of half
 // way, 0.5 straight to 0.75 (the classic 66 % is 0.66). Stateless: the steps follow from the tick numbers, so
 // locates and catch-ups come out right. Swing moves a step to the nearest tick (96 to the quarter note).
 class StepClock {
 public:
-    void set(uint32_t ticks_per_step = clock::sixteenth, uint32_t length = 16, float swing = 0.5f) {
+    void set(uint32_t ticks_per_step = clock::sixteenth_ticks, uint32_t length = 16, float swing = 0.5f) {
         per_step_ = ticks_per_step ? ticks_per_step : 1;
         length_ = length ? length : 1;
         swing = enaga_clamp(swing, 0.5f, 0.75f);
@@ -74,7 +74,7 @@ public:
     uint32_t length() const { return length_; }
 
 private:
-    uint32_t per_step_ = clock::sixteenth, length_ = 16, offset_ = clock::sixteenth;
+    uint32_t per_step_ = clock::sixteenth_ticks, length_ = 16, offset_ = clock::sixteenth_ticks;
 };
 
 // Notes waiting for their note-off, up to N: add one when its note starts, and due() at each tick ends those whose

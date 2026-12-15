@@ -446,6 +446,20 @@ static void test_settings() {
     }
     check(all && enaga::Settings::max_keys == 64 && !settings.set("ONE_TOO_MANY", 1) && settings.get("K63", 0) == 63,
           "settings: 64 keys, and a 65th refused");
+    // Decimal numbers: stored as short text, read back, whole numbers read as decimals, garbage gives the fallback.
+    enaga::Settings dec;
+    g_file_there = false;
+    check(dec.load() == ENAGA_FILE_OK && dec.set("GAIN", 0.25f) && dec.set("NEG", -3.5) && dec.set("TINY", -0.0000001)
+          && dec.set("ROUND", 0.9999999) && dec.set("WHOLE", 12) && !dec.set("HUGE", 3e9) && !dec.set("NAN", 0.0 / 0.0),
+          "settings: decimals set");
+    check(std::string(dec.text("GAIN")) == "0.25" && std::string(dec.text("NEG")) == "-3.5"
+          && std::string(dec.text("TINY")) == "0" && std::string(dec.text("ROUND")) == "1", "settings: decimals as text");
+    check(dec.get("GAIN", 1.0f) == 0.25f && dec.get("NEG", 0.0) == -3.5 && dec.get("WHOLE", 0.0f) == 12.0f
+          && dec.get("GONE", 7.5f) == 7.5f, "settings: decimals back");
+    dec.set("BAD", "1.5x"); dec.set("DOT", "."); dec.set("HALF", ".5");
+    check(dec.get("BAD", 2.0f) == 2.0f && dec.get("DOT", 2.0f) == 2.0f && dec.get("HALF", 2.0f) == 0.5f,
+          "settings: decimals refused");
+
     // Text values up to 63 bytes, through a save and a load; 64 refused.
     enaga::Settings text;
     g_file_there = false;

@@ -109,9 +109,49 @@ public:
         return set(key, out);
     }
 
+    // Decimal numbers, stored as text with up to six places ("0.25", "-3.5"), |value| under 2,000,000,000; set
+    // refuses others (and infinities, NaN). get also reads a whole number, and gives fallback for anything else.
+    float get(const char *key, float fallback) const { double v; return decimal(key, v) ? float(v) : fallback; }
+    double get(const char *key, double fallback) const { double v; return decimal(key, v) ? v : fallback; }
+    bool set(const char *key, float value) { return set(key, double(value)); }
+    bool set(const char *key, double value) {
+        if (!(value > -2e9 && value < 2e9)) return false;
+        bool negative = value < 0;
+        if (negative) value = -value;
+        uint32_t whole = uint32_t(value), part = uint32_t((value - whole) * 1e6 + 0.5);
+        if (part >= 1000000) { whole++; part = 0; }
+        char digits[12], out[24];
+        int n = 0, o = 0;
+        if (negative && (whole || part)) out[o++] = '-';
+        do { digits[n++] = char('0' + whole % 10); whole /= 10; } while (whole);
+        while (n) out[o++] = digits[--n];
+        if (part) {
+            out[o++] = '.';
+            for (uint32_t d = 100000; part; d /= 10) { out[o++] = char('0' + part / d); part %= d; }
+        }
+        out[o] = 0;
+        return set(key, out);
+    }
+
     bool changed() const { return changed_; }
 
 private:
+    bool decimal(const char *key, double &out) const {
+        int k = find(key);
+        if (k < 0) return false;
+        const char *p = values_[k];
+        bool negative = *p == '-';
+        if (negative) p++;
+        if ((*p < '0' || *p > '9') && !(*p == '.' && p[1] >= '0' && p[1] <= '9')) return false;
+        double v = 0, scale = 1;
+        int digits = 0;
+        for (; *p >= '0' && *p <= '9'; p++, digits++) v = v * 10 + (*p - '0');
+        if (*p == '.')
+            for (p++; *p >= '0' && *p <= '9'; p++) v += (*p - '0') * (scale *= 0.1);
+        if (*p || digits > 10) return false;
+        out = negative ? -v : v;
+        return true;
+    }
     static bool same(const char *a, const char *b) {
         while (*a && *a == *b) { a++; b++; }
         return *a == *b;

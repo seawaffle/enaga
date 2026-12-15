@@ -1512,9 +1512,9 @@ static void sequencing() {
     check(music::quantize(70, 60, music::major) == 69, "quantize: Bb to A (tie)", music::quantize(70, 60, music::major), 69);
     check(music::quantize(70, 60, 0) == 70, "quantize: an empty mask", 0, 70);
     const int c_major[] = {48, 50, 52, 53, 55, 57, 59, 60, 62};
-    for (int i = 0; i < 9; i++) check(music::degree(48, music::major, i) == c_major[i], "degree up", music::degree(48, music::major, i), c_major[i]);
-    check(music::degree(48, music::major, -1) == 47 && music::degree(48, music::major, -7) == 36 &&
-          music::degree(48, music::major, -8) == 35, "degree down", music::degree(48, music::major, -8), 35);
+    for (int i = 0; i < 9; i++) check(music::degree(i, 48, music::major) == c_major[i], "degree up", music::degree(i, 48, music::major), c_major[i]);
+    check(music::degree(-1, 48, music::major) == 47 && music::degree(-7, 48, music::major) == 36 &&
+          music::degree(-8, 48, music::major) == 35, "degree down", music::degree(-8, 48, music::major), 35);
     near("note_hz(69)", music::note_hz(69), 440, 1e-3);
     near("note_hz(60)", music::note_hz(60), 261.6256, 1e-3);
     near("seconds(120, quarter)", music::seconds(120, music::quarter), 0.5, 1e-6);

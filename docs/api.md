@@ -773,8 +773,9 @@ void stop() override { settings.set("TEMPO", tempo); settings.save(); }
 | `load()` | reads the file; a missing one is empty settings. `ENAGA_FILE_OK` or an error |
 | `save()` | writes the file (safely, as `files::save`) if anything changed since `load()` or the last `save()`. After a `load()` that failed (a file too big, a card error) it writes nothing and returns that error, so a file it could not read is not replaced |
 | `get(key, fallback)` | a whole-number value, or `fallback` if missing, not a number or outside `int32_t` |
+| `get(key, 0.5f)` (a `float` or `double` fallback) | a decimal value (a whole number reads too), or `fallback` if missing or not a number |
 | `text(key, fallback = "")` | the text value |
-| `set(key, value)` | a number or text; `false` if the key or value is invalid or 64 keys are in use |
+| `set(key, value)` | a whole number, a decimal (`float` or `double`: kept to six places, under 2,000,000,000 either way) or text; `false` if the key or value is invalid or 64 keys are in use |
 | `changed()` | whether there is something to save |
 
 Limits: `max_keys` (64) keys; keys up to `key_bytes` - 1 (23) bytes without `=` or a line break; text values up
@@ -881,7 +882,7 @@ app can each ask. A tick numbered 0 means the clock is starting from the top (a 
 - `.position` in whole ticks, and `.fraction`.
 
 `running()`, `tempo()`, `position()` and `source()` read single fields.
-`ppqn` (96) and `sixteenth` (24) are the units.
+`ppqn` (96) and `sixteenth_ticks` (24) are the units.
 
 **Transport events.** `on_transport(what, position)` (main context) reports every change, whoever made it:
 `ENAGA_TRANSPORT_START`, `ENAGA_TRANSPORT_STOP`, `ENAGA_TRANSPORT_CONTINUE` or `ENAGA_TRANSPORT_LOCATE`, at a
@@ -907,7 +908,7 @@ is the app's.
 
 | Member | Does |
 |---|---|
-| `set(ticks_per_step = clock::sixteenth, length = 16, swing = 0.5f)` | steps of that many ticks in a pattern of `length`; `swing` 0.5 (straight) to 0.75 is how far through its pair each odd step starts (the classic 66 % is 0.66) |
+| `set(ticks_per_step = clock::sixteenth_ticks, length = 16, swing = 0.5f)` | steps of that many ticks in a pattern of `length`; `swing` 0.5 (straight) to 0.75 is how far through its pair each odd step starts (the classic 66 % is 0.66) |
 | `steps(ticks, n, out, max)` | the steps starting at any of those ticks, into `out`; how many |
 | `step_at(tick)`, `tick_of(count)` | the step sounding at a tick (a playhead), and the tick a step starts on |
 | `ticks_per_step()`, `length()` | its settings |
@@ -959,7 +960,7 @@ In `<enaga/music.hpp>`, namespace `enaga::music`; plain functions for either con
 | `scale_size(mask)` | notes in an octave |
 | `in_scale(note, root, mask)` | whether `note` is in the scale on `root` (any octave of it) |
 | `quantize(note, root, mask)` | the nearest note of the scale; between two equally near, the lower |
-| `degree(root, mask, index)` | the index-th note of the scale from `root` (a note number), negative going down: lays a scale across pads or steps |
+| `degree(index, root, mask)` | the index-th note of the scale from `root` (a note number), negative going down: lays a scale across pads or steps |
 | `note_hz(note, a4 = 440)` | the frequency of a (fractional) MIDI note |
 | `whole`, `half`, `quarter`, `eighth`, `sixteenth`, `thirty_second`; `dotted(beats)`, `triplet(beats)` | note lengths in beats |
 | `seconds(bpm, beats)`, `milliseconds(...)`, `frames(bpm, beats, rate = 48000)`, `hz(bpm, beats)` | how long notes last at a tempo, and as a frequency (a synced LFO or delay: `hz(120, quarter)` is 2) |
