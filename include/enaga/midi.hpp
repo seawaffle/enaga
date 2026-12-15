@@ -39,7 +39,7 @@ inline bool pitch_bend(int ch, int bend) {   // -8192..8191
     v = v < 0 ? 0 : v > 16383 ? 16383 : v;
     return detail::message(0xE0 | (ch & 15), v & 0x7F, v >> 7, 3);
 }
-inline bool song_position(int beats) { return detail::message(0xF2, beats & 0x7F, beats >> 7, 3); }   // in 16ths
+inline bool song_position(int sixteenths) { return detail::message(0xF2, sixteenths & 0x7F, sixteenths >> 7, 3); }
 inline bool song_select(int song) { return detail::message(0xF3, song, 0, 2); }
 // Real-time: 0xF8 clock, 0xFA start, 0xFB continue, 0xFC stop, 0xFF reset.
 inline bool realtime(uint8_t byte) { return send(&byte, 1); }

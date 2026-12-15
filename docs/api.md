@@ -426,7 +426,8 @@ Files open before a removal are dead: close them.
 
 ## Display
 
-128 × 128 pixels (`ENAGA_SCREEN_W`, `ENAGA_SCREEN_H`), 16 greys: 0 black to 15 white. `draw(canvas)` paints a
+128 × 128 pixels (`ENAGA_SCREEN_W`, `ENAGA_SCREEN_H`), 16 greys: 0 black to 15 white (other values are reserved:
+draw only 0-15, and `clear_pixel` in `image`). `draw(canvas)` paints a
 fresh frame each time; Enaga sends it to the display by DMA after `draw` returns.
 
 **`enaga::Canvas`**
@@ -1380,7 +1381,7 @@ at 40 ms), when it searches for the best match. Its state is about 2.4 KB, most 
 In `<enaga/dsp/voices.hpp>`: which of an app's voices plays each note. Plain C++ (no C state); the voices
 themselves stay in the app's own array. Audio context.
 
-**`VoiceAllocator<N>`** for N voices. A *key* (0-254) is whoever plays a note (a pad, a MIDI note number), so the
+**`VoiceAllocator<N>`** for N voices. A *key* (0 or above) is whoever plays a note (a pad, a MIDI note number, channel × 128 + note), so the
 note off finds the voices it started.
 
 | Member | Does |
@@ -1389,7 +1390,7 @@ note off finds the voices it started.
 | `start(v, key, retrigger = true)` | voice v is held by key, and the newest; `retrigger` false (legato) keeps its age |
 | `release(key, f)`, `release_all(f)`, `release_voice(v)` | releases the voices key holds (or all), calling `f(v)` for each to start its release; the count |
 | `each_held(key, f)` | `f(v)` for each voice key holds (pressure on that note) |
-| `held(v)`, `key(v)`, `age(v)`, `reset()` | voice v's state; `size` is N, `no_key` 0xFF |
+| `held(v)`, `key(v)`, `age(v)`, `reset()` | voice v's state; `size` is N, `no_key` -1 |
 
 ```cpp
 int v = voices_.allocate([&](int i) { return voice_[i].amp.active(); });
@@ -1492,7 +1493,7 @@ modulation. Their settings are computed for that rate.
 | `kill()` | silent and idle at once |
 | `render(out, n, shape)` | `n` steps into `out` (a block function): the stages `step` would give, the levels to within about 1e-5 of its (computed eight steps at a time, closer to the exact curve) |
 | `step(shape)` | one step; returns the level |
-| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level |
+| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level. Compare stages with `==`, not `<`: `hold` was added after the others and its number is the highest |
 
 The shape's constants `kAttackSpan` and `kSpan` are what `make` uses to turn times into coefficients.
 
@@ -1520,6 +1521,15 @@ held ends the same way.
 
 Construct or `init` these in `init()`: their buffers come from the heap.
 
+**Adding or replacing.** An effect whose `process` takes a last `wet` argument (the delay, chorus, reverb,
+flanger, phaser and pitch shifter) *adds* `wet` × its sound to `out`, a send level: `out` keeps what it held, so
+in place (`out` = `in`, where allowed) gives the dry signal plus the effect. One without it (tremolo, saturator, auto-wah, tape,
+EQ) *replaces* `out` with the processed signal, and a `mix` in its `set` crossfades dry and wet.
+
+**Their state.** Each class's `state()` hands C functions (in a `*.ti.c` file, say) its C struct. The fields of
+the effect and dynamics structs, and of the stretch player and resampler, are not part of the interface: they may
+change in any release. Those of the filters, oscillators, envelopes, smoothers, delay lines and samples are.
+
 **`DelayLine`**: a ring of a power-of-two size.
 
 | Member | Does |
@@ -1532,31 +1542,33 @@ Construct or `init` these in `init()`: their buffers come from the heap.
 
 **`StereoDelay`**: echoes with feedback through a low-pass, optional ping-pong; the time glides to new settings
 (bending the pitch like tape, not clicking). `init(max_seconds, rate)`; `set(seconds, feedback, tone, ping_pong)`
-(feedback 0-0.95, tone 0 dark to 1 bright); `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the echoes.
+(feedback 0-0.95, tone 0 dark to 1 bright); `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the echoes
+(out must be other buffers than in).
 
 **`Chorus`**: each channel through an 8 ms delay swept by a sine, the two a quarter turn apart, so mono comes out
-wide. `init(rate)`; `set(sweep_hz, depth)` (depth 0-1, up to ±5 ms); `process(in_l, in_r, out_l, out_r, n, mix)`
-adds `mix` × the chorus (out may be in).
+wide. `init(rate)`; `set(sweep_hz, depth)` (depth 0-1, up to ±5 ms); `process(in_l, in_r, out_l, out_r, n, wet)`
+adds `wet` × the chorus (out may be in). While it is off, `feed(in_l, in_r, n)` keeps its memory current for the
+cost of a copy, so turning it up plays nothing stale.
 
 **`Reverb`**: four Schroeder all-passes into an eight-line (`kLines`) feedback delay network. `init(rate)`;
 `set(decay_s, damping)` (time to fall 60 dB, 0.2-30 s; damping 0 bright to 1 dark);
-`process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the reverb of in_l + in_r.
+`process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the reverb of in_l + in_r (out must be other buffers than in).
 
 **`Flanger`**: each channel through a short delay swept by a sine, fed back, the channels a quarter turn apart.
-`init(rate)`; `set(sweep_hz, delay_ms, depth, feedback)`: sweep 0-20 Hz, the delay it centres on 0.5-10 ms, depth
-0-1 (how far it swings; the delay stays over 0.4 ms), feedback -0.95 to 0.95 (negative sounds hollower);
-`process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the flanged signal. With out holding the dry signal (or
-in place), mix 1 gives the deepest notches.
+`init(rate)`; `set(sweep_hz, delay_s, depth, feedback)`: sweep 0-20 Hz, the delay it centres on 0.0005-0.01 s,
+depth 0-1 (how far it swings; the delay stays over 0.4 ms), feedback -0.95 to 0.95 (negative sounds hollower);
+`process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the flanged signal. With out holding the dry signal (or
+in place), wet 1 gives the deepest notches.
 
 **`Phaser`**: 2-12 first-order all-passes swept together by a sine, with feedback, the channels a quarter turn
 apart; each pair of stages makes a notch. `Phaser(rate = 48000)`; `set(sweep_hz, low_hz, high_hz, feedback,
 stages = 4)`: sweep 0-20 Hz, between `low_hz` and `high_hz` (an exponential sweep), feedback -0.9 to 0.9, stages
-even; `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the all-passed signal, as the flanger. Needs no heap.
+even; `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the all-passed signal, as the flanger. Needs no heap.
 
 **`Tremolo`**: the level swept by a sine, the right channel `spread` of a turn behind the left: spread 0 is a
-tremolo, 0.5 an auto-pan (the two channels' gains then add up to the same at every moment). `set(rate_hz, depth,
-shape = 0, spread = 0, rate = 48000)`: 0-40 Hz, depth 0-1 (1 reaches silence), shape 0 (a sine) to 1 (nearly
-square); `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap.
+tremolo, 0.5 an auto-pan (the two channels' gains then add up to the same at every moment). `Tremolo(rate =
+48000)`; `set(rate_hz, depth, shape = 0, spread = 0)`: 0-40 Hz, depth 0-1 (1 reaches silence), shape 0 (a sine)
+to 1 (nearly square); `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap.
 
 **`Saturator`**: tanh with drive into it and a bias for asymmetry, which adds even harmonics as a valve or tape
 does. The DC the bias makes is taken out, the level is kept (a full-scale input comes out at full scale) and the
@@ -1566,7 +1578,8 @@ oversample: at high drive, the harmonics of high notes alias. Put a low-pass bef
 
 **`AutoWah`**: a resonant filter whose cutoff follows the playing's level (a peak follower on the louder channel):
 a wah when it's a band-pass, an envelope filter when it's a low-pass. `AutoWah(rate = 48000)`; `set(sensitivity,
-low_hz, high_hz, q = 4, attack_s = 0.005, release_s = 0.1, output = AutoWah::band, mix = 1)`: sensitivity 0-1 is
+low_hz, high_hz, q = 4, attack_tau = 0.005, release_tau = 0.1, output = AutoWah::band, mix = 1)` (the times are
+the follower's time constants in seconds): sensitivity 0-1 is
 0 to 40 dB of gain on the level, so quieter playing still opens it fully; it sweeps from `low_hz` when quiet to
 `high_hz` when loud; q 0.5-20; `AutoWah::low` for the low-pass. The band-pass peaks at 0 dB whatever q, and the
 low-pass rises by q at its cutoff. `process(in_l, in_r, out_l, out_r, n)` (out may be in); `envelope()` is the
@@ -1579,9 +1592,9 @@ and quickly (6.3 Hz, up to about 15), both channels together as on one tape; the
 (none) to -30. `process(in_l, in_r, out_l, out_r, n)` (out may be in). The sound comes out about 5 ms late.
 
 **`PitchShifter`**: shifts live sound up to two octaves either way: two taps slide along a delay line at the new
-pitch, and each fades out as it jumps back and the other fades in. `init(rate)`; `set(semitones, window_ms = 50)`:
-semitones -24 to 24, fractions too; the window 20-100 ms, longer for smoother low notes and chords, shorter for
-tighter drums. `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the shifted signal: in place, a harmony
+pitch, and each fades out as it jumps back and the other fades in. `init(rate)`; `set(semitones, window_s =
+0.05)`: semitones -24 to 24, fractions too; the window 0.02-0.1 s, longer for smoother low notes and chords,
+shorter for tighter drums. `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the shifted signal: in place, a harmony
 over the dry sound; into cleared buffers, the shifted sound alone. Its delay is between half the window and the
 whole of it. It suits leads, harmonies and effects; for a sample, `StretchPlayer` sounds cleaner.
 
@@ -1612,8 +1625,8 @@ The gain reduction moves in decibels, rising at the attack's rate and falling at
 | Member | Does |
 |---|---|
 | `Compressor(rate = 48000)`, `init(rate)` | starts at -12 dB, 4:1, 5 ms attack, 100 ms release, a 6 dB knee, no makeup gain |
-| `set(threshold_db, ratio, attack_s, release_s, knee_db = 6, makeup_db = 0)` | ratio 1 or more (20 or more is limiting); attack and release are time constants (63 % of the way); `knee_db` is the knee's width around the threshold (0 hard); makeup gain is applied after |
-| `process(left, right, n, key_l = nullptr, key_r = nullptr)` | compresses by the signal's own level, or by a side chain `key_l` / `key_r` (`key_r` nullptr for a mono key): duck a pad under the kick by passing the kick as the key |
+| `set(threshold_db, ratio, attack_tau, release_tau, knee_db = 6, makeup_db = 0)` | ratio 1 or more (20 or more is limiting); attack and release are time constants in seconds (63 % of the way; an envelope's times are to 99 %); `knee_db` is the knee's width around the threshold (0 hard); makeup gain is applied after |
+| `process(left, right, n, key_l = nullptr, key_r = nullptr)` | in place; `right` and the key, when given, are buffers of their own (not `left`). Compresses by the signal's own level, or by a side chain `key_l` / `key_r` (`key_r` nullptr for a mono key): duck a pad under the kick by passing the kick as the key |
 | `reduction_db()` | the gain reduction now, 0 or more, for a meter |
 | `reset()` | no reduction |
 
@@ -1625,8 +1638,8 @@ clicking, and below the ceiling the signal passes exactly. It recovers with the 
 | Member | Does |
 |---|---|
 | `init(lookahead_s, rate)` | in `init()`, since its buffers come from the heap. A look-ahead of 1-5 ms is usual (longer is smoother and later), from 16 to 4096 samples. It starts at a 0 dB ceiling and a 0.1 s release |
-| `set(ceiling_db, release_s)` | the ceiling (-0.3 dB leaves room for later conversion) and the release's time constant |
-| `process(left, right, n)` | limits a block |
+| `set(ceiling_db, release_tau)` | the ceiling (-0.3 dB leaves room for later conversion) and the release's time constant in seconds |
+| `process(left, right, n)` | limits a block in place; `right`, when given, is a buffer of its own |
 | `latency()` | the delay in samples: the look-ahead, less one |
 | `reduction_db()` | the most gain reduction in the last `process` call, 0 or more, for a meter |
 
@@ -1638,12 +1651,12 @@ frequency: the bands sum to an all-pass.
 |---|---|
 | `MultibandCompressor(rate = 48000)` | crossovers at 200 Hz and 2 kHz, each band's compressor as `Compressor`'s defaults |
 | `set_crossovers(low_hz, high_hz)` | 20 Hz up to 0.4 of the rate, high above low |
-| `set_band(band, threshold_db, ratio, attack_s, release_s, knee_db = 6, makeup_db = 0)` | `MultibandCompressor::low`, `mid` or `high`, as `Compressor::set` |
+| `set_band(band, threshold_db, ratio, attack_tau, release_tau, knee_db = 6, makeup_db = 0)` | `MultibandCompressor::low`, `mid` or `high`, as `Compressor::set` |
 | `process(left, right, n)` | in place; `right` may be `nullptr` (mono) |
 | `reduction_db(band)` | a band's gain reduction now, for a meter |
 
 **`Bitcrusher`**: fewer bits and a lower sample rate, with no filtering, so it aliases; that is the sound.
-`set(bits, rate_hz, rate = 48000)` takes `bits` from 1 to 24 (2^bits levels across -1 to 1; fractions of a bit
+`Bitcrusher(rate = 48000)`; `set(bits, rate_hz)` takes `bits` from 1 to 24 (2^bits levels across -1 to 1; fractions of a bit
 sweep smoothly; 24 is as good as untouched) and `rate_hz` up to the sample rate (each sample taken is held until
 the next). `process(left, right, n)` crushes a block.
 
@@ -2038,7 +2051,7 @@ row, two pixels a byte with the left one in the high nibble. The entry point is 
 | `Fir` | `enaga_fir` | `enaga_fir_init`, `enaga_fir_memory` (history floats), `enaga_fir_process`; `ENAGA_FIR_CHUNK` |
 | `DelayLine` | `enaga_delay_line` | `enaga_delay_size`, `enaga_delay_init`, `enaga_delay_capacity`, `enaga_delay_write`, `enaga_delay_tap`, `enaga_delay_tap_linear`, `enaga_delay_read`, `enaga_delay_write_block`, `enaga_delay_read_linear` |
 | `StereoDelay` | `enaga_stereo_delay` | `enaga_stereo_delay_memory`, `enaga_stereo_delay_init`, `enaga_stereo_delay_set`, `enaga_stereo_delay_process` |
-| `Chorus` | `enaga_chorus` | `enaga_chorus_memory`, `enaga_chorus_init`, `enaga_chorus_set`, `enaga_chorus_process` |
+| `Chorus` | `enaga_chorus` | `enaga_chorus_memory`, `enaga_chorus_init`, `enaga_chorus_set`, `enaga_chorus_process`, `enaga_chorus_feed` |
 | `Reverb` | `enaga_reverb` | `enaga_reverb_memory`, `enaga_reverb_init`, `enaga_reverb_set`, `enaga_reverb_process`; `ENAGA_REVERB_LINES`, `ENAGA_REVERB_DIFFUSERS` |
 | `Envelope` | `enaga_envelope`, `enaga_envelope_shape` | `enaga_envelope_step`, `enaga_envelope_render`; stages `ENAGA_ENV_IDLE`, `ENAGA_ENV_ATTACK`, `ENAGA_ENV_HOLD`, `ENAGA_ENV_DECAY`, `ENAGA_ENV_SUSTAIN`, `ENAGA_ENV_RELEASE`; `ENAGA_ENV_ATTACK_TARGET` |
 | `Random` | a `uint32_t` | `enaga_xorshift`, `enaga_bipolar`, `enaga_unipolar`, `enaga_noise_add` |
@@ -2091,6 +2104,7 @@ The `_memory` functions give the floats of zeroed memory the `_init` functions n
 ## Compatibility
 
 From Enaga 1.0, `ENAGA_ABI_VERSION` stays 1 for every 1.x release, and Enaga only adds to what an app can use.
+`docs/migrating-to-1.0.md` lists what changed for apps written for 0.6.
 
 - **Apps keep running.** An app built with any 1.x SDK runs on that release of Enaga and every later 1.x. One built
   with a newer SDK than the unit's Enaga refuses to start with `NEEDS NEWER ENAGA` rather than misbehave.
@@ -2104,7 +2118,10 @@ From Enaga 1.0, `ENAGA_ABI_VERSION` stays 1 for every 1.x release, and Enaga onl
 - **Fixed for all of 1.x:** 48 kHz, blocks of 64 frames, the 128 x 128 screen of 16 greys, and the app's load
   address (`ENAGA_APP_BASE`).
 - **Limits only go up:** `ENAGA_FILES_OPEN` (16), `ENAGA_STREAMS` (16), `ENAGA_COPIES` (8), `ENAGA_SYSEX_CHUNK`
-  (256), and `Settings`' 64 keys and 63-byte values. An app that stays within today's will always fit.
+  (256), `Settings`' 64 keys and 63-byte values, and the toolkit's sizes (`TextEntry::max_chars`,
+  `Grid::max_cells`, `FileBrowser::max_entries` and `name_bytes`). An app that stays within today's will always
+  fit; one that sizes its own buffers by these constants, by name, follows them. `PadMap::pads`, `line_chars` and
+  `Line::capacity` follow the panel and screen, so they are fixed.
 - **Sound may improve.** A library function may become faster or more accurate in a later release (as the envelope's
   render did in 0.6.0); its parameters keep their meaning, but its output is not promised bit for bit.
 

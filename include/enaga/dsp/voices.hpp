@@ -17,11 +17,12 @@
 namespace enaga::dsp {
 
 // Chooses voices for notes among N: a silent voice if there is one, else the oldest released, else the oldest
-// held (stealing it). Keys are any number from 0 to 254 that tells notes apart.
+// held (stealing it). Keys are any number 0 or above that tells notes apart (a pad, a MIDI note, channel x 128 +
+// note).
 template <int N> class VoiceAllocator {
 public:
     static constexpr int size = N;
-    static constexpr uint8_t no_key = 0xFF;
+    static constexpr int no_key = -1;
 
     VoiceAllocator() { reset(); }
 
@@ -41,14 +42,14 @@ public:
 
     // Voice v is held by key from now. It becomes the newest unless retrigger is false (legato: the same note
     // slides on, keeping its age).
-    void start(int v, uint8_t key, bool retrigger = true) {
+    void start(int v, int key, bool retrigger = true) {
         key_[v] = key;
         gate_[v] = true;
         if (retrigger) age_[v] = ++clock_;
     }
 
     // Releases every voice key holds, calling `f(v)` for each (to start its envelope's release); the count.
-    template <class F> int release(uint8_t key, F f) {
+    template <class F> int release(int key, F f) {
         int count = 0;
         for (int v = 0; v < N; v++)
             if (gate_[v] && key_[v] == key) {
@@ -71,13 +72,13 @@ public:
     void release_voice(int v) { gate_[v] = false; }
 
     // Calls `f(v)` for each voice key holds (pressure, a pitch change for that note).
-    template <class F> void each_held(uint8_t key, F f) const {
+    template <class F> void each_held(int key, F f) const {
         for (int v = 0; v < N; v++)
             if (gate_[v] && key_[v] == key) f(v);
     }
 
     bool held(int v) const { return gate_[v]; }
-    uint8_t key(int v) const { return key_[v]; }          // the last key to start it, held or not
+    int key(int v) const { return key_[v]; }              // the last key to start it, held or not (no_key)
     uint32_t age(int v) const { return age_[v]; }         // larger is newer
     void reset() {                                        // all released and equally old
         for (int v = 0; v < N; v++) {
@@ -89,7 +90,7 @@ public:
     }
 
 private:
-    uint8_t key_[N] = {};
+    int key_[N] = {};
     bool gate_[N] = {};
     uint32_t age_[N] = {};
     uint32_t clock_ = 0;
@@ -99,9 +100,9 @@ private:
 // held below (last-note priority). When full, a new key pushes out the oldest.
 template <int N> class NoteStack {
 public:
-    struct Note { uint8_t key, note, velocity; };
+    struct Note { int key; uint8_t note, velocity; };
 
-    void push(uint8_t key, uint8_t note, uint8_t velocity) {
+    void push(int key, uint8_t note, uint8_t velocity) {
         remove(key);                                      // a key played again moves to the top
         if (count_ == N) {
             for (int i = 1; i < N; i++) notes_[i - 1] = notes_[i];
@@ -110,7 +111,7 @@ public:
         notes_[count_++] = {key, note, velocity};
     }
     // Takes key off the stack; true if it was there.
-    bool remove(uint8_t key) {
+    bool remove(int key) {
         int i = 0;
         while (i < count_ && notes_[i].key != key) i++;
         if (i == count_) return false;

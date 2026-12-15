@@ -1,4 +1,4 @@
-// Enaga DSP: band-limited oscillators. Provisional until 1.0.
+// Enaga DSP: band-limited oscillators.
 //
 // Saw and pulse are PolyBLEP-corrected (aliasing well down at the pitches of a keyboard instrument);
 // triangle and sine are naive, their harmonics falling fast enough. The frequency is given per call as dt, the

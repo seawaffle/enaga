@@ -13,6 +13,8 @@
 //     int used, made = left.process(in, n, out, room, used);
 #pragma once
 
+#include <type_traits>
+
 #include <enaga/dsp.h>
 #include <enaga/dsp/math.hpp>
 
@@ -70,7 +72,10 @@ public:
     float rate_for(float semitones, float out_rate = 48000.0f) const {
         return enaga_semitones(semitones) * float(state_.rate) * enaga_reciprocal(out_rate);
     }
+    // For C functions (enaga_sample_player_start...): the Sample owns the frames, so it is read-only here.
+    const enaga_sample *state() const { return &state_; }
 
+private:
     enaga_sample state_{nullptr, 0, 1, 48000, nullptr};
 };
 
@@ -82,8 +87,11 @@ public:
     // From the start (or the end, reversed) of the sample, or of frames [start, end); no loop.
     void start(const Sample &sample, bool reverse = false) { start(sample, 0, 0, reverse); }
     void start(const Sample &sample, uint32_t start, uint32_t end, bool reverse = false) {
-        enaga_sample_player_start(&state_, &sample.state_, start, end, reverse ? 1 : 0);
+        enaga_sample_player_start(&state_, sample.state(), start, end, reverse ? 1 : 0);
     }
+    // start(sample, frame) would take the frame as `reverse`: give the range, start(sample, frame, 0).
+    template <class T> requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    void start(const Sample &, T) = delete;
     // Loops between frames loop_start and loop_end once the playing reaches them; set_loop(off) at a note's release
     // lets it play out to its end.
     void set_loop(Loop mode, uint32_t loop_start, uint32_t loop_end) {
@@ -105,6 +113,12 @@ public:
         return enaga_sample_player_render_add(&state_, left, right, n, rate, gain_l, gain_r);
     }
 
+    // For C functions on the same player. Of enaga_sample_player's fields, position, loop, loop_start, loop_end and
+    // active are the interface; the others may change in any release.
+    enaga_sample_player *state() { return &state_; }
+    const enaga_sample_player *state() const { return &state_; }
+
+private:
     enaga_sample_player state_{};
 };
 
@@ -121,8 +135,14 @@ public:
     }
     void start(const Sample &sample, uint32_t start, uint32_t end, bool loop, float grain_s = 0.04f,
                float out_rate = 48000.0f) {
-        enaga_stretch_player_start(&state_, &sample.state_, start, end, loop ? 1 : 0, grain_s, out_rate);
+        enaga_stretch_player_start(&state_, sample.state(), start, end, loop ? 1 : 0, grain_s, out_rate);
     }
+    // start(sample, first, last) would take them as `loop` and `grain_s`: give `loop` too, start(sample, first,
+    // last, false).
+    template <class T> requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    void start(const Sample &, T) = delete;
+    template <class T, class U> requires(std::is_integral_v<T> && !std::is_same_v<T, bool>)
+    void start(const Sample &, T, U) = delete;
     void stop() { state_.active = 0; }
     bool active() const { return state_.active != 0; }
     float position() const { return float(state_.position) * (1.0f / 4294967296.0f); }   // in frames
@@ -134,6 +154,12 @@ public:
         return enaga_stretch_player_render(&state_, left, right, n, speed, rate);
     }
 
+    // For C functions on the same stretch player: enaga_stretch_player's fields are not part of the interface and may
+    // change in any release.
+    enaga_stretch_player *state() { return &state_; }
+    const enaga_stretch_player *state() const { return &state_; }
+
+private:
     enaga_stretch_player state_{};
 };
 
@@ -160,9 +186,13 @@ public:
         return enaga_resample(&state_, in, n_in, out, max_out, &used);
     }
 
-    enaga_resampler state_{};
+    // For C functions on the same resampler: enaga_resampler's fields are not part of the interface and may
+    // change in any release.
+    enaga_resampler *state() { return &state_; }
+    const enaga_resampler *state() const { return &state_; }
 
 private:
+    enaga_resampler state_{};
     Memory memory_;
     uint32_t in_rate_ = 0, out_rate_ = 0;
 };

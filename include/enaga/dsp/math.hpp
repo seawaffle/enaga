@@ -1,4 +1,4 @@
-// Enaga DSP: fast float math. Provisional until 1.0.
+// Enaga DSP: fast float math.
 //
 // The C++ names for math.h (enaga_exp2 is enaga::dsp::exp2, and so on), where the accuracy of each is stated. These
 // are faster and less exact than the standard functions (<cmath>'s std::sin and the rest), which are full float

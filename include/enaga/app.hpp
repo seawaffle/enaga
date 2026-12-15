@@ -1,4 +1,4 @@
-// Enaga: the C++ app interface over <enaga/abi.h>. Provisional until 1.0.
+// Enaga: the C++ app interface over <enaga/abi.h>.
 //
 //     #include <enaga/app.hpp>
 //     class Synth : public enaga::App {
@@ -246,7 +246,7 @@ public:
     virtual void update(uint32_t ms) { (void)ms; }
     virtual void draw(Canvas &canvas) { (void)canvas; }
     virtual void stop() {}
-    virtual void on_key(int key, bool down) { (void)key; (void)down; }   // key: enaga_key or bit number
+    virtual void on_key(int key, bool down) { (void)key; (void)down; }   // key: an enaga_key
     virtual void on_encoder(int encoder, int delta) { (void)encoder; (void)delta; }
     virtual void on_pad(int pad, unsigned pressure) { (void)pad; (void)pressure; }   // every raw reading, 0-16383
     virtual void on_pad_press(int pad, int velocity) { (void)pad; (void)velocity; }   // velocity 1-127

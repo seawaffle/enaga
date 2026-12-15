@@ -759,7 +759,7 @@ static void synth_blocks() {
         a.set(1.3f, 0.8f);
         b.set(1.3f, 0.8f);
         DelayLine rl(uint32_t(2 * c_base(rate)) + 4), rr(uint32_t(2 * c_base(rate)) + 4);
-        const enaga_chorus &c = a.state_;
+        const enaga_chorus &c = *a.state();
         std::vector<float> al(in.size()), ar(in.size()), bl = in, br = in, wl(in.size()), wr(in.size());
         std::vector<float> in_r(in.rbegin(), in.rend());
         std::vector<float> br2 = in_r;
@@ -1642,7 +1642,7 @@ static void dynamics() {
     // Bitcrusher: on the grid of 2^bits levels, within half a step; held at the lower rate; 24 bits untouched.
     {
         Bitcrusher crusher;
-        crusher.set(4, kRate, kRate);
+        crusher.set(4, kRate);
         std::vector<float> in(4800), l(4800), r(4800), mono(4800);
         Random random;
         for (float &x : in) x = 0.9f * random.bipolar();
@@ -1656,12 +1656,12 @@ static void dynamics() {
         near("crusher 4 bits: within half a step", worst, 0, 0.0625 + 1e-6);
         near("crusher 4 bits: every value on the 1/8 grid", off_grid, 0, 0);
         Bitcrusher m;
-        m.set(4, kRate, kRate);
+        m.set(4, kRate);
         m.process(mono.data(), nullptr, 4800);
         same("crusher: mono = stereo's left", mono, l);
 
         Bitcrusher held;
-        held.set(24, 12000, kRate);
+        held.set(24, 12000);
         l = in;
         held.process(l.data(), nullptr, 4800);
         int changes = 0, wrong = 0;
@@ -2180,7 +2180,7 @@ static void new_effects() {
         auto run = [&](float feedback) {
             Flanger f;
             f.init(kRate);
-            f.set(0.0f, 2.0f, 0.0f, feedback);
+            f.set(0.0f, 0.002f, 0.0f, feedback);
             stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { f.process(a, b, c, d, k, 1.0f); },
                        imp, imp, l, r, 64, false);
         };
@@ -2191,10 +2191,10 @@ static void new_effects() {
         near("flanger: the feedback's echo", l[192], 0.5, 1e-3);
         Flanger f;
         f.init(kRate);
-        f.set(0.5f, 1.0f, 1.0f, 0.9f);
-        check(f.state_.centre - f.state_.depth >= 18.0f, "flanger: the delay stays over its floor",
-              f.state_.centre - f.state_.depth, 18.0);
-        blockwise("flanger", [] { auto g = std::make_shared<Flanger>(); g->init(kRate); g->set(0.7f, 3.0f, 0.8f, -0.7f);
+        f.set(0.5f, 0.001f, 1.0f, 0.9f);
+        check(f.state()->centre - f.state()->depth >= 18.0f, "flanger: the delay stays over its floor",
+              f.state()->centre - f.state()->depth, 18.0);
+        blockwise("flanger", [] { auto g = std::make_shared<Flanger>(); g->init(kRate); g->set(0.7f, 0.003f, 0.8f, -0.7f);
             return [g](const float *a, const float *b, float *c, float *d, int k) { g->process(a, b, c, d, k, 0.8f); }; },
             noise_l, noise_r, ol, orr, true);
     }
@@ -2355,7 +2355,7 @@ static void pitch_checks(const std::vector<float> &noise_l, const std::vector<fl
     auto make = [] {
         auto p = std::make_shared<PitchShifter>();
         p->init(kRate);
-        p->set(7.0f, 40.0f);
+        p->set(7.0f, 0.04f);
         return [p](const float *a, const float *b, float *c, float *d, int k) { p->process(a, b, c, d, k, 0.7f); };
     };
     blockwise("pitch shifter", make, noise_l, noise_r, ol, orr, true);
@@ -2373,7 +2373,7 @@ static void pitch_checks(const std::vector<float> &noise_l, const std::vector<fl
     {   // unshifted: the input, half a window and a chunk late
         PitchShifter p;
         p.init(kRate);
-        p.set(0.0f, 50.0f);
+        p.set(0.0f, 0.05f);
         std::vector<float> impulse(4800, 0.0f), l, r;
         impulse[100] = 1.0f;
         stereo_run([&](const float *a, const float *b, float *c, float *d, int k) { p.process(a, b, c, d, k, 1.0f); },

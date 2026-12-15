@@ -1,4 +1,4 @@
-/* Enaga DSP: fast float math, for C and C++ (math.hpp wraps it as enaga::dsp). Provisional until 1.0. Faster and
+/* Enaga DSP: fast float math, for C and C++ (math.hpp wraps it as enaga::dsp). Faster and
  * less exact than the standard functions (<math.h>, runtime/libm.c), which are full float accuracy.
  *
  * Accuracy is what audio needs, stated per function and checked by tests/test_dsp.py. Nothing here divides

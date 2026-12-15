@@ -1,5 +1,4 @@
-// Enaga DSP: a real FFT, for spectra (an analyser, a tuner) and work in the frequency domain. Provisional until
-// 1.0.
+// Enaga DSP: a real FFT, for spectra (an analyser, a tuner) and work in the frequency domain.
 //
 //     enaga::dsp::Fft fft_;                                 // in init(): its table comes from the app heap
 //     fft_.init(1024);

@@ -22,7 +22,7 @@ extern "C" {
 #endif
 
 #define ENAGA_ABI_VERSION     1u
-/* Memory (provisional): Enaga keeps the bottom 4 MiB of DDR. The app's image starts at ENAGA_APP_BASE and
+/* Memory, fixed for 1.x: Enaga keeps the bottom 4 MiB of DDR. The app's image starts at ENAGA_APP_BASE and
  * its heap starts directly after the image (rounded up to 4 KiB), running to the end of DDR. */
 #define ENAGA_APP_BASE        0xC0400000u
 #define ENAGA_APP_LIMIT       0xC8000000u   /* end of the 128 MiB DDR: image and heap end at or below this */
@@ -163,7 +163,7 @@ typedef struct enaga_event {
     uint16_t type;
     uint16_t id;
     int32_t value;
-    uint32_t ms;                            /* when Enaga read it */
+    uint32_t ms;                            /* when it happened (pads, DIN MIDI) or was read */
 } enaga_event_t;
 
 /* On the card: this header, then load_size payload bytes, then the icon when flags has ENAGA_PACKAGE_ICON.

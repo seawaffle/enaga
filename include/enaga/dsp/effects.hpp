@@ -1,5 +1,5 @@
 // Enaga DSP: delay lines, a stereo delay, a chorus, a reverb, a flanger, a phaser, a tremolo (and auto-pan),
-// a saturator, an auto-wah, tape and a pitch shifter. Provisional until 1.0.
+// a saturator, an auto-wah, tape and a pitch shifter.
 //
 // Buffers come from the app heap: construct these in init() (or as members of an object made there), not in
 // the audio callback. Lengths are rounded up to a power of two so reads wrap with a mask.
@@ -49,14 +49,19 @@ public:
     void set(float seconds, float feedback, float tone, bool ping_pong) {
         enaga_stereo_delay_set(&state_, seconds, feedback, tone, ping_pong);
     }
-    // Adds mix x the wet signal to out_l / out_r; frames of in_l / in_r feed it.
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_stereo_delay_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    // Adds wet x the echoes to out_l / out_r (a send level: out keeps what it held); frames of in_l / in_r feed it.
+    // out must be other buffers than in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_stereo_delay_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
 
-    enaga_stereo_delay state_{};
+    // For C functions on the same stereo delay: enaga_stereo_delay's fields are not part of the interface and may
+    // change in any release.
+    enaga_stereo_delay *state() { return &state_; }
+    const enaga_stereo_delay *state() const { return &state_; }
 
 private:
+    enaga_stereo_delay state_{};
     Memory memory_;
 };
 
@@ -69,14 +74,20 @@ public:
     }
     // sweep_hz: the sweep's rate; depth 0-1 (up to +-5 ms).
     void set(float sweep_hz, float depth) { enaga_chorus_set(&state_, sweep_hz, depth); }
-    // Adds mix x the chorused input to out_l / out_r; out may be in.
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_chorus_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    // Adds wet x the chorused input to out_l / out_r; out may be in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_chorus_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
+    // Takes the input in without adding anything, for while it is off: turning it up then plays nothing stale.
+    void feed(const float *in_l, const float *in_r, int n) { enaga_chorus_feed(&state_, in_l, in_r, n); }
 
-    enaga_chorus state_{};
+    // For C functions on the same chorus: enaga_chorus's fields are not part of the interface and may
+    // change in any release.
+    enaga_chorus *state() { return &state_; }
+    const enaga_chorus *state() const { return &state_; }
 
 private:
+    enaga_chorus state_{};
     Memory memory_;
 };
 
@@ -92,14 +103,18 @@ public:
     }
     // decay_s: time to fall 60 dB (0.2-30); damping 0 (bright) to 1 (dark).
     void set(float decay_s, float damping) { enaga_reverb_set(&state_, decay_s, damping); }
-    // Adds mix x the reverb of in_l + in_r to out_l / out_r.
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_reverb_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    // Adds wet x the reverb of in_l + in_r to out_l / out_r; out must be other buffers than in.
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_reverb_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
 
-    enaga_reverb state_{};
+    // For C functions on the same reverb: enaga_reverb's fields are not part of the interface and may
+    // change in any release.
+    enaga_reverb *state() { return &state_; }
+    const enaga_reverb *state() const { return &state_; }
 
 private:
+    enaga_reverb state_{};
     Memory memory_;
 };
 
@@ -110,19 +125,23 @@ public:
     void init(float sample_rate) {
         enaga_flanger_init(&state_, memory_.allocate(enaga_flanger_memory(sample_rate)), sample_rate);
     }
-    // sweep_hz 0-20; delay_ms 0.5-10, the centre of the sweep; depth 0-1, how far it swings (the delay stays over
-    // 0.4 ms); feedback -0.95 to 0.95 (negative: hollower).
-    void set(float sweep_hz, float delay_ms, float depth, float feedback) {
-        enaga_flanger_set(&state_, sweep_hz, delay_ms, depth, feedback);
+    // sweep_hz 0-20; delay_s 0.0005-0.01, the centre of the sweep; depth 0-1, how far it swings (the delay stays
+    // over 0.4 ms); feedback -0.95 to 0.95 (negative: hollower).
+    void set(float sweep_hz, float delay_s, float depth, float feedback) {
+        enaga_flanger_set(&state_, sweep_hz, delay_s, depth, feedback);
     }
-    // Adds mix x the flanged input to out_l / out_r; out may be in (then mix 1 makes the deepest notches).
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_flanger_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    // Adds wet x the flanged input to out_l / out_r; out may be in (then wet 1 makes the deepest notches).
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_flanger_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
 
-    enaga_flanger state_{};
+    // For C functions on the same flanger: enaga_flanger's fields are not part of the interface and may
+    // change in any release.
+    enaga_flanger *state() { return &state_; }
+    const enaga_flanger *state() const { return &state_; }
 
 private:
+    enaga_flanger state_{};
     Memory memory_;
 };
 
@@ -135,11 +154,17 @@ public:
     void set(float sweep_hz, float low_hz, float high_hz, float feedback, int stages = 4) {
         enaga_phaser_set(&state_, sweep_hz, low_hz, high_hz, feedback, stages);
     }
-    // Adds mix x the phased input to out_l / out_r; out may be in (then mix 1 makes the deepest notches).
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_phaser_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    // Adds wet x the phased input to out_l / out_r; out may be in (then wet 1 makes the deepest notches).
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_phaser_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
 
+    // For C functions on the same phaser: enaga_phaser's fields are not part of the interface and may
+    // change in any release.
+    enaga_phaser *state() { return &state_; }
+    const enaga_phaser *state() const { return &state_; }
+
+private:
     enaga_phaser state_{};
 };
 
@@ -147,16 +172,22 @@ public:
 // turn behind the left. spread 0 is a tremolo, 0.5 an auto-pan. enaga_tremolo_*: block functions.
 class Tremolo {
 public:
-    Tremolo() { enaga_tremolo_init(&state_); }
+    explicit Tremolo(float sample_rate = 48000.0f) { enaga_tremolo_init(&state_, sample_rate); }
     // rate_hz 0-40; depth 0-1 (1 reaches silence); shape 0 (sine) to 1 (nearly square); spread 0-1.
-    void set(float rate_hz, float depth, float shape = 0.0f, float spread = 0.0f, float sample_rate = 48000.0f) {
-        enaga_tremolo_set(&state_, rate_hz, depth, shape, spread, sample_rate);
+    void set(float rate_hz, float depth, float shape = 0.0f, float spread = 0.0f) {
+        enaga_tremolo_set(&state_, rate_hz, depth, shape, spread);
     }
     // out = in x the sweep's gain; out may be in.
     void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
         enaga_tremolo_process(&state_, in_l, in_r, out_l, out_r, n);
     }
 
+    // For C functions on the same tremolo: enaga_tremolo's fields are not part of the interface and may
+    // change in any release.
+    enaga_tremolo *state() { return &state_; }
+    const enaga_tremolo *state() const { return &state_; }
+
+private:
     enaga_tremolo state_{};
 };
 
@@ -173,6 +204,12 @@ public:
         enaga_saturator_process(&state_, in_l, in_r, out_l, out_r, n);
     }
 
+    // For C functions on the same saturator: enaga_saturator's fields are not part of the interface and may
+    // change in any release.
+    enaga_saturator *state() { return &state_; }
+    const enaga_saturator *state() const { return &state_; }
+
+private:
     enaga_saturator state_{};
 };
 
@@ -185,10 +222,10 @@ public:
     explicit AutoWah(float sample_rate = 48000.0f) { enaga_autowah_init(&state_, sample_rate); }
     // sensitivity 0-1 (0 dB to 40 dB of gain on the level, so quieter playing opens it fully); low_hz to high_hz,
     // the sweep; q 0.5-20 (the band-pass peaks at 0 dB whatever q; the low-pass rises by q at its cutoff);
-    // attack_s and release_s, the follower's; mix 0 (dry) to 1.
-    void set(float sensitivity, float low_hz, float high_hz, float q = 4.0f, float attack_s = 0.005f,
-             float release_s = 0.1f, Output output = band, float mix = 1.0f) {
-        enaga_autowah_set(&state_, sensitivity, low_hz, high_hz, q, attack_s, release_s, output, mix);
+    // attack_tau and release_tau, the follower's time constants in seconds; mix 0 (dry) to 1 (wet only).
+    void set(float sensitivity, float low_hz, float high_hz, float q = 4.0f, float attack_tau = 0.005f,
+             float release_tau = 0.1f, Output output = band, float mix = 1.0f) {
+        enaga_autowah_set(&state_, sensitivity, low_hz, high_hz, q, attack_tau, release_tau, output, mix);
     }
     // out = the filtered input; out may be in.
     void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n) {
@@ -197,6 +234,12 @@ public:
     // The follower's level now (0 to about the input's peak), for a meter or to drive something else.
     float envelope() const { return state_.envelope; }
 
+    // For C functions on the same autowah: enaga_autowah's fields are not part of the interface and may
+    // change in any release.
+    enaga_autowah *state() { return &state_; }
+    const enaga_autowah *state() const { return &state_; }
+
+private:
     enaga_autowah state_{};
 };
 
@@ -217,9 +260,13 @@ public:
         enaga_tape_process(&state_, in_l, in_r, out_l, out_r, n);
     }
 
-    enaga_tape state_{};
+    // For C functions on the same tape: enaga_tape's fields are not part of the interface and may
+    // change in any release.
+    enaga_tape *state() { return &state_; }
+    const enaga_tape *state() const { return &state_; }
 
 private:
+    enaga_tape state_{};
     Memory memory_;
 };
 
@@ -232,17 +279,21 @@ public:
     void init(float sample_rate) {
         enaga_pitch_shifter_init(&state_, memory_.allocate(enaga_pitch_shifter_memory(sample_rate)), sample_rate);
     }
-    // semitones -24 to 24 (fractions too); window_ms 20-100.
-    void set(float semitones, float window_ms = 50.0f) { enaga_pitch_shifter_set(&state_, semitones, window_ms); }
-    // Adds mix x the shifted input to out_l / out_r: a harmony over the dry signal in place, or, into cleared
+    // semitones -24 to 24 (fractions too); window_s 0.02-0.1.
+    void set(float semitones, float window_s = 0.05f) { enaga_pitch_shifter_set(&state_, semitones, window_s); }
+    // Adds wet x the shifted input to out_l / out_r: a harmony over the dry signal in place, or, into cleared
     // buffers, the shifted sound alone.
-    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float mix) {
-        enaga_pitch_shifter_process(&state_, in_l, in_r, out_l, out_r, n, mix);
+    void process(const float *in_l, const float *in_r, float *out_l, float *out_r, int n, float wet) {
+        enaga_pitch_shifter_process(&state_, in_l, in_r, out_l, out_r, n, wet);
     }
 
-    enaga_pitch_shifter state_{};
+    // For C functions on the same pitch shifter: enaga_pitch_shifter's fields are not part of the interface and may
+    // change in any release.
+    enaga_pitch_shifter *state() { return &state_; }
+    const enaga_pitch_shifter *state() const { return &state_; }
 
 private:
+    enaga_pitch_shifter state_{};
     Memory memory_;
 };
 

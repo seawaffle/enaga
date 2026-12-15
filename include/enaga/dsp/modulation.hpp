@@ -1,4 +1,4 @@
-// Enaga DSP: envelopes and LFOs. Provisional until 1.0.
+// Enaga DSP: envelopes and LFOs.
 //
 // Both run at whatever rate the caller steps them: per sample for an amplitude envelope, once per control block
 // for modulation. Their settings (EnvelopeShape, the LFO rate) are computed for that rate, once per change.

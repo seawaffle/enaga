@@ -1,4 +1,4 @@
-/* Enaga DSP library, C interface. Provisional until 1.0 (docs/design.md, "What a developer gets").
+/* Enaga DSP library, C interface (docs/design.md, "What a developer gets").
  *
  * C++ apps normally use <enaga/dsp.hpp>, whose classes wrap the state structs and functions here. This header is
  * for C, including an app's own *.ti.c files: the state is plain structs, so custom loops can work on the same
@@ -42,7 +42,7 @@ void enaga_tan_pi_buffer(float *buf, int n);                             /* buf 
 void enaga_sqrt_buffer(float *buf, int n);                               /* buf = enaga_sqrt(buf) */
 void enaga_tanh_buffer(float *buf, int n, float drive);                  /* buf = enaga_tanh(drive * buf) */
 /* left += in * gl, right += in * gr, where gl and gr step by step_l and step_r before each sample (a gain ramp
- * across the block); *gl and *gr are left at their final values. */
+ * across the block); *gl and *gr are left at their final values. in, left and right are three different buffers. */
 void enaga_ramp_stereo_add(const float *in, float *left, float *right, int n, float *gl, float *gr,
                            float step_l, float step_r);
 
@@ -159,7 +159,8 @@ enum {
 };
 
 /* frequency in Hz (clamped to 0.0001-0.49 of the rate); q > 0 (0.7071 is Butterworth; for the shelves, 0.7071 is
- * the steepest slope without overshoot); gain_db for PEAK and the shelves only. Control rate. */
+ * the steepest slope without overshoot); gain_db for PEAK and the shelves only. Control rate. Mind the order:
+ * gain_db before rate, the reverse of BiquadCoefficients::make in C++. */
 void enaga_biquad_design(enaga_biquad_coefficients *c, int type, float frequency, float q, float gain_db,
                          float rate);
 static inline float enaga_biquad_step(enaga_biquad *s, const enaga_biquad_coefficients *c, float x) {
@@ -212,7 +213,7 @@ void enaga_fft_forward(const enaga_fft *f, const float *in, float *out);
 /* A spectrum as enaga_fft_forward lays it out back to size samples: inverse(forward(x)) = x. out may be in. */
 void enaga_fft_inverse(const enaga_fft *f, const float *in, float *out);
 /* The size / 2 + 1 magnitudes of a spectrum, bins 0 to size / 2. A sine of amplitude a filling the size gives
- * a size / 2 at its bin (with no window). */
+ * a size / 2 at its bin (with no window). out must be another buffer than spectrum. */
 void enaga_fft_magnitudes(const float *spectrum, float *out, int size);
 /* A Hann window of n points, periodic (as for analysis with overlap): w[i] = sin^2(pi i / n). */
 void enaga_hann_window(float *w, int n);
@@ -271,7 +272,8 @@ uint32_t enaga_stereo_delay_memory(float max_seconds, float rate);
 void enaga_stereo_delay_init(enaga_stereo_delay *s, float *memory, float max_seconds, float rate);
 /* seconds; feedback 0-0.95; tone 0 (dark) to 1 (bright); ping_pong crosses the feedback. The time glides there. */
 void enaga_stereo_delay_set(enaga_stereo_delay *s, float seconds, float feedback, float tone, int ping_pong);
-/* Feeds in_l / in_r through the delay and adds mix x the echoes to out_l / out_r. */
+/* Feeds in_l / in_r through the delay and adds mix x the echoes to out_l / out_r (a send level). out must be
+ * other buffers than in. */
 void enaga_stereo_delay_process(enaga_stereo_delay *s, const float *in_l, const float *in_r, float *out_l,
                                 float *out_r, int n, float mix);
 
@@ -292,7 +294,7 @@ uint32_t enaga_reverb_memory(float rate);
 void enaga_reverb_init(enaga_reverb *r, float *memory, float rate);
 /* decay_s: time to fall 60 dB (0.2-30); damping 0 (bright) to 1 (dark). */
 void enaga_reverb_set(enaga_reverb *r, float decay_s, float damping);
-/* Adds mix x the reverb of in_l + in_r to out_l / out_r. */
+/* Adds mix x the reverb of in_l + in_r to out_l / out_r (a send level). out must be other buffers than in. */
 void enaga_reverb_process(enaga_reverb *r, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
                           float mix);
 
@@ -313,6 +315,9 @@ void enaga_chorus_set(enaga_chorus *c, float sweep_hz, float depth);
 /* Adds mix x the chorused in_l / in_r to out_l / out_r. out may be in (in place). */
 void enaga_chorus_process(enaga_chorus *c, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
                           float mix);
+/* Takes in in_l / in_r without adding anything: keeps the chorus's memory current while it is silent (mix 0), so
+ * turning it up never plays stale sound. Costs a copy. */
+void enaga_chorus_feed(enaga_chorus *c, const float *in_l, const float *in_r, int n);
 
 /* ---- Flanger: two short lines swept by a sine, with feedback, the channels a quarter turn apart ---- */
 
@@ -325,9 +330,9 @@ typedef struct {
 /* The floats of memory enaga_flanger_init needs (zeroed) at this sample rate. */
 uint32_t enaga_flanger_memory(float rate);
 void enaga_flanger_init(enaga_flanger *f, float *memory, float rate);
-/* sweep_hz: the sweep's rate (0-20); delay_ms: the delay the sweep centres on (0.5-10); depth 0-1: how far it
+/* sweep_hz: the sweep's rate (0-20); delay_s: the delay the sweep centres on (0.0005-0.01); depth 0-1: how far it
  * swings, up to the whole centre (the delay never goes under 0.4 ms); feedback -0.95 to 0.95. */
-void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_ms, float depth, float feedback);
+void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_s, float depth, float feedback);
 /* Adds mix x the flanged in_l / in_r to out_l / out_r (with out holding the dry signal, mix 1 makes the notches
  * deepest). out may be in. */
 void enaga_flanger_process(enaga_flanger *f, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
@@ -361,12 +366,13 @@ void enaga_phaser_process(enaga_phaser *p, const float *in_l, const float *in_r,
 typedef struct {
     uint32_t phase, step, spread;   /* the sweep and the right channel's offset: 32-bit fractions of a turn */
     float depth, sharpness;         /* sharpness: 1 for a sine, up to 10 squared off */
+    float rate;
 } enaga_tremolo;
 
-void enaga_tremolo_init(enaga_tremolo *t);
+void enaga_tremolo_init(enaga_tremolo *t, float rate);
 /* rate_hz 0-40; depth 0-1 (1: down to silence); shape 0 (sine) to 1 (nearly square); spread 0-1 of a turn between
  * the channels: 0 for a tremolo, 0.5 for an auto-pan. */
-void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread, float rate);
+void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread);
 /* out = in x the sweep's gain, per channel. out may be in. */
 void enaga_tremolo_process(enaga_tremolo *t, const float *in_l, const float *in_r, float *out_l, float *out_r, int n);
 
@@ -398,11 +404,11 @@ typedef struct {
 
 void enaga_autowah_init(enaga_autowah *w, float rate);
 /* sensitivity 0-1 (how far a given level opens it: 0 dB to 40 dB of gain on the envelope); low_hz to high_hz:
- * the range the filter sweeps, from quiet to loud; q 0.5-20 (resonance); attack_s and release_s: the
+ * the range the filter sweeps, from quiet to loud; q 0.5-20 (resonance); attack_tau and release_tau: the
  * follower's time constants; output ENAGA_SVF_BAND (a wah) or ENAGA_SVF_LOW (an envelope filter); mix 0 (dry) to
  * 1. */
-void enaga_autowah_set(enaga_autowah *w, float sensitivity, float low_hz, float high_hz, float q, float attack_s,
-                       float release_s, int output, float mix);
+void enaga_autowah_set(enaga_autowah *w, float sensitivity, float low_hz, float high_hz, float q, float attack_tau,
+                       float release_tau, int output, float mix);
 /* out = the filtered in, per channel, the filter set by the louder channel. out may be in. */
 void enaga_autowah_process(enaga_autowah *w, const float *in_l, const float *in_r, float *out_l, float *out_r, int n);
 
@@ -440,8 +446,8 @@ typedef struct {
 /* The floats of memory enaga_pitch_shifter_init needs (zeroed): windows up to 100 ms at this sample rate. */
 uint32_t enaga_pitch_shifter_memory(float rate);
 void enaga_pitch_shifter_init(enaga_pitch_shifter *p, float *memory, float rate);
-/* semitones -24 to 24; window_ms 20-100 (longer is smoother for chords and low notes, shorter for drums). */
-void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_ms);
+/* semitones -24 to 24; window_s 0.02-0.1 (longer is smoother for chords and low notes, shorter for drums). */
+void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_s);
 /* Adds mix x the shifted in_l / in_r to out_l / out_r. out may be in. */
 void enaga_pitch_shifter_process(enaga_pitch_shifter *p, const float *in_l, const float *in_r, float *out_l,
                                  float *out_r, int n, float mix);
@@ -453,12 +459,13 @@ typedef struct {
     uint32_t increment, phase;      /* the held rate over the sample rate, and the way to the next sample taken:
                                      * fractions of 2^31 */
     float held_l, held_r;
+    float rate;
 } enaga_crusher;
 
-void enaga_crusher_init(enaga_crusher *c);           /* 24 bits at 48 kHz: as good as untouched */
+void enaga_crusher_init(enaga_crusher *c, float rate);   /* 24 bits at the full rate: as good as untouched */
 /* bits 1-24, fractions allowed (2^bits levels across -1 to 1; 24 is as good as untouched); rate_hz the rate
- * samples are taken at, up to sample_rate (each is held until the next). */
-void enaga_crusher_set(enaga_crusher *c, float bits, float rate_hz, float sample_rate);
+ * samples are taken at, up to the sample rate (each is held until the next). */
+void enaga_crusher_set(enaga_crusher *c, float bits, float rate_hz);
 /* In place; right may be NULL (mono), or another buffer than left. */
 void enaga_crusher_process(enaga_crusher *c, float *left, float *right, int n);
 
@@ -474,12 +481,13 @@ typedef struct {
 
 /* Starts at -12 dB, 4:1, 5 ms attack, 100 ms release, a 6 dB knee, no makeup. */
 void enaga_compressor_init(enaga_compressor *c, float rate);
-/* threshold_db (0 and below); ratio 1 or more (20 or more is limiting); attack_s and release_s time constants;
+/* threshold_db (0 and below); ratio 1 or more (20 or more is limiting); attack_tau and release_tau time constants (s);
  * knee_db the width of the soft knee around the threshold (0 hard); makeup_db added after. */
-void enaga_compressor_set(enaga_compressor *c, float threshold_db, float ratio, float attack_s, float release_s,
+void enaga_compressor_set(enaga_compressor *c, float threshold_db, float ratio, float attack_tau, float release_tau,
                           float knee_db, float makeup_db);
-/* Compresses left and right (in place; right may be NULL for mono) by the level of key_l / key_r, the side
- * chain, or of the signal itself where key_l is NULL (key_r NULL with key_l given: a mono key). */
+/* Compresses left and right (in place; right may be NULL for mono, else another buffer than left) by the level
+ * of key_l / key_r (buffers of their own), the side chain, or of the signal itself where key_l is NULL (key_r NULL
+ * with key_l given: a mono key). */
 void enaga_compressor_process(enaga_compressor *c, float *left, float *right, int n, const float *key_l,
                               const float *key_r);
 
@@ -501,10 +509,10 @@ typedef struct {
  * to 4096 samples. It starts at a 0 dB ceiling and a 0.1 s release. */
 uint32_t enaga_limiter_memory(float lookahead_s, float rate);
 void enaga_limiter_init(enaga_limiter *l, float *memory, float lookahead_s, float rate);
-/* ceiling_db: no sample leaves above it (-0.3 dB leaves room for conversion); release_s a time constant. */
-void enaga_limiter_set(enaga_limiter *l, float ceiling_db, float release_s);
+/* ceiling_db: no sample leaves above it (-0.3 dB leaves room for conversion); release_tau a time constant (s). */
+void enaga_limiter_set(enaga_limiter *l, float ceiling_db, float release_tau);
 static inline uint32_t enaga_limiter_latency(const enaga_limiter *l) { return l->length - 1; }
-/* In place; right may be NULL (mono). */
+/* In place; right may be NULL (mono), else another buffer than left. */
 void enaga_limiter_process(enaga_limiter *l, float *left, float *right, int n);
 
 /* ---- Multiband compressor: three bands (Linkwitz-Riley crossovers), a compressor each, summed ---- */
@@ -521,7 +529,7 @@ void enaga_multiband_init(enaga_multiband *m, float rate);
 /* The two crossover frequencies (20 Hz up to 0.4 of the rate; high above low). With every band at ratio 1 the
  * bands sum to the input through an all-pass: the level is flat at every frequency. */
 void enaga_multiband_set_crossovers(enaga_multiband *m, float low_hz, float high_hz);
-/* In place; right may be NULL (mono). */
+/* In place; right may be NULL (mono), else another buffer than left. */
 void enaga_multiband_process(enaga_multiband *m, float *left, float *right, int n);
 
 /* ---- ADSR envelope: one-pole segments ---- */

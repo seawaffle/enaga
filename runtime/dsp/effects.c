@@ -268,6 +268,11 @@ void enaga_chorus_set(enaga_chorus *c, float sweep_hz, float depth) {
     c->depth = enaga_clamp(depth, 0.0f, 1.0f) * most;
 }
 
+void enaga_chorus_feed(enaga_chorus *c, const float *in_l, const float *in_r, int n) {
+    enaga_delay_write_block(&c->left, in_l, n);
+    enaga_delay_write_block(&c->right, in_r, n);
+}
+
 void enaga_chorus_process(enaga_chorus *c, const float *in_l, const float *in_r, float *out_l, float *out_r, int n,
                           float mix) {
     const float base = c->base, depth = c->depth;
@@ -328,11 +333,11 @@ void enaga_flanger_init(enaga_flanger *f, float *memory, float rate) {
     f->centre = 0.002f * rate > flanger_floor(rate) ? 0.002f * rate : flanger_floor(rate);
 }
 
-void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_ms, float depth, float feedback) {
+void enaga_flanger_set(enaga_flanger *f, float sweep_hz, float delay_s, float depth, float feedback) {
     const float floor = flanger_floor(f->rate);
-    float centre = enaga_clamp(delay_ms, 0.5f, 10.0f) * 0.001f * f->rate;
+    float centre = enaga_clamp(delay_s, 0.0005f, 0.01f) * f->rate;
     centre = centre > floor ? centre : floor;
-    f->step = (uint32_t)(int32_t)(enaga_clamp(sweep_hz * enaga_reciprocal(f->rate), 0.0f, 20.0f / 8000.0f) * 4294967296.0f);
+    f->step = (uint32_t)(int32_t)(enaga_clamp(sweep_hz, 0.0f, 20.0f) * enaga_reciprocal(f->rate) * 4294967296.0f);
     f->centre = centre;
     f->depth = enaga_clamp(depth, 0.0f, 1.0f) * (centre - floor);
     f->feedback = enaga_clamp(feedback, -0.95f, 0.95f);
@@ -511,14 +516,15 @@ void enaga_phaser_process(enaga_phaser *p, const float *in_l, const float *in_r,
  * sine times `sharpness`, clamped, which squares it off. With spread 0.5 the channels' gains add to 2 - depth: an
  * auto-pan whose sum stays level. */
 
-void enaga_tremolo_init(enaga_tremolo *t) {
+void enaga_tremolo_init(enaga_tremolo *t, float rate) {
     t->phase = t->step = t->spread = 0;
     t->depth = 0.0f;
     t->sharpness = 1.0f;
+    t->rate = rate;
 }
 
-void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread, float rate) {
-    t->step = (uint32_t)(int32_t)(enaga_clamp(rate_hz * enaga_reciprocal(rate), 0.0f, 40.0f / 8000.0f) * 4294967296.0f);
+void enaga_tremolo_set(enaga_tremolo *t, float rate_hz, float depth, float shape, float spread) {
+    t->step = (uint32_t)(int32_t)(enaga_clamp(rate_hz, 0.0f, 40.0f) * enaga_reciprocal(t->rate) * 4294967296.0f);
     t->depth = enaga_clamp(depth, 0.0f, 1.0f);
     t->sharpness = 1.0f + 9.0f * enaga_clamp(shape, 0.0f, 1.0f);
     t->spread = (uint32_t)(enaga_clamp(spread, 0.0f, 1.0f) * 4294967295.0f);
@@ -796,12 +802,12 @@ void enaga_pitch_shifter_init(enaga_pitch_shifter *p, float *memory, float rate)
     p->phase = 0;
     p->rate = rate;
     p->floor = PITCH_CHUNK + 1;
-    enaga_pitch_shifter_set(p, 0.0f, 50.0f);
+    enaga_pitch_shifter_set(p, 0.0f, 0.05f);
 }
 
-void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_ms) {
+void enaga_pitch_shifter_set(enaga_pitch_shifter *p, float semitones, float window_s) {
     const float ratio = enaga_semitones(enaga_clamp(semitones, -24.0f, 24.0f));
-    p->window = enaga_clamp(window_ms, 20.0f, 100.0f) * 0.001f * p->rate;
+    p->window = enaga_clamp(window_s, 0.02f, 0.1f) * p->rate;
     p->step = (int32_t)((1.0f - ratio) * enaga_reciprocal(p->window) * 4294967296.0f);
 }
 
