@@ -5031,3 +5031,21 @@ copies, the audio's restart and the Try page; the known issues add the card's cl
 and session 33's one unexplained audio hang. The Apps page needs no change: it already offers a build for each
 release at or after the one it was built with and with the same interface number.
 
+### Unit session 34: the 1.0.0 release build (2026-12-15)
+
+Build `1708624`, the agent alone after the flash, about 12 minutes; every part passed, no card error, no crash,
+`AUDIO_RESTARTS` 0, USB audio closed throughout.
+- The scripted checks: 7 of 7, 95 checks. `OVERRUNS` went 0 to 2 during `crash_recovery`, as in session 33 (its crash
+  in the audio), and not after.
+- **An app built with the 0.6.0 SDK** (`examples/synth` at `v0.6.0`, 158,256 bytes, ABI 1), sent from RAM: runs,
+  plays four pads with the block count growing, nothing refused or failed. The binary half of 1.0's promise, on a unit.
+- B1: tremolo and bitcrusher (set-up changed) cost the same to the cycle; flanger and pitch shifter +3.7 and +4.6 %
+  by cl6x, -1.4 and -1.7 % by GCC; the rest within 12 % of session 29, which one run each can't tell from placement.
+- B4: 23 runs, `OVR` 0 everywhere; the three `StreamPlayer` runs (it now starts by itself) start and play, their loads
+  as session 26's (76/160, 99/200). Open-to-ready times are up to twice session 26's on some runs, plain ones as well
+  (run 16: 2,496 ms, session 21 had 2,714): the card and where the files lie, not the player.
+- B9: 60 draws a second of a picture cost 1.8 % of the main loop over 20 a second, against 3.1 % in session 27: the
+  cleared screen's `memset`. An empty screen costs what it did.
+- The unit started in TONE (the last app), not the menu; the brief's B1 time and count were stale (the bench app logs
+  each figure as it measures, losing some, then replays them as `B1` lines).
+

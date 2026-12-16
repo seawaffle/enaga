@@ -879,6 +879,9 @@ and `synth`, and look at the screenshots.
     reads `APP -`, and after a power cycle the menu says `APP ABI MISMATCH` again, not `... DID NOT START`.
     **Done** for 0.6.0 (2026-12-07, build `23dbde7`): all passed; `APP` still named the app before (fixed since, as
     was a stale `UNITTEST DID NOT START` after `send_apps`).
+    **Done** for 1.0.0 (unit session 34, 2026-12-15, build `1708624`) without the STOCK round and the outdated app
+    (unchanged since 0.6.0), and with what the release changed: `release/old_app.py` (`examples/synth` built at
+    `v0.6.0`, sent from RAM) runs and plays; B1, B4 (its three `StreamPlayer` runs) and B9. All passed.
 
 46. **The capacity benchmark** (docs/benchmark-plan.md; unit session 20; `tools/benchmark_card.py` stages it, no
     flashing): `unit_test.py --scripts benchmark` runs B1 (the library's functions, cl6x and GCC builds), B3 (the
