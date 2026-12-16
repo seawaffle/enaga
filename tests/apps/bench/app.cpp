@@ -174,8 +174,8 @@ public:
         time("chorus", [] { enaga_chorus_process(&ch, a, b, l, r, N, 0.5f); });
         time("chorus_in_place", [] { enaga_chorus_process(&ch, l, r, l, r, N, 0.5f); });
         static enaga_crusher cr;
-        enaga_crusher_init(&cr);
-        enaga_crusher_set(&cr, 8.0f, 12000.0f, 48000.0f);
+        enaga_crusher_init(&cr, 48000.0f);
+        enaga_crusher_set(&cr, 8.0f, 12000.0f);
         time("crusher_stereo", [] { enaga_crusher_process(&cr, l, r, N); });
         static enaga_compressor co;
         enaga_compressor_init(&co, 48000.0f);
@@ -201,7 +201,7 @@ public:
         });
         static enaga_flanger fl;
         enaga_flanger_init(&fl, take(enaga_flanger_memory(48000.0f)), 48000.0f);
-        enaga_flanger_set(&fl, 0.3f, 3.0f, 0.7f, 0.6f);
+        enaga_flanger_set(&fl, 0.3f, 0.003f, 0.7f, 0.6f);
         time("flanger", [] { enaga_flanger_process(&fl, a, b, l, r, N, 0.5f); });
         static enaga_phaser ph4, ph8;
         enaga_phaser_init(&ph4, 48000.0f);
@@ -211,8 +211,8 @@ public:
         enaga_phaser_set(&ph8, 0.5f, 200.0f, 4000.0f, 0.5f, 8);
         time("phaser_8", [] { enaga_phaser_process(&ph8, a, b, l, r, N, 0.5f); });
         static enaga_tremolo tr;
-        enaga_tremolo_init(&tr);
-        enaga_tremolo_set(&tr, 5.0f, 0.7f, 0.3f, 0.5f, 48000.0f);
+        enaga_tremolo_init(&tr, 48000.0f);
+        enaga_tremolo_set(&tr, 5.0f, 0.7f, 0.3f, 0.5f);
         time("tremolo", [] { enaga_tremolo_process(&tr, a, b, l, r, N); });
         static enaga_saturator sa;
         enaga_saturator_init(&sa, 48000.0f);
@@ -231,7 +231,7 @@ public:
         time("tape", [] { enaga_tape_process(&tp, a, b, l, r, N); });
         static enaga_pitch_shifter psh;
         enaga_pitch_shifter_init(&psh, take(enaga_pitch_shifter_memory(48000.0f)), 48000.0f);
-        enaga_pitch_shifter_set(&psh, 7.0f, 50.0f);
+        enaga_pitch_shifter_set(&psh, 7.0f, 0.05f);
         time("pitch_shifter", [] { enaga_pitch_shifter_process(&psh, a, b, l, r, N, 0.5f); });
         static enaga_multiband mb;
         enaga_multiband_init(&mb, 48000.0f);

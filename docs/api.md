@@ -1,8 +1,8 @@
 # Enaga API reference
 
 What an app can use, header by header. This is the reference; `docs/getting-started.md` goes from nothing to an
-app on the card, and `examples/tone` (minimal) and `examples/synth` (a whole instrument) are working code. The interface is
-**provisional until 1.0** (`ENAGA_ABI_VERSION` 1): names and the binary layout may still change.
+app on the card, and `examples/tone` (minimal) and `examples/synth` (a whole instrument) are working code. From 1.0
+the interface only grows: [Compatibility](#compatibility) says what that promises.
 In the repository, `tests/test_api_docs.py` fails when a public name in `include/enaga/` is missing here.
 
 | Header | What it gives |
@@ -44,6 +44,7 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 20. [Testing on a PC](#testing-on-a-pc)
 21. [The C interface](#the-c-interface)
 22. [Language and runtime](#language-and-runtime)
+23. [Compatibility](#compatibility)
 
 ## Building and installing an app
 
@@ -400,7 +401,8 @@ to 0.5.0, A and B were the other way round, as the panel reports them.)
 
 ### Pads
 
-Fifteen pads, numbered 0-14 as the panel controller reports them (docs/hardware.md "LED map" has their places).
+Fifteen pads, numbered 0-14 as the panel controller reports them, in two staggered rows: eight below (the even
+pads, 0, 2, ... 14, left to right) and seven above (the odd, 1, 3, ... 13). docs/hardware.md "LED map" has their places.
 
 - `on_pad_press(pad, velocity)`: a note starts when a pad's reading crosses the threshold the user's PADS setting
   chooses (1,600 / 1,000 / 600 for LOW / MEDIUM / HIGH). It is sent one reading later (at most 3.8 ms), with
@@ -424,7 +426,8 @@ Files open before a removal are dead: close them.
 
 ## Display
 
-128 × 128 pixels (`ENAGA_SCREEN_W`, `ENAGA_SCREEN_H`), 16 greys: 0 black to 15 white. `draw(canvas)` paints a
+128 × 128 pixels (`ENAGA_SCREEN_W`, `ENAGA_SCREEN_H`), 16 greys: 0 black to 15 white (other values are reserved:
+draw only 0-15, and `clear_pixel` in `image`). `draw(canvas)` paints a
 fresh frame each time; Enaga sends it to the display by DMA after `draw` returns.
 
 **`enaga::Canvas`**
@@ -513,7 +516,8 @@ In `<enaga/files.hpp>`, namespace `enaga::files`. **Main context only.**
 and exFAT cards; names compare without regard to case. `.`, `..` and empty parts are refused.
 
 **Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`), and the shared
-`/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed.
+`/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed, these three included, and
+`make_folder` may make one of the three itself; anything else outside them is `ENAGA_FILE_DENIED`.
 
 **Results** are a byte count, a count, a handle or `ENAGA_FILE_OK` (0), or a negative `enaga_file_error`:
 
@@ -693,12 +697,12 @@ take_.close();                                           // in the main context,
 
 | Member | Does |
 |---|---|
-| `load<&T::done>(path, sample, object, to_output_rate = true, int16 = false)`, `load(path, sample, done, user, ...)` | starts loading (`int16`: into an int16 sample, half the memory); `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
+| `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` (a `Loader::Options`) combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
-| `not_wav` (-64), `no_memory` (-65) (enum `LoadError`) | its errors besides `ENAGA_FILE_*`: not a WAV it can read (a sample rate outside `min_rate` - `max_rate` included), or no room on the heap for the sample (the app goes on) |
+| `not_wav` (-64), `no_memory` (-65) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on) |
 | `chunk_bytes` | 16,384, read and converted per step |
-| `min_rate`, `max_rate` | 8,000 and 192,000: the sample rates it takes (a lower one would make each step's conversion too long) |
+| `min_sample_rate`, `max_sample_rate` | 8,000 and 192,000 Hz: the sample rates it takes (a lower one would make each step's conversion too long) |
 
 ```cpp
 enaga::wav::Loader loader_;
@@ -720,23 +724,21 @@ interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz,
 | Member | Does |
 |---|---|
 | `open(path, ring, ring_bytes)` | starts opening: `ENAGA_FILE_OK` (then the header is read in the background and the stream opened), or an error at once. Main context |
-| `ready()` | main context: `true` once the ring has filled. **Playback starts the first time it says so**; until then `render` is silent and reads nothing, so the start never stutters. Call it from `update` until it's `true`, and again after `seek` |
+| `ready()` | main context: `true` once the ring has filled, so the next `render` plays. Playback starts at the first `render` after that whether or not anything asked; until then `render` is silent and reads nothing, so the start never stutters. The same after `seek` |
 | `state()` | main context: `closed`, `opening`, `filling`, `playing`, `ended` (played to its end), or a negative error: the open's (`not_wav` for a file it can't read, a sample rate outside `Loader`'s included), or the stream's (the card went or failed) |
 | `render(left, right, n, rate)` | in `audio`: up to `n` frames, advancing `rate` source frames per output frame, into `left` and `right` as `SamplePlayer::render` (a mono file into `left` only). Silent where there's nothing to play. Returns the frames played |
 | `render_add(left, right, n, rate, gain_l, gain_r)` | the same, added in (a mono file into both), with gains gliding from the last call's |
 | `rate_for(semitones, out_rate = 48000)` | the `rate` that plays the file `semitones` up at the output rate (0: as recorded) |
-| `seek(frame)` | main context: plays from that frame of the file once `ready()` is `true` again, silent until then |
+| `seek(frame)` | main context: plays from that frame of the file once the ring has filled again, silent until then |
 | `close()` | main context: stops and closes; the ring is the app's again |
 | `finished()` | any context: the file has played to its end |
 | `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now; blocks a dry ring cut short |
-| `max_rate` | 4: the highest `rate` (two octaves up for a 48 kHz file); above it, 4 |
+| `max_speed` | 4: the highest `rate` (source frames per output frame: two octaves up for a 48 kHz file); above it, 4 |
 
 ```cpp
 enaga::wav::StreamPlayer song_;
 song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);              // main context; ring_ from the heap
-// in update():
-if (!playing_ && song_.ready()) playing_ = true;              // ready() starts it
-// in audio():
+// in audio(): silent until the ring has filled, then playing
 song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
 ```
 
@@ -770,12 +772,13 @@ void stop() override { settings.set("TEMPO", tempo); settings.save(); }
 | `load()` | reads the file; a missing one is empty settings. `ENAGA_FILE_OK` or an error |
 | `save()` | writes the file (safely, as `files::save`) if anything changed since `load()` or the last `save()`. After a `load()` that failed (a file too big, a card error) it writes nothing and returns that error, so a file it could not read is not replaced |
 | `get(key, fallback)` | a whole-number value, or `fallback` if missing, not a number or outside `int32_t` |
+| `get(key, 0.5f)` (a `float` or `double` fallback) | a decimal value (a whole number reads too), or `fallback` if missing or not a number |
 | `text(key, fallback = "")` | the text value |
-| `set(key, value)` | a number or text; `false` if the key or value is invalid or 64 keys are in use |
+| `set(key, value)` | a whole number, a decimal (`float` or `double`: kept to six places, under 2,000,000,000 either way) or text; `false` if the key or value is invalid or 64 keys are in use |
 | `changed()` | whether there is something to save |
 
 Limits: `max_keys` (64) keys; keys up to `key_bytes` - 1 (23) bytes without `=` or a line break; text values up
-to `value_bytes` - 1 (31); the file up to 1,824 bytes. Lines other than `KEY=VALUE` are dropped on a save. Enaga's
+to `value_bytes` - 1 (63); the file up to 5,696 bytes. Lines other than `KEY=VALUE` are dropped on a save. Enaga's
 own settings are separate and not here.
 
 ## MIDI
@@ -869,14 +872,16 @@ way).
 **Following it in the audio callback.** `ticks(out, max)` (audio context) lists the ticks that fall in the block
 being computed. Each `Tick` has `.tick` (its number) and `.frame` (where in the block it falls), so a step can
 start on the right sample. At ordinary tempos a block holds at most one or two. A catch-up gives several at frame
-0, at most 32 a block, so ask for enough. `state()` (main or audio context) returns a `State`:
+0, at most 32 a block, so ask for enough. Every call in a block returns that block's ticks, so several parts of an
+app can each ask. A tick numbered 0 means the clock is starting from the top (a START, or a CONTINUE from position 0).
+`state()` (main or audio context) returns a `State`:
 - `.running`;
 - `.source` (`ENAGA_CLOCK_INTERNAL`, `ENAGA_CLOCK_MIDI` or `ENAGA_CLOCK_SYNC`);
 - `.tempo` in BPM;
 - `.position` in whole ticks, and `.fraction`.
 
 `running()`, `tempo()`, `position()` and `source()` read single fields.
-`ppqn` (96) and `sixteenth` (24) are the units.
+`ppqn` (96) and `sixteenth_ticks` (24) are the units.
 
 **Transport events.** `on_transport(what, position)` (main context) reports every change, whoever made it:
 `ENAGA_TRANSPORT_START`, `ENAGA_TRANSPORT_STOP`, `ENAGA_TRANSPORT_CONTINUE` or `ENAGA_TRANSPORT_LOCATE`, at a
@@ -902,7 +907,7 @@ is the app's.
 
 | Member | Does |
 |---|---|
-| `set(ticks_per_step = clock::sixteenth, length = 16, swing = 0.5f)` | steps of that many ticks in a pattern of `length`; `swing` 0.5 (straight) to 0.75 is how far through its pair each odd step starts (the classic 66 % is 0.66) |
+| `set(ticks_per_step = clock::sixteenth_ticks, length = 16, swing = 0.5f)` | steps of that many ticks in a pattern of `length`; `swing` 0.5 (straight) to 0.75 is how far through its pair each odd step starts (the classic 66 % is 0.66) |
 | `steps(ticks, n, out, max)` | the steps starting at any of those ticks, into `out`; how many |
 | `step_at(tick)`, `tick_of(count)` | the step sounding at a tick (a playhead), and the tick a step starts on |
 | `ticks_per_step()`, `length()` | its settings |
@@ -954,7 +959,7 @@ In `<enaga/music.hpp>`, namespace `enaga::music`; plain functions for either con
 | `scale_size(mask)` | notes in an octave |
 | `in_scale(note, root, mask)` | whether `note` is in the scale on `root` (any octave of it) |
 | `quantize(note, root, mask)` | the nearest note of the scale; between two equally near, the lower |
-| `degree(root, mask, index)` | the index-th note of the scale from `root` (a note number), negative going down: lays a scale across pads or steps |
+| `degree(index, root, mask)` | the index-th note of the scale from `root` (a note number), negative going down: lays a scale across pads or steps |
 | `note_hz(note, a4 = 440)` | the frequency of a (fractional) MIDI note |
 | `whole`, `half`, `quarter`, `eighth`, `sixteenth`, `thirty_second`; `dotted(beats)`, `triplet(beats)` | note lengths in beats |
 | `seconds(bpm, beats)`, `milliseconds(...)`, `frames(bpm, beats, rate = 48000)`, `hz(bpm, beats)` | how long notes last at a tempo, and as a frequency (a synced LFO or delay: `hz(120, quarter)` is 2) |
@@ -972,9 +977,11 @@ Each `key(key, down)` and `encoder(encoder, delta)` returns an `Action`:
 - `moved`, `changed`;
 - `chosen` (OK on a list entry, or text accepted);
 - `back` (CLR on a list);
-- `yes` and `no` (a dialog answered).
+- `yes` and `no` (a dialog answered);
+- `taken`: an open dialog or text entry took the event and nothing changed, so the app gives it to nothing else.
 
-The widgets keep pointers to what the app gives them (names, parameters, values), which must outlive them. Main
+The widgets keep pointers to the names, titles, parameters and values the app gives them, which must outlive them.
+Text given to open a dialog, a text entry, a notice or a file browser (its folder and extension) is copied. Main
 context only. The controls follow the original firmware's: knobs A-D for parameters, the selection buttons under
 the screen for groups, UP / DOWN or VALUE in lists, OK and CLR to answer. F1 stays the app's.
 
@@ -1003,12 +1010,12 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 - **Setting up:** construct it, or call `set(title, params, count, values)`, with an array of `Param` and the
   app's own `int` values, one per parameter. The page only changes those values.
 - **Changes:** after `Action::changed`, `changed()` is the parameter. `set_value(param, value)` sets one from the
-  app, clamped. `value(param)` reads one. `set_values(values)` swaps in another array for the same parameters
+  app, clamped (`false` for a parameter the page hasn't). `value(param)` reads one (0 for one it hasn't). `set_values(values)` swaps in another array for the same parameters
   (another track's, say) and keeps the group on show; `set` starts again at the first group.
 - **Speed:** one detent moves a parameter by its `step`. When a parameter has more than
   `ParamPage::wide_steps` (100) steps, turning it quickly moves it further: a detent within 60 ms of the last one
-  the same way counts three, within 30 ms eight. `set_acceleration(false)` turns that off. (The times are first
-  guesses, to be tried on a unit.)
+  the same way counts three, within 30 ms eight. `set_acceleration(false)` turns that off. The times and counts may
+  be retuned in any release; `wide_steps` is the one fixed number.
 - **Groups from the app:** `groups()`, `group()` and `show_group(n)`. `set_group_names(names)`, a name for each
   group, shows them as tabs on the title line, the current one lit, in place of "group/groups" (which stays when
   the names do not fit beside the title).
@@ -1018,17 +1025,21 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
   with a bar for the value's place in its range, and the value at the right, brighter when it is not the
   initial one.
 - **A `Param`** has, in this order, `name` (12 characters show), `min`, `max` and `initial`, and how to show the
-  value: `labels` (a name per step from `min`), `format`, a `void (*)(int value, char *out)` writing up to 12
-  characters and a terminating 0, or the number with an optional `unit`; then `step`, how far a detent moves it
-  (1). So `{"CUTOFF", 0, 127, 64, nullptr, hertz}`, or with designated initialisers
-  `{.name = "DELAY", .min = 0, .max = 2000, .initial = 250, .unit = "MS", .step = 10}`. The page's
-  `format(param, out)` gives the text shown.
+  value: `labels` (a name for every value from `min` to `max`), `format`, a
+  `void (*)(int value, char *out, int size, void *user)` writing at most `size` bytes with the terminating 0 (`size`
+  is at least 13; 12 characters show), or the number with an optional `unit`; then `step`, how far a detent moves
+  it (1). Fill it by name: `{.name = "CUTOFF", .min = 0, .max = 127, .initial = 64, .format = hertz}`,
+  `{.name = "DELAY", .min = 0, .max = 2000, .initial = 250, .unit = "MS", .step = 10}`. `user` is the page's
+  `set_user(pointer)`, for the app's own state (nullptr until set). The page's `format(param, out, size)` gives the
+  text shown.
 
 **`Dialog`**: a question in a box over the screen.
-- `open(message, yes = "OK", no = "CLR")`. The message has up to three lines, split at `'\n'`, 19 characters each.
-- While it is `active()`, `key` takes every key. OK gives `yes`, CLR `no`, and both close it; `close()` closes it
-  without an answer.
-- `draw(canvas)` after the page, so it sits on top. `encoder` does nothing.
+- `open(message, yes = "YES", no = "NO")`. The message has up to three lines, split at `'\n'`, 19 characters each;
+  `yes` and `no` (6 characters each) are the answers' words, shown as `OK:YES  CLR:NO` (`open("DELETE KICK?",
+  "DELETE", "KEEP")` shows `OK:DELETE  CLR:KEEP`). It copies all three.
+- While it is `active()`, it takes every key and knob. OK gives `yes`, CLR `no`, and both close it; anything else
+  gives `taken`. `close()` closes it without an answer.
+- `draw(canvas)` after the page, so it sits on top.
 
 **`TextEntry`**: editing a short name.
 - `open(title, initial, chars)` takes up to `max_chars` (16). Lower case in `initial` becomes upper case, and
@@ -1036,7 +1047,8 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 - **Moving:** LEFT / RIGHT or knob A move the cursor.
 - **Changing:** VALUE, knob B or UP / DOWN step the character under it through `characters`: space, A-Z, 0-9 and
   `- + . # !`. All are safe in file names.
-- **Answering:** OK gives `chosen` and CLR `no`, both closing it. While it is `active()` it takes every key.
+- **Answering:** OK gives `chosen` and CLR `no`, both closing it. While it is `active()` it takes every key and knob:
+  what changes nothing gives `taken`.
 - **Reading:** `text()` is the text without trailing spaces, and `cursor()` the position.
 - `draw(canvas, top)` shows the title, the text in boxes with the cursor's lit, and the controls.
 
@@ -1054,7 +1066,7 @@ void draw(enaga::Canvas &canvas) override { canvas.clear(); list.draw(canvas); }
 **`PadMap`**: the fifteen pads as they lie on the panel, for a screen that says what each pad does. Two staggered
 rows like a piano's keys: eight below (pads 0, 2, ... 14, left to right) and seven above (pads 1, 3, ... 13), each
 upper pad over the gap between two lower ones.
-- `label(pad, text)` (two characters show), `light(pad, grey)` (0 dark to 15), `select(pad)` to frame one (-1 for
+- `label(pad, text)` (two characters show), `level(pad, grey)` (0 dark to 15), `select(pad)` to frame one (-1 for
   none) and `selected()`. The map takes no events: the app sets it, from `on_pad_press` and `on_pad_release`, say.
 - `draw(canvas, top)` draws the upper row at `top` and the lower one under it, `PadMap::height` (28) pixels in all.
 - `PadMap::x(pad)` and `PadMap::upper(pad)` give a pad's place, for drawing more over it; each pad is
@@ -1118,7 +1130,7 @@ other as `?`.
 - `showing()`, `text()` (empty once the time is up) and `clear()`.
 
 **Bars and meters.**
-- `bar(canvas, x, y, w, value, min, max, h, grey)`: a value's place in its range, a dim track `w` pixels long and
+- `bar(canvas, x, y, w, h, value, min, max, grey = 9)`: a value's place in its range, a dim track `w` pixels long and
   `h` high (1 by default), lit from the left up to the value. `ParamPage` draws its bars with it.
 - `bar_centred(...)`, with the same arguments, is lit from the middle of the range towards the value, with a mark
   at the middle: for values either side of a centre, such as pan or detune.
@@ -1369,7 +1381,7 @@ at 40 ms), when it searches for the best match. Its state is about 2.4 KB, most 
 In `<enaga/dsp/voices.hpp>`: which of an app's voices plays each note. Plain C++ (no C state); the voices
 themselves stay in the app's own array. Audio context.
 
-**`VoiceAllocator<N>`** for N voices. A *key* (0-254) is whoever plays a note (a pad, a MIDI note number), so the
+**`VoiceAllocator<N>`** for N voices. A *key* (0 or above) is whoever plays a note (a pad, a MIDI note number, channel × 128 + note), so the
 note off finds the voices it started.
 
 | Member | Does |
@@ -1378,7 +1390,7 @@ note off finds the voices it started.
 | `start(v, key, retrigger = true)` | voice v is held by key, and the newest; `retrigger` false (legato) keeps its age |
 | `release(key, f)`, `release_all(f)`, `release_voice(v)` | releases the voices key holds (or all), calling `f(v)` for each to start its release; the count |
 | `each_held(key, f)` | `f(v)` for each voice key holds (pressure on that note) |
-| `held(v)`, `key(v)`, `age(v)`, `reset()` | voice v's state; `size` is N, `no_key` 0xFF |
+| `held(v)`, `key(v)`, `age(v)`, `reset()` | voice v's state; `size` is N, `no_key` -1 |
 
 ```cpp
 int v = voices_.allocate([&](int i) { return voice_[i].amp.active(); });
@@ -1473,7 +1485,7 @@ modulation. Their settings are computed for that rate.
 
 | Member | Does |
 |---|---|
-| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target, not time constants), sustain 0-1, `step_rate` the rate it is stepped at |
+| `EnvelopeShape::make(attack_s, decay_s, sustain, release_s, step_rate)` | times in seconds (attack to full, decay and release to within 1 % of their target, not time constants), sustain 0-1, `step_rate` the rate it is stepped at; an attack under one step (0) is at full level from the first step |
 | `EnvelopeShape::make(attack_s, hold_s, decay_s, sustain, release_s, step_rate)` | the same with a hold at full level between attack and decay (AHDSR); the shape's `hold` is in steps |
 | `EnvelopeShape::from_tau(attack_tau, decay_tau, sustain, release_tau, step_rate)` | from time constants (63 % of the way in one tau, 99 % in 4.6), as analogue designs give them |
 | `gate_on(retrigger_from_zero = false)` | starts the attack, from the current level unless told to restart from 0 |
@@ -1481,7 +1493,7 @@ modulation. Their settings are computed for that rate.
 | `kill()` | silent and idle at once |
 | `render(out, n, shape)` | `n` steps into `out` (a block function): the stages `step` would give, the levels to within about 1e-5 of its (computed eight steps at a time, closer to the exact curve) |
 | `step(shape)` | one step; returns the level |
-| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level |
+| `stage()`, `active()`, `level()` | the `Envelope::Stage`: `Envelope::idle`, `attack`, `hold`, `decay`, `sustain`, `release`; whether not idle; the level. Compare stages with `==`, not `<`: `hold` was added after the others and its number is the highest |
 
 The shape's constants `kAttackSpan` and `kSpan` are what `make` uses to turn times into coefficients.
 
@@ -1509,6 +1521,15 @@ held ends the same way.
 
 Construct or `init` these in `init()`: their buffers come from the heap.
 
+**Adding or replacing.** An effect whose `process` takes a last `wet` argument (the delay, chorus, reverb,
+flanger, phaser and pitch shifter) *adds* `wet` × its sound to `out`, a send level: `out` keeps what it held, so
+in place (`out` = `in`, where allowed) gives the dry signal plus the effect. One without it (tremolo, saturator, auto-wah, tape,
+EQ) *replaces* `out` with the processed signal, and a `mix` in its `set` crossfades dry and wet.
+
+**Their state.** Each class's `state()` hands C functions (in a `*.ti.c` file, say) its C struct. The fields of
+the effect and dynamics structs, and of the stretch player and resampler, are not part of the interface: they may
+change in any release. Those of the filters, oscillators, envelopes, smoothers, delay lines and samples are.
+
 **`DelayLine`**: a ring of a power-of-two size.
 
 | Member | Does |
@@ -1521,31 +1542,33 @@ Construct or `init` these in `init()`: their buffers come from the heap.
 
 **`StereoDelay`**: echoes with feedback through a low-pass, optional ping-pong; the time glides to new settings
 (bending the pitch like tape, not clicking). `init(max_seconds, rate)`; `set(seconds, feedback, tone, ping_pong)`
-(feedback 0-0.95, tone 0 dark to 1 bright); `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the echoes.
+(feedback 0-0.95, tone 0 dark to 1 bright); `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the echoes
+(out must be other buffers than in).
 
 **`Chorus`**: each channel through an 8 ms delay swept by a sine, the two a quarter turn apart, so mono comes out
-wide. `init(rate)`; `set(sweep_hz, depth)` (depth 0-1, up to ±5 ms); `process(in_l, in_r, out_l, out_r, n, mix)`
-adds `mix` × the chorus (out may be in).
+wide. `init(rate)`; `set(sweep_hz, depth)` (depth 0-1, up to ±5 ms); `process(in_l, in_r, out_l, out_r, n, wet)`
+adds `wet` × the chorus (out may be in). While it is off, `feed(in_l, in_r, n)` keeps its memory current for the
+cost of a copy, so turning it up plays nothing stale.
 
 **`Reverb`**: four Schroeder all-passes into an eight-line (`kLines`) feedback delay network. `init(rate)`;
 `set(decay_s, damping)` (time to fall 60 dB, 0.2-30 s; damping 0 bright to 1 dark);
-`process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the reverb of in_l + in_r.
+`process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the reverb of in_l + in_r (out must be other buffers than in).
 
 **`Flanger`**: each channel through a short delay swept by a sine, fed back, the channels a quarter turn apart.
-`init(rate)`; `set(sweep_hz, delay_ms, depth, feedback)`: sweep 0-20 Hz, the delay it centres on 0.5-10 ms, depth
-0-1 (how far it swings; the delay stays over 0.4 ms), feedback -0.95 to 0.95 (negative sounds hollower);
-`process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the flanged signal. With out holding the dry signal (or
-in place), mix 1 gives the deepest notches.
+`init(rate)`; `set(sweep_hz, delay_s, depth, feedback)`: sweep 0-20 Hz, the delay it centres on 0.0005-0.01 s,
+depth 0-1 (how far it swings; the delay stays over 0.4 ms), feedback -0.95 to 0.95 (negative sounds hollower);
+`process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the flanged signal. With out holding the dry signal (or
+in place), wet 1 gives the deepest notches.
 
 **`Phaser`**: 2-12 first-order all-passes swept together by a sine, with feedback, the channels a quarter turn
 apart; each pair of stages makes a notch. `Phaser(rate = 48000)`; `set(sweep_hz, low_hz, high_hz, feedback,
 stages = 4)`: sweep 0-20 Hz, between `low_hz` and `high_hz` (an exponential sweep), feedback -0.9 to 0.9, stages
-even; `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the all-passed signal, as the flanger. Needs no heap.
+even; `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the all-passed signal, as the flanger. Needs no heap.
 
 **`Tremolo`**: the level swept by a sine, the right channel `spread` of a turn behind the left: spread 0 is a
-tremolo, 0.5 an auto-pan (the two channels' gains then add up to the same at every moment). `set(rate_hz, depth,
-shape = 0, spread = 0, rate = 48000)`: 0-40 Hz, depth 0-1 (1 reaches silence), shape 0 (a sine) to 1 (nearly
-square); `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap.
+tremolo, 0.5 an auto-pan (the two channels' gains then add up to the same at every moment). `Tremolo(rate =
+48000)`; `set(rate_hz, depth, shape = 0, spread = 0)`: 0-40 Hz, depth 0-1 (1 reaches silence), shape 0 (a sine)
+to 1 (nearly square); `process(in_l, in_r, out_l, out_r, n)` (out may be in). Needs no heap.
 
 **`Saturator`**: tanh with drive into it and a bias for asymmetry, which adds even harmonics as a valve or tape
 does. The DC the bias makes is taken out, the level is kept (a full-scale input comes out at full scale) and the
@@ -1555,7 +1578,8 @@ oversample: at high drive, the harmonics of high notes alias. Put a low-pass bef
 
 **`AutoWah`**: a resonant filter whose cutoff follows the playing's level (a peak follower on the louder channel):
 a wah when it's a band-pass, an envelope filter when it's a low-pass. `AutoWah(rate = 48000)`; `set(sensitivity,
-low_hz, high_hz, q = 4, attack_s = 0.005, release_s = 0.1, output = AutoWah::band, mix = 1)`: sensitivity 0-1 is
+low_hz, high_hz, q = 4, attack_tau = 0.005, release_tau = 0.1, output = AutoWah::band, mix = 1)` (the times are
+the follower's time constants in seconds): sensitivity 0-1 is
 0 to 40 dB of gain on the level, so quieter playing still opens it fully; it sweeps from `low_hz` when quiet to
 `high_hz` when loud; q 0.5-20; `AutoWah::low` for the low-pass. The band-pass peaks at 0 dB whatever q, and the
 low-pass rises by q at its cutoff. `process(in_l, in_r, out_l, out_r, n)` (out may be in); `envelope()` is the
@@ -1568,9 +1592,9 @@ and quickly (6.3 Hz, up to about 15), both channels together as on one tape; the
 (none) to -30. `process(in_l, in_r, out_l, out_r, n)` (out may be in). The sound comes out about 5 ms late.
 
 **`PitchShifter`**: shifts live sound up to two octaves either way: two taps slide along a delay line at the new
-pitch, and each fades out as it jumps back and the other fades in. `init(rate)`; `set(semitones, window_ms = 50)`:
-semitones -24 to 24, fractions too; the window 20-100 ms, longer for smoother low notes and chords, shorter for
-tighter drums. `process(in_l, in_r, out_l, out_r, n, mix)` adds `mix` × the shifted signal: in place, a harmony
+pitch, and each fades out as it jumps back and the other fades in. `init(rate)`; `set(semitones, window_s =
+0.05)`: semitones -24 to 24, fractions too; the window 0.02-0.1 s, longer for smoother low notes and chords,
+shorter for tighter drums. `process(in_l, in_r, out_l, out_r, n, wet)` adds `wet` × the shifted signal: in place, a harmony
 over the dry sound; into cleared buffers, the shifted sound alone. Its delay is between half the window and the
 whole of it. It suits leads, harmonies and effects; for a sample, `StretchPlayer` sounds cleaner.
 
@@ -1601,8 +1625,8 @@ The gain reduction moves in decibels, rising at the attack's rate and falling at
 | Member | Does |
 |---|---|
 | `Compressor(rate = 48000)`, `init(rate)` | starts at -12 dB, 4:1, 5 ms attack, 100 ms release, a 6 dB knee, no makeup gain |
-| `set(threshold_db, ratio, attack_s, release_s, knee_db = 6, makeup_db = 0)` | ratio 1 or more (20 or more is limiting); attack and release are time constants (63 % of the way); `knee_db` is the knee's width around the threshold (0 hard); makeup gain is applied after |
-| `process(left, right, n, key_l = nullptr, key_r = nullptr)` | compresses by the signal's own level, or by a side chain `key_l` / `key_r` (`key_r` nullptr for a mono key): duck a pad under the kick by passing the kick as the key |
+| `set(threshold_db, ratio, attack_tau, release_tau, knee_db = 6, makeup_db = 0)` | ratio 1 or more (20 or more is limiting); attack and release are time constants in seconds (63 % of the way; an envelope's times are to 99 %); `knee_db` is the knee's width around the threshold (0 hard); makeup gain is applied after |
+| `process(left, right, n, key_l = nullptr, key_r = nullptr)` | in place; `right` and the key, when given, are buffers of their own (not `left`). Compresses by the signal's own level, or by a side chain `key_l` / `key_r` (`key_r` nullptr for a mono key): duck a pad under the kick by passing the kick as the key |
 | `reduction_db()` | the gain reduction now, 0 or more, for a meter |
 | `reset()` | no reduction |
 
@@ -1614,8 +1638,8 @@ clicking, and below the ceiling the signal passes exactly. It recovers with the 
 | Member | Does |
 |---|---|
 | `init(lookahead_s, rate)` | in `init()`, since its buffers come from the heap. A look-ahead of 1-5 ms is usual (longer is smoother and later), from 16 to 4096 samples. It starts at a 0 dB ceiling and a 0.1 s release |
-| `set(ceiling_db, release_s)` | the ceiling (-0.3 dB leaves room for later conversion) and the release's time constant |
-| `process(left, right, n)` | limits a block |
+| `set(ceiling_db, release_tau)` | the ceiling (-0.3 dB leaves room for later conversion) and the release's time constant in seconds |
+| `process(left, right, n)` | limits a block in place; `right`, when given, is a buffer of its own |
 | `latency()` | the delay in samples: the look-ahead, less one |
 | `reduction_db()` | the most gain reduction in the last `process` call, 0 or more, for a meter |
 
@@ -1627,12 +1651,12 @@ frequency: the bands sum to an all-pass.
 |---|---|
 | `MultibandCompressor(rate = 48000)` | crossovers at 200 Hz and 2 kHz, each band's compressor as `Compressor`'s defaults |
 | `set_crossovers(low_hz, high_hz)` | 20 Hz up to 0.4 of the rate, high above low |
-| `set_band(band, threshold_db, ratio, attack_s, release_s, knee_db = 6, makeup_db = 0)` | `MultibandCompressor::low`, `mid` or `high`, as `Compressor::set` |
+| `set_band(band, threshold_db, ratio, attack_tau, release_tau, knee_db = 6, makeup_db = 0)` | `MultibandCompressor::low`, `mid` or `high`, as `Compressor::set` |
 | `process(left, right, n)` | in place; `right` may be `nullptr` (mono) |
 | `reduction_db(band)` | a band's gain reduction now, for a meter |
 
 **`Bitcrusher`**: fewer bits and a lower sample rate, with no filtering, so it aliases; that is the sound.
-`set(bits, rate_hz, rate = 48000)` takes `bits` from 1 to 24 (2^bits levels across -1 to 1; fractions of a bit
+`Bitcrusher(rate = 48000)`; `set(bits, rate_hz)` takes `bits` from 1 to 24 (2^bits levels across -1 to 1; fractions of a bit
 sweep smoothly; 24 is as good as untouched) and `rate_hz` up to the sample rate (each sample taken is held until
 the next). `process(left, right, n)` crushes a block.
 
@@ -2027,7 +2051,7 @@ row, two pixels a byte with the left one in the high nibble. The entry point is 
 | `Fir` | `enaga_fir` | `enaga_fir_init`, `enaga_fir_memory` (history floats), `enaga_fir_process`; `ENAGA_FIR_CHUNK` |
 | `DelayLine` | `enaga_delay_line` | `enaga_delay_size`, `enaga_delay_init`, `enaga_delay_capacity`, `enaga_delay_write`, `enaga_delay_tap`, `enaga_delay_tap_linear`, `enaga_delay_read`, `enaga_delay_write_block`, `enaga_delay_read_linear` |
 | `StereoDelay` | `enaga_stereo_delay` | `enaga_stereo_delay_memory`, `enaga_stereo_delay_init`, `enaga_stereo_delay_set`, `enaga_stereo_delay_process` |
-| `Chorus` | `enaga_chorus` | `enaga_chorus_memory`, `enaga_chorus_init`, `enaga_chorus_set`, `enaga_chorus_process` |
+| `Chorus` | `enaga_chorus` | `enaga_chorus_memory`, `enaga_chorus_init`, `enaga_chorus_set`, `enaga_chorus_process`, `enaga_chorus_feed` |
 | `Reverb` | `enaga_reverb` | `enaga_reverb_memory`, `enaga_reverb_init`, `enaga_reverb_set`, `enaga_reverb_process`; `ENAGA_REVERB_LINES`, `ENAGA_REVERB_DIFFUSERS` |
 | `Envelope` | `enaga_envelope`, `enaga_envelope_shape` | `enaga_envelope_step`, `enaga_envelope_render`; stages `ENAGA_ENV_IDLE`, `ENAGA_ENV_ATTACK`, `ENAGA_ENV_HOLD`, `ENAGA_ENV_DECAY`, `ENAGA_ENV_SUSTAIN`, `ENAGA_ENV_RELEASE`; `ENAGA_ENV_ATTACK_TARGET` |
 | `Random` | a `uint32_t` | `enaga_xorshift`, `enaga_bipolar`, `enaga_unipolar`, `enaga_noise_add` |
@@ -2076,3 +2100,28 @@ The `_memory` functions give the floats of zeroed memory the `_init` functions n
   (`-fsanitize=null,alignment`). A null pointer, or one misaligned for its type, stops the app as `fatal` does,
   the reason naming the line: `NULL POINTER synth.cpp:120`, `MISALIGNED wav.cpp:88`. The code is larger and
   slower, so it is for finding a fault, not for release.
+
+## Compatibility
+
+From Enaga 1.0, `ENAGA_ABI_VERSION` stays 1 for every 1.x release, and Enaga only adds to what an app can use.
+`docs/migrating-to-1.0.md` lists what changed for apps written for 0.6.
+
+- **Apps keep running.** An app built with any 1.x SDK runs on that release of Enaga and every later 1.x. One built
+  with a newer SDK than the unit's Enaga refuses to start with `NEEDS NEWER ENAGA` rather than misbehave.
+- **Code keeps building.** Within 1.x no public name in `include/enaga/` is removed, renamed or given a different
+  meaning. Anything that has to go is marked as going first, in the headers and the release notes, and stays
+  until 2.0.
+- **Structures may grow at their end.** A later release may add fields after the last one of a public structure
+  (`enaga_envelope_shape`, `enaga_sample`, `ui::Param`...). Fill structures by field name, `{.attack = 0.01f}`,
+  or with their `make()` functions, never by position: when a structure inside another grows, the values after it
+  in a positional list land on the wrong fields.
+- **Fixed for all of 1.x:** 48 kHz, blocks of 64 frames, the 128 x 128 screen of 16 greys, and the app's load
+  address (`ENAGA_APP_BASE`).
+- **Limits only go up:** `ENAGA_FILES_OPEN` (16), `ENAGA_STREAMS` (16), `ENAGA_COPIES` (8), `ENAGA_SYSEX_CHUNK`
+  (256), `Settings`' 64 keys and 63-byte values, and the toolkit's sizes (`TextEntry::max_chars`,
+  `Grid::max_cells`, `FileBrowser::max_entries` and `name_bytes`). An app that stays within today's will always
+  fit; one that sizes its own buffers by these constants, by name, follows them. `PadMap::pads`, `line_chars` and
+  `Line::capacity` follow the panel and screen, so they are fixed.
+- **Sound may improve.** A library function may become faster or more accurate in a later release (as the envelope's
+  render did in 0.6.0); its parameters keep their meaning, but its output is not promised bit for bit.
+

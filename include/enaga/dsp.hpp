@@ -1,4 +1,4 @@
-// Enaga DSP library: building blocks for instruments. Provisional until 1.0 (docs/design.md,
+// Enaga DSP library: building blocks for instruments (docs/design.md,
 // "What a developer gets"). Everything works in float at any sample rate; the audio callback runs at
 // ENAGA_SAMPLE_RATE in blocks of ENAGA_BLOCK_FRAMES.
 //

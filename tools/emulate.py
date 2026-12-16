@@ -97,7 +97,7 @@ class Emulation:
         files = dict(card_files or {})
         self.app_elf = None
         if app_dir is not None:
-            app_dir = Path(app_dir)
+            app_dir = Path(app_dir).resolve()           # "." has no name of its own
             name = (name or app_dir.name).upper()[:8]
             out = WORK / "apps" / app_dir.resolve().name
             key = (app_dir.resolve(), name, paths.ti_present())   # the DSP library's compiler changes the build

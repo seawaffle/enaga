@@ -87,10 +87,11 @@ inline void header(uint8_t out[44], const Format &format, uint32_t data_bytes) {
     put32(out + 40, data_bytes);
 }
 
-// Loader's and Writer's errors, besides the file service's ENAGA_FILE_* codes.
-enum LoadError : int32_t {
+// Loader's, Writer's and StreamPlayer's errors, besides the file service's ENAGA_FILE_* codes (which stay above
+// -64); files::error_name names them.
+enum Error : int32_t {
     not_wav = -64,                  // not a RIFF WAVE in a format parse() knows, no sample data, or a rate
-                                    // outside Loader::min_rate - max_rate
+                                    // outside Loader::min_sample_rate - max_sample_rate
     no_memory = -65,                // the heap has no room for the sample
 };
 
@@ -233,25 +234,31 @@ private:
 class Loader {
 public:
     static constexpr uint32_t chunk_bytes = 16384;  // read and converted per step (a few ms of the main loop)
-    static constexpr uint32_t min_rate = 8000, max_rate = 192000;   // the sample rates it takes (others: not_wav)
+    static constexpr uint32_t min_sample_rate = 8000, max_sample_rate = 192000;   // in Hz: the files it takes (others: not_wav)
 
     Loader() = default;
     Loader(const Loader &) = delete;
     Loader &operator=(const Loader &) = delete;
     ~Loader() { free_buffers(); }
 
+    // How load() keeps the sample, combined with |: the default converts to the output rate, as float.
+    enum Options : uint32_t {
+        keep_rate = 1,              // the file's rate, not converted (play it with Sample::rate_for)
+        as_int16 = 2,               // the frames as int16 (Sample::allocate), half the memory of float
+    };
+    friend constexpr Options operator|(Options a, Options b) { return Options(uint32_t(a) | uint32_t(b)); }
+
     // Starts loading path into sample (its old frames released at once). done(int32_t result) runs later in the
     // main context: the frames loaded, or a negative error (ENAGA_FILE_*, not_wav, no_memory), the sample then
     // empty. Returns ENAGA_FILE_OK, or an error at once (ENAGA_FILE_BUSY while a load is under way), with no
-    // callback. to_output_rate false keeps the file's rate (play it with Sample::rate_for).
-    // int16: the sample's frames as int16 (Sample::allocate), half the memory of float.
-    template <auto Done, class T> int32_t load(const char *path, dsp::Sample &sample, T *object, bool to_output_rate = true,
-                                              bool int16 = false) {
-        return start(path, sample, &files::detail::done<T, Done>, object, to_output_rate, int16);
+    // callback.
+    template <auto Done, class T>
+    int32_t load(const char *path, dsp::Sample &sample, T *object, Options options = Options(0)) {
+        return start(path, sample, &files::detail::done<T, Done>, object, !(options & keep_rate), options & as_int16);
     }
-    int32_t load(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate = true,
-                 bool int16 = false) {
-        return start(path, sample, done, user, to_output_rate, int16);
+    int32_t load(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user,
+                 Options options = Options(0)) {
+        return start(path, sample, done, user, !(options & keep_rate), options & as_int16);
     }
 
     // Stops a load: no callback. The Loader stays busy until the file service hands back its buffer (the next
@@ -329,7 +336,7 @@ private:
             return;
         }
         if (!parsed || !format_.frame_bytes() || format_.frame_bytes() > sizeof carry_bytes_ ||
-            format_.rate < min_rate || format_.rate > max_rate || format_.data_offset > got)
+            format_.rate < min_sample_rate || format_.rate > max_sample_rate || format_.data_offset > got)
             return finish(not_wav);
         uint32_t available = file_size_ - format_.data_offset;
         data_total_ = format_.data_bytes && format_.data_bytes < available ? format_.data_bytes : available;
@@ -497,21 +504,20 @@ private:
 //
 //     enaga::wav::StreamPlayer song_;
 //     song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);          // main context; ring_ from the heap
-//     ...in update(): if (!playing_ && song_.ready()) playing_ = true;   // ready() starts it
 //     ...in audio(): song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
 //
-// open() reads the header in the background and then opens the stream; ready() (main context) is true once the
-// ring is full, and playback starts then: until it, render gives silence and reads nothing, so the start never
-// stutters. Call it from update() until it says so, and again after seek(). Size the ring for the card's slowest
-// moments, as for Writer (256 KiB holds 1.4 s of 16-bit stereo at 48 kHz).
+// open() reads the header in the background and then opens the stream; playback starts at the first render after
+// the ring has filled: until then render gives silence and reads nothing, so the start never stutters. The same
+// after seek(). ready() (main context) says whether the next render plays. Size the ring for the card's slowest moments,
+// as for Writer (256 KiB holds 1.4 s of 16-bit stereo at 48 kHz).
 //
 // If the ring runs dry (the card too slow), the player waits where it is: the rest of the block is silent,
 // underruns() counts it, and the file goes on from the same frame when data comes, so nothing is skipped. A rate
-// above max_rate is taken as max_rate. Main context for open, ready, state, seek and close; audio for render and
+// above max_speed is taken as max_speed. Main context for open, ready, state, seek and close; audio for render and
 // render_add (one context: not both at once). The player must outlive its open, as a member of the app does.
 class StreamPlayer {
 public:
-    static constexpr float max_rate = 4.0f;          // source frames per output frame (2 octaves up at 48 kHz)
+    static constexpr float max_speed = 4.0f;         // source frames per output frame (2 octaves up at 48 kHz)
     enum State : int32_t { closed = 0, opening, filling, playing, ended };   // or a negative error
 
     StreamPlayer() = default;
@@ -520,7 +526,7 @@ public:
     ~StreamPlayer() { close(); }
 
     // Starts opening path: ENAGA_FILE_OK, then the header is read in the background and the stream opened (state()
-    // goes opening, filling, then playing at ready()); or an error at once. The ring (a power of two, at least
+    // goes opening, filling, then playing once the ring has filled); or an error at once. The ring (a power of two, at least
     // ENAGA_STREAM_RING_MIN) belongs to Enaga until close(). state() is negative if the file proves not a WAV
     // (not_wav, also for a rate outside Loader's) or can't be streamed.
     int32_t open(const char *path, void *ring, uint32_t ring_bytes) {
@@ -543,27 +549,22 @@ public:
         return read_header(file_size_ < Loader::chunk_bytes ? file_size_ : Loader::chunk_bytes);
     }
 
-    // Main context: true once the ring has filled after open() or seek(), and from then on; playback starts the
-    // first time it says so.
-    bool ready() {
-        if (state_ == filling && stream_.ready()) {
-            restart();
-            std::atomic_signal_fence(std::memory_order_seq_cst);   // the window is reset before audio sees armed_
-            armed_ = 1;
-            state_ = playing;
-        }
-        return state_ == playing || state_ == ended;
+    // Main context: true once the ring has filled after open() or seek(), and from then on: the next render plays.
+    // A question only; render starts playback by itself whether or not it is asked.
+    bool ready() const {
+        return state_ == playing || state_ == ended || (state_ == filling && (armed_ || (waiting_ && stream_.ready())));
     }
 
     // Main context: closed, opening, filling, playing, ended (played to its end), or a negative error (the open's,
     // or the stream's: the card went or failed).
     int32_t state() {
+        if (state_ == filling && armed_) state_ = playing;
         if (state_ == playing && finished_) state_ = ended;
         if ((state_ == filling || state_ == playing) && stream_.status().state < 0) return stream_.status().state;
         return state_ == cancelling ? int32_t(closed) : int32_t(state_);
     }
 
-    // Main context: plays from frame `frame` of the file (past the end: at the end), once ready() is true again;
+    // Main context: plays from frame `frame` of the file (past the end: at the end), once the ring has filled again;
     // silent until then. ENAGA_FILE_OK, ENAGA_FILE_BAD_HANDLE before the header is read, or the stream's error.
     int32_t seek(uint32_t frame) {
         if (state_ != filling && state_ != playing && state_ != ended) return ENAGA_FILE_BAD_HANDLE;
@@ -574,6 +575,7 @@ public:
         position_ = start_frame_;
         int32_t r = stream_.open(path_, format_.data_offset + start_frame_ * fb, ring_, ring_bytes_);
         state_ = r < 0 ? State(r) : filling;
+        if (r >= 0) wait_for_ring();
         return r;
     }
 
@@ -592,7 +594,7 @@ public:
 
     // Audio context: up to n frames, advancing `rate` source frames per output frame (rate_for), into left and
     // right as SamplePlayer::render does (a mono file into left only); silence where there is nothing to play
-    // (before ready(), a dry ring, after the end). The frames played.
+    // (before the ring first fills, a dry ring, after the end). The frames played.
     int render(float *left, float *right, int n, float rate) { return run(left, right, n, rate, false, 0, 0); }
     // The same, added into left and right (a mono file into both) with gains gliding from the last call's.
     int render_add(float *left, float *right, int n, float rate, float gain_l, float gain_r) {
@@ -615,7 +617,7 @@ public:
 private:
     enum : int32_t { cancelling = 5 };
     static constexpr int block = 64;                                   // frames rendered per step
-    static constexpr int window = int(block * max_rate) + 8;           // frames held: a step's taps and history
+    static constexpr int window = int(block * max_speed) + 8;           // frames held: a step's taps and history
     static constexpr uint32_t stage_bytes = 2048;                      // read from the ring per step
     static constexpr uint32_t frame_max = 64;                          // bytes of the widest frame taken
     static constexpr uint32_t multi = 64;                              // frames a step, more than 2 channels
@@ -658,7 +660,7 @@ private:
         free_header();
         file_.close();
         const uint32_t fb = format_.frame_bytes();
-        if (!parsed || !fb || fb > frame_max || format_.rate < Loader::min_rate || format_.rate > Loader::max_rate ||
+        if (!parsed || !fb || fb > frame_max || format_.rate < Loader::min_sample_rate || format_.rate > Loader::max_sample_rate ||
             format_.data_offset >= file_size_)
             return fail(not_wav);
         uint32_t available = file_size_ - format_.data_offset;
@@ -671,6 +673,7 @@ private:
         int32_t r = stream_.open(path_, format_.data_offset, ring_, ring_bytes_);
         if (r < 0) return fail(r);
         state_ = filling;
+        wait_for_ring();
     }
 
     void fail(int32_t error) {
@@ -684,8 +687,15 @@ private:
     }
 
     void disarm() {
+        waiting_ = 0;
         armed_ = 0;                                        // audio stops touching the window before we do
         std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+    // The window reset, then audio starts playing at the first render that finds the ring filled.
+    void wait_for_ring() {
+        restart();
+        std::atomic_signal_fence(std::memory_order_seq_cst);   // the window is reset before audio sees waiting_
+        waiting_ = 1;
     }
 
     // The window back to the start: one frame of silence before the first (the interpolation's history).
@@ -739,11 +749,15 @@ private:
 
     int run(float *left, float *right, int n, float rate, bool add, float gain_l, float gain_r) {
         int made = 0;
+        if (!armed_ && waiting_ && stream_.ready()) {
+            waiting_ = 0;
+            armed_ = 1;
+        }
         if (!armed_) {
             if (!add) clear(left, right, 0, n);
             return 0;
         }
-        rate = enaga_clamp(rate, 0.0f, max_rate);
+        rate = enaga_clamp(rate, 0.0f, max_speed);
         for (int done = 0; done < n;) {
             int count = n - done < block ? n - done : block;
             int k = step(left + done, right ? right + done : nullptr, count, rate, add, gain_l, gain_r);
@@ -818,7 +832,7 @@ private:
     uint32_t channels_ = 1, data_total_ = 0, start_frame_ = 0;
 
     // Audio context's while armed_ (main context's only while not).
-    volatile int32_t armed_ = 0, finished_ = 0;
+    volatile int32_t armed_ = 0, finished_ = 0, waiting_ = 0;   // waiting_: main sets it, audio clears it on arming
     volatile uint32_t position_ = 0, underruns_ = 0;
     uint32_t left_ = 0, carry_ = 0;                    // bytes of the file still to read; of a split frame
     int have_ = 0, end_ = 0, padded_ = 0;              // frames in the window; where the file's last one ends

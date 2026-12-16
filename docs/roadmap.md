@@ -159,6 +159,11 @@ so that they add to a frozen interface.
 
 **Exit:** `ENAGA_ABI_VERSION` 1.0, and a policy written in docs/api.md and on the website.
 
+**Done (1.0.0, 2026-12-15).** Frozen before the rest of step 3, once two outside apps had shown what the interface
+lacked (docs/freeze-review.md): what step 3 still adds (fast seek, the card's work off the main loop) is additions,
+which 1.x allows. `ENAGA_ABI_VERSION` stays 1; the promise is api.md's "Compatibility" and the publishing guide's
+"Which releases of Enaga it runs on"; the last breaking changes are in docs/migrating-to-1.0.md.
+
 ### Step 3: remove the limits the benchmark finds
 
 In this order (card first: decided 2026-12-07):

@@ -74,7 +74,7 @@ public:
         return r;
     }
     bool is_open() const { return handle_ >= 0; }
-    int32_t size() const { return host().file_size(handle_); }
+    int32_t size() const { return host().file_size(handle_); }   // bytes; a file of 2 GiB or more reads 0x7FFFFFFF
     int32_t seek(uint32_t position) { return host().file_seek(handle_, position); }
     int32_t read(void *buffer, uint32_t bytes, enaga_file_done_t done, void *user) {
         return host().file_read(handle_, buffer, bytes, done, user);
@@ -155,6 +155,8 @@ inline const char *error_name(int32_t result) {
     case ENAGA_FILE_TOO_BIG: return "TOO BIG";
     case ENAGA_FILE_BUSY: return "BUSY";
     case ENAGA_FILE_WRONG_CONTEXT: return "WRONG CONTEXT";
+    case -64: return "NOT A WAV";               // wav::not_wav
+    case -65: return "NO MEMORY";               // wav::no_memory
     default: return result >= 0 ? "OK" : "ERROR";
     }
 }

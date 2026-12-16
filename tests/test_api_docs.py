@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INCLUDE = ROOT / "include" / "enaga"
 API = ROOT / "docs" / "api.md"
 
-KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "static_assert", "case", "do", "else", "operator",
+KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "static_assert", "case", "do", "else", "operator", "requires",
             "new", "delete", "alignof", "decltype", "noexcept"}
 
 

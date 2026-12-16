@@ -386,6 +386,10 @@ def main(argv=None):
           "built with GCC only: the DSP library's sources differ from those runtime/prebuilt was built from, so GCC "
           "built it (docs/getting-started.md, step 3)" if choice == "edited" else
           "built with GCC only (TI's cl6x not found: docs/getting-started.md, step 3)")
+    own = [p.relative_to(app).as_posix() for p in app_sources(app) if p.name.endswith(".ti.c")]
+    if own and not paths.ti_present():
+        print(f"warning: {', '.join(own)} built by GCC, not cl6x: their loops run several times slower "
+              "(docs/getting-started.md, step 3)", file=sys.stderr)
     return 0
 
 

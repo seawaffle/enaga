@@ -39,6 +39,7 @@ enum class Action {
     back,       // CLR on a list
     yes,        // a dialog answered OK
     no,         // a dialog answered CLR
+    taken,      // an open dialog or text entry took the event and nothing changed: give it to nothing else
 };
 
 constexpr int screen_width = ENAGA_SCREEN_W;
@@ -236,15 +237,14 @@ inline int fraction(float f, int pixels) {
 }  // namespace detail
 
 // A value's place in its range: a dim track `w` pixels long and `h` high, lit from the left up to the value.
-inline void bar(Canvas &canvas, int x, int y, int w, int value, int min, int max, int h = 1, uint8_t grey = 9) {
+inline void bar(Canvas &canvas, int x, int y, int w, int h, int value, int min, int max, uint8_t grey = 9) {
     canvas.rect(x, y, w, h, 2);
     canvas.rect(x, y, detail::place(value, min, max, w), h, grey);
 }
 
 // The same lit from the middle of the range towards the value: for values either side of a centre (pan,
 // detune). A mark shows the middle.
-inline void bar_centred(Canvas &canvas, int x, int y, int w, int value, int min, int max, int h = 1,
-                        uint8_t grey = 9) {
+inline void bar_centred(Canvas &canvas, int x, int y, int w, int h, int value, int min, int max, uint8_t grey = 9) {
     canvas.rect(x, y, w, h, 2);
     int middle = w / 2, at = detail::place(value, min, max, w);
     if (at < middle) canvas.rect(x + at, y, middle - at, h, grey);
@@ -658,7 +658,7 @@ public:
     static int x(int pad) { return cell_width * (pad / 2) + (upper(pad) ? cell_width / 2 : 0); }
 
     void label(int pad, const char *text) { if (valid(pad)) detail::copy(labels_[pad], 3, text); }
-    void light(int pad, uint8_t grey) { if (valid(pad)) light_[pad] = grey > 15 ? 15 : grey; }
+    void level(int pad, uint8_t grey) { if (valid(pad)) light_[pad] = grey > 15 ? 15 : grey; }
     void select(int pad) { selected_ = valid(pad) ? pad : -1; }
     int selected() const { return selected_; }
 
@@ -686,14 +686,15 @@ private:
 // ---- ParamPage --------------------------------------------------------------------------------------------------
 
 // One parameter: a name (up to 12 characters show), a range, the value a knob push returns to, how to show the
-// value (names for each step from min, `labels`; a function; or the number with an optional unit) and how far one
-// detent moves it. Designated initialisers name the ones wanted: {.name = "TEMPO", .min = 20, .max = 300,
+// value (a name for each value from min to max, `labels`; a function; or the number with an optional unit) and how
+// far one detent moves it. A format function writes at most `size` bytes, the 0 included (size is at least 13),
+// and gets the pointer given to the page's set_user, for an app's own state. Designated initialisers name the ones wanted: {.name = "TEMPO", .min = 20, .max = 300,
 // .initial = 120, .unit = "BPM"}.
 struct Param {
     const char *name;
     int min, max, initial;
-    const char *const *labels = nullptr;      // labels[value - min]
-    void (*format)(int value, char *out) = nullptr;   // out holds at least 12 characters
+    const char *const *labels = nullptr;      // labels[value - min], one for every value from min to max
+    void (*format)(int value, char *out, int size, void *user) = nullptr;
     const char *unit = nullptr;               // after the number: "MS", "%"
     int step = 1;                             // per detent, before acceleration
 };
@@ -711,6 +712,8 @@ public:
     }
     // Other values for the same parameters (another track's, say), keeping the group shown.
     void set_values(int *values) { values_ = values; }
+    // The pointer each Param's format function gets (nullptr until set).
+    void set_user(void *user) { user_ = user; }
     // Turning quickly moves a wide parameter further a detent: on by default.
     void set_acceleration(bool on) { accelerate_ = on; }
     static constexpr int wide_steps = 100;
@@ -724,10 +727,11 @@ public:
     int group() const { return group_; }
     void show_group(int group) { group_ = group < 0 ? 0 : group >= groups() ? groups() - 1 : group; }
     int changed() const { return changed_; }  // the parameter the last Action::changed was for
-    int value(int param) const { return values_[param]; }
+    int value(int param) const { return valid(param) ? values_[param] : 0; }
 
-    // Sets a value, clamped to its range; returns true if it changed.
+    // Sets a value, clamped to its range; returns true if it changed (false for a parameter the page hasn't).
     bool set_value(int param, int value) {
+        if (!valid(param)) return false;
         const Param &p = params_[param];
         value = value < p.min ? p.min : value > p.max ? p.max : value;
         if (values_[param] == value) return false;
@@ -751,23 +755,30 @@ public:
 
     Action encoder(int encoder, int delta) {
         int param = group_ * 4 + encoder;
-        if (encoder > 3 || param >= count_ || !delta) return Action::none;   // VALUE and knobs past the group's end
+        if (encoder < 0 || encoder > 3 || param >= count_ || !delta) return Action::none;   // VALUE, knobs past the end
         const Param &p = params_[param];
         int step = p.step > 0 ? p.step : 1;
         return set_value(param, values_[param] + delta * step * speed(param, delta, (p.max - p.min) / step))
             ? Action::changed : Action::none;
     }
 
-    // The value as shown: a label, the format function's text, or the number and unit.
-    void format(int param, char *out) const {
+    // The value as shown, in at most `size` bytes with its 0: a label, the format function's text, or the number and
+    // unit.
+    void format(int param, char *out, int size) const {
+        if (size <= 0) return;
+        out[0] = 0;
+        if (!valid(param)) return;
         const Param &p = params_[param];
         int v = values_[param];
-        if (p.labels) detail::copy(out, 13, p.labels[v - p.min]);
-        else if (p.format) { out[0] = 0; p.format(v, out); }
+        char text[line_chars + 1] = {};
+        if (p.labels) detail::copy(text, sizeof text, p.labels[v - p.min]);
+        else if (p.format) p.format(v, text, sizeof text, user_);
         else {
-            detail::number(out, v);
-            if (p.unit) detail::copy(out + detail::length(out), 13 - detail::length(out), p.unit);
+            detail::number(text, v);
+            if (p.unit) detail::copy(text + detail::length(text), int(sizeof text) - detail::length(text), p.unit);
         }
+        text[line_chars] = 0;
+        detail::copy(out, size < 13 ? size : 13, text);
     }
 
     // The title and the group's place ("FILTER 2/3", or the group names as tabs, the current one lit), then a row
@@ -788,9 +799,9 @@ public:
             canvas.text(0, y, letter, 6);
             detail::copy(text, 13, p.name);
             canvas.text(9, y, text, 12);
-            format(param, text);
+            format(param, text, sizeof text);
             detail::right(canvas, y, text, v == p.initial ? 11 : 15);
-            bar(canvas, 9, y + 8, 40, v, p.min, p.max);
+            bar(canvas, 9, y + 8, 40, 1, v, p.min, p.max);
         }
     }
 
@@ -837,18 +848,21 @@ private:
             canvas.text(x, y, letter, 6);
             detail::copy(text, 6, p.name);
             canvas.text(x, y + 11, text, 12);
-            format(param, text);
+            format(param, text, sizeof text);
             text[5] = 0;
             canvas.text(x, y + 24, text, v == p.initial ? 11 : 15);
-            bar(canvas, x, y + 34, w - 4, v, p.min, p.max, 2);
+            bar(canvas, x, y + 34, w - 4, 2, v, p.min, p.max);
         }
     }
+
+    bool valid(int param) const { return param >= 0 && param < count_; }
 
     const char *title_ = nullptr;
     const char *const *group_names_ = nullptr;
     const Param *params_ = nullptr;
     int count_ = 0, group_ = 0, changed_ = -1;
     int *values_ = nullptr;
+    void *user_ = nullptr;
     bool columns_ = false, accelerate_ = true;
     int last_param_ = -1, last_delta_ = 0;
     uint32_t last_ms_ = 0;
@@ -857,11 +871,15 @@ private:
 // ---- Dialog -----------------------------------------------------------------------------------------------------
 
 // A question in a box over whatever is drawn: up to three lines (split at '\n', 19 characters each) and the
-// answers. While it is open, key() takes every key: OK gives Action::yes, CLR Action::no, and both close it.
+// answers, "OK:YES  CLR:NO" or with the words given. open() copies the text. While it is open it takes every key and
+// knob: OK gives Action::yes, CLR Action::no, and both close it; anything else gives Action::taken.
 class Dialog {
 public:
-    void open(const char *message, const char *yes = "OK", const char *no = "CLR") {
-        message_ = message; yes_ = yes; no_ = no; open_ = true;
+    void open(const char *message, const char *yes = "YES", const char *no = "NO") {
+        detail::copy(message_, sizeof message_, message);
+        detail::copy(yes_, sizeof yes_, yes);
+        detail::copy(no_, sizeof no_, no);
+        open_ = true;
     }
     void close() { open_ = false; }
     bool active() const { return open_; }
@@ -870,9 +888,9 @@ public:
         if (!open_) return Action::none;
         if (down && key == ENAGA_KEY_OK) { open_ = false; return Action::yes; }
         if (down && key == ENAGA_KEY_CLR) { open_ = false; return Action::no; }
-        return Action::moved;                 // swallowed while open
+        return Action::taken;
     }
-    Action encoder(int, int) { return Action::none; }
+    Action encoder(int, int) { return open_ ? Action::taken : Action::none; }
 
     void draw(Canvas &canvas) const {
         if (!open_) return;
@@ -881,7 +899,7 @@ public:
         canvas.rect(x, y, w, 1, 12); canvas.rect(x, y + h - 1, w, 1, 12);
         canvas.rect(x, y, 1, h, 12); canvas.rect(x + w - 1, y, 1, h, 12);
         char line[20];
-        const char *s = message_ ? message_ : "";
+        const char *s = message_;
         for (int row = 0; row < 3 && *s; row++) {
             int n = 0;
             while (s[n] && s[n] != '\n' && n < 19) n++;
@@ -894,13 +912,13 @@ public:
         char answers[line_chars + 1];
         int n = 0;
         auto add = [&](const char *t) { while (*t && n < line_chars) answers[n++] = *t++; };
-        add(yes_); add(":YES  "); add(no_); add(":NO");
+        add("OK:"); add(yes_); add("  CLR:"); add(no_);
         answers[n] = 0;
         canvas.text(x + 4, y + h - 12, answers, 8);
     }
 
 private:
-    const char *message_ = nullptr, *yes_ = "OK", *no_ = "CLR";
+    char message_[3 * 20] = {}, yes_[7] = {}, no_[7] = {};   // three lines and their breaks; answers of 6
     bool open_ = false;
 };
 
@@ -908,7 +926,8 @@ private:
 
 // Editing a short name (up to max_chars). LEFT / RIGHT or knob A move the cursor; VALUE, knob B or UP / DOWN change
 // the character under it, through space, A-Z, 0-9 and - + . # !; OK accepts (Action::chosen) and CLR cancels
-// (Action::no), both closing it. text() is the result, trailing spaces removed. While open, key() takes every key.
+// (Action::no), both closing it. text() is the result, trailing spaces removed. While open it takes every key and
+// knob: what changes nothing gives Action::taken.
 class TextEntry {
 public:
     static constexpr int max_chars = 16;
@@ -938,22 +957,22 @@ public:
 
     Action key(int key, bool down) {
         if (!open_) return Action::none;
-        if (!down) return Action::moved;
+        if (!down) return Action::taken;
         switch (key) {
-        case ENAGA_KEY_LEFT: return move(-1);
-        case ENAGA_KEY_RIGHT: return move(1);
-        case ENAGA_KEY_UP: return step(1);
-        case ENAGA_KEY_DOWN: return step(-1);
+        case ENAGA_KEY_LEFT: return taken(move(-1));
+        case ENAGA_KEY_RIGHT: return taken(move(1));
+        case ENAGA_KEY_UP: return taken(step(1));
+        case ENAGA_KEY_DOWN: return taken(step(-1));
         case ENAGA_KEY_OK: open_ = false; return Action::chosen;
         case ENAGA_KEY_CLR: open_ = false; return Action::no;
-        default: return Action::moved;        // swallowed while open
+        default: return Action::taken;
         }
     }
     Action encoder(int encoder, int delta) {
         if (!open_) return Action::none;
-        if (encoder == 0) return move(delta);
-        if (encoder == 1 || encoder == 4) return step(delta);
-        return Action::none;
+        if (encoder == 0) return taken(move(delta));
+        if (encoder == 1 || encoder == 4) return taken(step(delta));
+        return Action::taken;
     }
 
     // The title, the text in boxes with the cursor's box lit, and the controls.
@@ -974,6 +993,7 @@ public:
     }
 
 private:
+    static Action taken(Action a) { return a == Action::none ? Action::taken : a; }
     static char known(char c) {
         if (c >= 'a' && c <= 'z') c = char(c - 'a' + 'A');
         for (const char *p = characters; *p; p++) if (*p == c) return c;
@@ -1015,7 +1035,7 @@ public:
     void open(const char *folder, const char *extension = nullptr) {
         detail::copy(root_, path_bytes, folder);
         for (int n = detail::length(root_); n > 1 && root_[n - 1] == '/';) root_[--n] = 0;   // "/SAMPLES/" too
-        extension_ = extension;
+        detail::copy(extension_, sizeof extension_, extension);
         enter(root_);
     }
 
@@ -1073,7 +1093,7 @@ private:
         }
     }
     bool wanted(const char *name) const {
-        if (!extension_) return true;
+        if (!extension_[0]) return true;
         int n = detail::length(name), e = detail::length(extension_);
         if (n < e) return false;
         for (int i = 0; i < e; i++) if (upper(name[n - e + i]) != upper(extension_[i])) return false;
@@ -1139,7 +1159,7 @@ private:
     Entry entries_[max_entries];
     uint8_t order_[max_entries] = {};
     char root_[path_bytes] = {}, folder_[path_bytes] = {}, path_[path_bytes] = {};
-    const char *extension_ = nullptr;
+    char extension_[16] = {};                          // copied: ".WAV", up to 15 characters
     List list_;
     int count_ = 0, pending_ = 0, stale_ = 0;
     int32_t error_ = ENAGA_FILE_OK;

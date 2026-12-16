@@ -221,6 +221,21 @@ static int32_t check_write(const char *path)
     return inside(path, own) || inside(path, "/SAMPLES") || inside(path, "/RECORD") ? ENAGA_FILE_OK : ENAGA_FILE_DENIED;
 }
 
+/* One of the three folders an app writes in, itself: make_folder may make it (writes go only inside it). */
+static int is_area(const char *path)
+{
+    char own[48];
+    const char *areas[3];
+    unsigned a, i;
+    data_folder(own);
+    areas[0] = own; areas[1] = "/SAMPLES"; areas[2] = "/RECORD";
+    for (a = 0; a < 3; a++) {
+        for (i = 0; areas[a][i] && upper((u8)path[i]) == upper((u8)areas[a][i]); i++) {}
+        if (!areas[a][i] && !path[i]) return 1;
+    }
+    return 0;
+}
+
 static int32_t usable(void)
 {
     if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
@@ -641,7 +656,7 @@ int32_t files_make_folder(const char *path)
 {
     int32_t r = usable();
     FRESULT f;
-    if (r || (r = check_write(path))) return r;
+    if (r || ((r = check_write(path)) && !(r == ENAGA_FILE_DENIED && is_area(path)))) return r;
     make_parents(path);
     f = f_mkdir(path);
     return f == FR_EXIST ? ENAGA_FILE_OK : map(f);

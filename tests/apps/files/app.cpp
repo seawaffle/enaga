@@ -155,6 +155,11 @@ private:
         check("folder_again", files::make_folder("/RECORD/takes/one"));
         check("folder_remove", files::remove("/RECORD/takes/one"));
         check("remove_missing", files::remove("/RECORD/takes/one"));
+        check("folder_area", files::make_folder("/RECORD"));                // the areas themselves may be made
+        check("folder_area_case", files::make_folder("/samples"));
+        check("folder_area_own", files::make_folder(files::data_folder()));
+        check("folder_area_lookalike", files::make_folder("/RECORDS"));
+        check("folder_area_parent", files::make_folder("/ENAGA/DATA"));
 
         check("rename_save", files::save("/RECORD/Take one.wav", "take", 4));
         check("rename_file", files::rename("/RECORD/Take one.wav", "/RECORD/Best.wav"));

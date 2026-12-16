@@ -29,6 +29,7 @@ EXPECTED = {
     "bad_dotdot": -9, "bad_dot": -9, "bad_relative": -9, "bad_trailing_slash": -9, "bad_empty_part": -9,
     "unaligned": 1, "save_shared": 0, "read_shared": 4, "tmp_fallback": 7, "too_big": -11, "not_found": -2,
     "folder_make": 0, "folder_again": 0, "folder_remove": 0, "remove_missing": -2,
+    "folder_area": 0, "folder_area_case": 0, "folder_area_own": 0, "folder_area_lookalike": -5, "folder_area_parent": -5,
     "rename_save": 0, "rename_file": 0, "rename_gone": -2, "rename_read": 4, "rename_case": 0, "rename_exists": -3,
     "rename_missing": -2, "rename_missing_no_folder": -2, "rename_move": 0, "rename_folder": 0, "rename_folder_read": 4,
     "rename_into_itself": -9, "rename_into_itself_case": -9, "rename_make_long": 0, "rename_into_itself_short": -9,

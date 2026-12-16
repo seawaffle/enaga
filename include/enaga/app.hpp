@@ -1,4 +1,4 @@
-// Enaga: the C++ app interface over <enaga/abi.h>. Provisional until 1.0.
+// Enaga: the C++ app interface over <enaga/abi.h>.
 //
 //     #include <enaga/app.hpp>
 //     class Synth : public enaga::App {
@@ -150,12 +150,18 @@ class Canvas {
 public:
     explicit Canvas(uint8_t *pixels) : pixels_(pixels) {}
     static constexpr int width = ENAGA_SCREEN_W, height = ENAGA_SCREEN_H;
-    void clear(uint8_t grey = 0) { for (int i = 0; i < width * height; i++) pixels_[i] = grey; }
+    // clear and rect fill whole rows with memset (doublewords), not a byte and a pointer reload a pixel.
+    void clear(uint8_t grey = 0) { __builtin_memset(pixels_, grey, width * height); }
     void pixel(int x, int y, uint8_t grey) {
         if (unsigned(x) < unsigned(width) && unsigned(y) < unsigned(height)) pixels_[y * width + x] = grey;
     }
-    void rect(int x, int y, int w, int h, uint8_t grey) {
-        for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) pixel(i, j, grey);
+    void rect(int x, int y, int w, int h, uint8_t grey) {     // clipped to the screen
+        int x_end = x + w > width ? width : x + w, y_end = y + h > height ? height : y + h;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        if (x >= x_end) return;
+        for (uint8_t *row = pixels_ + y * width + x; y < y_end; y++, row += width)
+            __builtin_memset(row, grey, size_t(x_end - x));
     }
     // size 2-8: larger, each of the font's pixels a block that size (characters 6 x size apart, 7 x size high).
     void text(int x, int y, const char *s, uint8_t grey = 15, int size = 1) {
@@ -240,7 +246,7 @@ public:
     virtual void update(uint32_t ms) { (void)ms; }
     virtual void draw(Canvas &canvas) { (void)canvas; }
     virtual void stop() {}
-    virtual void on_key(int key, bool down) { (void)key; (void)down; }   // key: enaga_key or bit number
+    virtual void on_key(int key, bool down) { (void)key; (void)down; }   // key: an enaga_key
     virtual void on_encoder(int encoder, int delta) { (void)encoder; (void)delta; }
     virtual void on_pad(int pad, unsigned pressure) { (void)pad; (void)pressure; }   // every raw reading, 0-16383
     virtual void on_pad_press(int pad, int velocity) { (void)pad; (void)velocity; }   // velocity 1-127

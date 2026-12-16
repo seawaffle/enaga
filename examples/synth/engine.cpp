@@ -159,7 +159,7 @@ void Engine::handle(const NoteEvent &e) {
             if (allocator_.key(0) != e.key || !allocator_.held(0)) break;
             if (!held_.empty()) {                 // back to the last key still held
                 const auto &h = held_.top();
-                const NoteEvent back = {NoteEvent::on, h.key, h.note, h.velocity};
+                const NoteEvent back = {NoteEvent::on, uint8_t(h.key), h.note, h.velocity};
                 for (int k = 0; k < s_.unison; k++) start(k, back, s_.mode == mode_mono, unison_place(k));
             } else {
                 for (int v = 0; v < kVoices; v++)
@@ -333,8 +333,7 @@ void Engine::render(float *out, uint32_t frames) {
     if (chorus_mix_ > 0.0f) {
         chorus_.process(left, right, left, right, int(frames), chorus_mix_);
     } else {
-        enaga_delay_write_block(&chorus_.state_.left, left, int(frames));
-        enaga_delay_write_block(&chorus_.state_.right, right, int(frames));
+        chorus_.feed(left, right, int(frames));
     }
     delay_.process(left, right, wet_l, wet_r, int(frames), delay_mix_);
     for (uint32_t i = 0; i < frames; i++) {

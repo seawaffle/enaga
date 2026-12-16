@@ -5,7 +5,7 @@
 //     bool init() override { settings.load(); tempo = settings.get("TEMPO", 120); return true; }
 //     void stop() override { settings.set("TEMPO", tempo); settings.save(); }   // writes only if something changed
 //
-// Keys are up to 23 bytes without '=' or a line break, text values up to 31. Up to 64 keys; set() on a 65th
+// Keys are up to 23 bytes without '=' or a line break, text values up to 63. Up to 64 keys; set() on a 65th
 // returns false. Main context only. Enaga's own settings (volume, brightness...) are separate and not here.
 // A file load() could not read (too big, a card error) is never replaced: save() returns load()'s error until a
 // load() succeeds. Lines that are not KEY=VALUE are dropped on a save.
@@ -13,11 +13,13 @@
 
 #include <enaga/files.hpp>
 
+#include <type_traits>
+
 namespace enaga {
 
 class Settings {
 public:
-    static constexpr int max_keys = 64, key_bytes = 24, value_bytes = 32;
+    static constexpr int max_keys = 64, key_bytes = 24, value_bytes = 64;
 
     explicit Settings(const char *file = "SETTINGS.TXT") : file_(file) {}
 
@@ -64,7 +66,10 @@ public:
         int k = find(key);
         return k < 0 ? fallback : values_[k];
     }
-    int32_t get(const char *key, int32_t fallback) const {
+    // Whole numbers, any integer type in (int, long, int32_t...), int32_t out.
+    template <class I> requires(std::is_integral_v<I> && !std::is_same_v<I, bool>)
+    int32_t get(const char *key, I fallback_in) const {
+        const int32_t fallback = int32_t(fallback_in);
         int k = find(key);
         if (k < 0) return fallback;
         const char *p = values_[k];
@@ -96,7 +101,9 @@ public:
         }
         return true;
     }
-    bool set(const char *key, int32_t value) {
+    template <class I> requires(std::is_integral_v<I> && !std::is_same_v<I, bool>)
+    bool set(const char *key, I value_in) {
+        const int32_t value = int32_t(value_in);
         char digits[12];
         int n = 0;
         uint32_t v = value < 0 ? 0u - uint32_t(value) : uint32_t(value);
@@ -109,9 +116,49 @@ public:
         return set(key, out);
     }
 
+    // Decimal numbers, stored as text with up to six places ("0.25", "-3.5"), |value| under 2,000,000,000; set
+    // refuses others (and infinities, NaN). get also reads a whole number, and gives fallback for anything else.
+    float get(const char *key, float fallback) const { double v; return decimal(key, v) ? float(v) : fallback; }
+    double get(const char *key, double fallback) const { double v; return decimal(key, v) ? v : fallback; }
+    bool set(const char *key, float value) { return set(key, double(value)); }
+    bool set(const char *key, double value) {
+        if (!(value > -2e9 && value < 2e9)) return false;
+        bool negative = value < 0;
+        if (negative) value = -value;
+        uint32_t whole = uint32_t(value), part = uint32_t((value - whole) * 1e6 + 0.5);
+        if (part >= 1000000) { whole++; part = 0; }
+        char digits[12], out[24];
+        int n = 0, o = 0;
+        if (negative && (whole || part)) out[o++] = '-';
+        do { digits[n++] = char('0' + whole % 10); whole /= 10; } while (whole);
+        while (n) out[o++] = digits[--n];
+        if (part) {
+            out[o++] = '.';
+            for (uint32_t d = 100000; part; d /= 10) { out[o++] = char('0' + part / d); part %= d; }
+        }
+        out[o] = 0;
+        return set(key, out);
+    }
+
     bool changed() const { return changed_; }
 
 private:
+    bool decimal(const char *key, double &out) const {
+        int k = find(key);
+        if (k < 0) return false;
+        const char *p = values_[k];
+        bool negative = *p == '-';
+        if (negative) p++;
+        if ((*p < '0' || *p > '9') && !(*p == '.' && p[1] >= '0' && p[1] <= '9')) return false;
+        double v = 0, scale = 1;
+        int digits = 0;
+        for (; *p >= '0' && *p <= '9'; p++, digits++) v = v * 10 + (*p - '0');
+        if (*p == '.')
+            for (p++; *p >= '0' && *p <= '9'; p++) v += (*p - '0') * (scale *= 0.1);
+        if (*p || digits > 10) return false;
+        out = negative ? -v : v;
+        return true;
+    }
     static bool same(const char *a, const char *b) {
         while (*a && *a == *b) { a++; b++; }
         return *a == *b;

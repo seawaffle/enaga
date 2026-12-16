@@ -128,7 +128,7 @@ static void test_list() {
     check(many.cursor() == 0 && empty.cursor() == 0, "list: the cursor is 0 with no entries");
 }
 
-static void cents(int v, char *out) { std::snprintf(out, 13, "%+d CT", v); }
+static void cents(int v, char *out, int size, void *user) { std::snprintf(out, size, "%+d %s", v, static_cast<const char *>(user)); }
 
 static void test_param_page() {
     static const char *const waves[] = {"SAW", "PULSE", "SINE"};
@@ -151,10 +151,15 @@ static void test_param_page() {
     check(page.key(ENAGA_KEY_PUSH_B, true) == Action::changed && values[1] == 0, "params: a push resets");
     check(page.key(ENAGA_KEY_PUSH_B, true) == Action::none, "params: a push at the initial value does nothing");
     char text[16];
-    page.format(0, text); check(std::strcmp(text, "SINE") == 0, "params: labels");
+    static char unit[] = "CT";
+    page.set_user(unit);
+    page.format(0, text, sizeof text); check(std::strcmp(text, "SINE") == 0, "params: labels");
     page.encoder(1, 7);
-    page.format(1, text); check(std::strcmp(text, "+7 CT") == 0, "params: a format function");
-    page.format(2, text); check(std::strcmp(text, "10MS") == 0, "params: number and unit");
+    page.format(1, text, sizeof text); check(std::strcmp(text, "+7 CT") == 0, "params: a format function");
+    page.format(2, text, sizeof text); check(std::strcmp(text, "10MS") == 0, "params: number and unit");
+    page.format(1, text, 3); check(std::strcmp(text, "+7") == 0, "params: format kept to the size given");
+    check(page.encoder(-1, 1) == Action::none && page.value(-1) == 0 && page.value(6) == 0 && !page.set_value(6, 1)
+          && !page.set_value(-1, 1), "params: knobs and parameters the page hasn't");
     check(page.key(ENAGA_KEY_SELECT_RIGHT, true) == Action::moved && page.group() == 1, "params: select flips");
     check(page.encoder(2, 1) == Action::none, "params: knob C past the last group's end does nothing");
     check(page.encoder(1, 3) == Action::changed && values[5] == 3, "params: knob B in group 2 is the sixth");
@@ -178,14 +183,22 @@ static void test_dialog() {
     check(!dialog.active() && dialog.key(ENAGA_KEY_OK, true) == Action::none, "dialog: closed takes nothing");
     dialog.open("SAVE OVER\nPATCH 3?");
     check(dialog.active(), "dialog: open");
-    check(dialog.key(ENAGA_KEY_STEP1, true) == Action::moved && dialog.active(), "dialog: other keys swallowed");
+    check(dialog.key(ENAGA_KEY_STEP1, true) == Action::taken && dialog.encoder(0, 1) == Action::taken && dialog.active(),
+          "dialog: other keys and knobs taken");
     g_drawn.clear();
     enaga::Canvas canvas(g_pixels);
     dialog.draw(canvas);
     check(find("SAVE OVER") && find("PATCH 3?") && find("OK:YES  CLR:NO"), "dialog: lines and answers");
     check(dialog.key(ENAGA_KEY_OK, true) == Action::yes && !dialog.active(), "dialog: OK is yes and closes");
-    dialog.open("DELETE?");
+    char made[16];
+    std::strcpy(made, "DELETE KICK?");
+    dialog.open(made, "DELETE", "KEEP");
+    std::strcpy(made, "GONE");
+    g_drawn.clear();
+    dialog.draw(canvas);
+    check(find("DELETE KICK?") && find("OK:DELETE  CLR:KEEP"), "dialog: the text copied; the answers' words");
     check(dialog.key(ENAGA_KEY_CLR, true) == Action::no && !dialog.active(), "dialog: CLR is no and closes");
+    check(dialog.encoder(0, 1) == Action::none, "dialog: closed, knobs pass");
 }
 
 static void test_text_entry() {
@@ -194,13 +207,14 @@ static void test_text_entry() {
     check(std::strcmp(entry.text(), "BASS 1") == 0, "text: upper case; unknown characters become spaces");
     check(entry.encoder(1, 1) == Action::changed && entry.text()[0] == 'C', "text: knob B changes the character");
     check(entry.key(ENAGA_KEY_DOWN, true) == Action::changed && entry.text()[0] == 'B', "text: down steps back");
-    check(entry.key(ENAGA_KEY_LEFT, true) == Action::none, "text: left stops at the start");
+    check(entry.key(ENAGA_KEY_LEFT, true) == Action::taken, "text: left stops at the start, taken");
     check(entry.encoder(0, 20) == Action::moved && entry.cursor() == 7, "text: knob A moves, stopping at the end");
     entry.encoder(4, -1);                        // the last box: space back to '!'
     check(std::strcmp(entry.text(), "BASS 1 !") == 0, "text: VALUE wraps through the set");
     entry.encoder(4, 1);
     check(std::strcmp(entry.text(), "BASS 1") == 0, "text: trailing spaces trimmed");
-    check(entry.key(ENAGA_KEY_F2, true) == Action::moved && entry.active(), "text: other keys swallowed");
+    check(entry.key(ENAGA_KEY_F2, true) == Action::taken && entry.key(ENAGA_KEY_F2, false) == Action::taken
+          && entry.encoder(2, 1) == Action::taken && entry.active(), "text: other keys and knobs taken");
     g_drawn.clear();
     enaga::Canvas canvas(g_pixels);
     entry.draw(canvas);
@@ -282,17 +296,17 @@ static void test_frame_and_notice() {
 static void test_bars_and_meters() {
     enaga::Canvas canvas(g_pixels);
     blank();
-    bar(canvas, 10, 50, 40, 64, 0, 127);
+    bar(canvas, 10, 50, 40, 1, 64, 0, 127);
     check(px(10, 50) == 9 && px(29, 50) == 9 && px(30, 50) == 2 && px(49, 50) == 2 && px(50, 50) == 0, "bar: lit to the value");
     blank();
-    bar(canvas, 10, 50, 40, 500, 0, 127, 3);
+    bar(canvas, 10, 50, 40, 3, 500, 0, 127);
     check(px(49, 52) == 9 && px(50, 52) == 0, "bar: clamped, and h high");
     blank();
-    bar_centred(canvas, 0, 50, 40, -25, -50, 50);
+    bar_centred(canvas, 0, 50, 40, 1, -25, -50, 50);
     check(px(10, 50) == 9 && px(9, 50) == 2 && px(19, 50) == 9 && px(20, 49) == 6 && px(25, 50) == 2,
           "bar_centred: from the middle to the left");
     blank();
-    bar_centred(canvas, 0, 50, 40, 50, -50, 50);
+    bar_centred(canvas, 0, 50, 40, 1, 50, -50, 50);
     check(px(21, 50) == 9 && px(39, 50) == 9 && px(15, 50) == 2, "bar_centred: and to the right");
     blank();
     meter(canvas, 0, 20, 4, 40, 0.5f, 0.75f);                // upright: bottom half lit, the peak above it
@@ -368,8 +382,8 @@ static void test_pad_map() {
     pads.label(0, "C");
     pads.label(1, "C#X");
     pads.label(99, "NO");
-    pads.light(1, 12);
-    pads.light(2, 200);
+    pads.level(1, 12);
+    pads.level(2, 200);
     pads.select(2);
     check(pads.selected() == 2, "pads: select");
     blank();
@@ -446,6 +460,29 @@ static void test_settings() {
     }
     check(all && enaga::Settings::max_keys == 64 && !settings.set("ONE_TOO_MANY", 1) && settings.get("K63", 0) == 63,
           "settings: 64 keys, and a 65th refused");
+    // Decimal numbers: stored as short text, read back, whole numbers read as decimals, garbage gives the fallback.
+    enaga::Settings dec;
+    g_file_there = false;
+    check(dec.load() == ENAGA_FILE_OK && dec.set("GAIN", 0.25f) && dec.set("NEG", -3.5) && dec.set("TINY", -0.0000001)
+          && dec.set("ROUND", 0.9999999) && dec.set("WHOLE", 12) && !dec.set("HUGE", 3e9) && !dec.set("NAN", 0.0 / 0.0),
+          "settings: decimals set");
+    check(std::string(dec.text("GAIN")) == "0.25" && std::string(dec.text("NEG")) == "-3.5"
+          && std::string(dec.text("TINY")) == "0" && std::string(dec.text("ROUND")) == "1", "settings: decimals as text");
+    check(dec.get("GAIN", 1.0f) == 0.25f && dec.get("NEG", 0.0) == -3.5 && dec.get("WHOLE", 0.0f) == 12.0f
+          && dec.get("GONE", 7.5f) == 7.5f, "settings: decimals back");
+    dec.set("BAD", "1.5x"); dec.set("DOT", "."); dec.set("HALF", ".5");
+    check(dec.get("BAD", 2.0f) == 2.0f && dec.get("DOT", 2.0f) == 2.0f && dec.get("HALF", 2.0f) == 0.5f,
+          "settings: decimals refused");
+
+    // Text values up to 63 bytes, through a save and a load; 64 refused.
+    enaga::Settings text;
+    g_file_there = false;
+    const std::string longest(63, 'v');
+    check(text.load() == ENAGA_FILE_OK && text.set("NAME", longest.c_str())
+          && !text.set("LONGER", (longest + "v").c_str()) && text.save() == ENAGA_FILE_OK, "settings: 63-byte value");
+    g_file_there = true;
+    check(text.load() == ENAGA_FILE_OK && std::string(text.text("NAME")) == longest && text.text("LONGER")[0] == 0,
+          "settings: and back from the file whole");
 }
 
 static void test_file_browser() {
@@ -673,6 +710,24 @@ void test_canvas() {
     check(lit() == 1, "line: a point");
     canvas.clear(); canvas.line(-10, -10, 200, 200, 4);
     check(lit() == 128, "line: cut off at the edges");
+
+    // rect, clipped: every placement against a pixel at a time, including off each edge, empty and negative sizes.
+    bool same = true;
+    static uint8_t want[sizeof g_pixels];
+    const int places[] = {-140, -5, 0, 3, 120, 127, 128, 200};
+    const int sizes[] = {-3, 0, 1, 9, 130, 300};
+    for (int x : places) for (int y : places) for (int w : sizes) for (int h : sizes) {
+        std::memset(want, 1, sizeof want);
+        for (int j = y; j < y + h; j++)
+            for (int i = x; i < x + w; i++)
+                if (i >= 0 && i < 128 && j >= 0 && j < 128) want[j * 128 + i] = 9;
+        canvas.clear(1);
+        canvas.rect(x, y, w, h, 9);
+        same = same && std::memcmp(want, g_pixels, sizeof want) == 0;
+    }
+    check(same, "rect: clipped at every edge, nothing for empty sizes");
+    canvas.clear(6);
+    check(lit() == 128 * 128 && g_pixels[0] == 6 && g_pixels[128 * 128 - 1] == 6, "clear: every pixel");
 
     canvas.clear(); canvas.frame(1, 1, 4, 3, 5);
     check(picture(0, 0, 6, 5) == "....../.5555./.5..5./.5555./....../", "frame");

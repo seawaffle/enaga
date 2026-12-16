@@ -52,9 +52,7 @@ pip install sounddevice
 enaga video jam.mp4
 ```
 
-It is newer than release 0.6.0: until the next release, run it from
-[Enaga's repository](https://github.com/seawaffle/enaga), as `./enaga video` (`python enaga video` on Windows). The
-guide has [all its options](https://github.com/seawaffle/enaga/blob/main/docs/usb-debug.md#recording-a-video).
+It is in the SDK from 1.0.0. The guide has [all its options](https://github.com/seawaffle/enaga/blob/main/docs/usb-debug.md#recording-a-video).
 
 ## Commands
 

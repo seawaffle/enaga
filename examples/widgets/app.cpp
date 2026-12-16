@@ -27,10 +27,10 @@ const char *const kSounds[] = {"PIANO", "STRINGS", "BRASS", "ORGAN", "BELL", "PA
 constexpr int kSoundCount = sizeof kSounds / sizeof kSounds[0];
 
 const char *const kWaves[] = {"SAW", "PULSE", "TRI", "SINE"};
-void hertz(int value, char *out) {           // CUTOFF 0-127 shown as a rough frequency, short enough for columns
+void hertz(int value, char *out, int size, void *) {   // CUTOFF 0-127 as a rough frequency, short enough for columns
     int hz = 20 + value * value;
-    if (hz < 1000) Line().number(hz).add("HZ").copy_to(out, 13);
-    else Line().fixed(hz / 100, 1).add('K').copy_to(out, 13);
+    if (hz < 1000) Line().number(hz).add("HZ").copy_to(out, size);
+    else Line().fixed(hz / 100, 1).add('K').copy_to(out, size);
 }
 
 const char *const kGroups[] = {"OSC", "ENV"};
@@ -38,12 +38,12 @@ const char *const kGroups[] = {"OSC", "ENV"};
 const char *const kPadNotes[15] = {"C", "C#", "D", "D#", "E", "", "F", "F#", "G", "G#", "A", "A#", "B", "", "C"};
 
 const enaga::ui::Param kParams[] = {
-    {"WAVE", 0, 3, 0, kWaves},
-    {"CUTOFF", 0, 127, 64, nullptr, hertz},
-    {"RESONANCE", 0, 100, 20, nullptr, nullptr, "%"},
-    {"ATTACK", 0, 2000, 5, nullptr, nullptr, "MS"},
-    {"RELEASE", 0, 4000, 300, nullptr, nullptr, "MS"},
-    {"LEVEL", 0, 100, 80, nullptr, nullptr, "%"},
+    {.name = "WAVE", .min = 0, .max = 3, .initial = 0, .labels = kWaves},
+    {.name = "CUTOFF", .min = 0, .max = 127, .initial = 64, .format = hertz},
+    {.name = "RESONANCE", .min = 0, .max = 100, .initial = 20, .unit = "%"},
+    {.name = "ATTACK", .min = 0, .max = 2000, .initial = 5, .unit = "MS"},
+    {.name = "RELEASE", .min = 0, .max = 4000, .initial = 300, .unit = "MS"},
+    {.name = "LEVEL", .min = 0, .max = 100, .initial = 80, .unit = "%"},
 };
 constexpr int kParamCount = sizeof kParams / sizeof kParams[0];
 
@@ -143,10 +143,10 @@ public:
     }
 
     void on_pad_press(int pad, int velocity) override {
-        pads_.light(pad, uint8_t(4 + velocity * 11 / 127));
+        pads_.level(pad, uint8_t(4 + velocity * 11 / 127));
         pads_.select(pad);
     }
-    void on_pad_release(int pad) override { pads_.light(pad, 0); }
+    void on_pad_release(int pad) override { pads_.level(pad, 0); }
 
     void audio(const float *in, float *out, uint32_t frames) override {
         float peak[2] = {0.0f, 0.0f};
@@ -219,7 +219,7 @@ private:
         if (pan_ == 0) pan.add("C");
         else pan.add(pan_ < 0 ? "L" : "R").number(pan_ < 0 ? -pan_ : pan_);
         text_right(canvas, body_top + 28, pan, 15);
-        bar_centred(canvas, 88, body_top + 40, 40, pan_, -50, 50, 2);
+        bar_centred(canvas, 88, body_top + 40, 40, 2, pan_, -50, 50);
         hint_line(canvas, "A: PAN  PUSH A: CENTRE", 1);
     }
 

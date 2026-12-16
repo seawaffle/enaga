@@ -14,14 +14,16 @@ static float time_constant(float seconds, float rate) {
 
 /* ---- Bitcrusher ---- */
 
-void enaga_crusher_init(enaga_crusher *c) {
+void enaga_crusher_init(enaga_crusher *c, float rate) {
     c->step = c->inv_step = 0.0f;
     c->held_l = c->held_r = 0.0f;
     c->phase = 0;
-    enaga_crusher_set(c, 24.0f, 48000.0f, 48000.0f);
+    c->rate = rate;
+    enaga_crusher_set(c, 24.0f, rate);
 }
 
-void enaga_crusher_set(enaga_crusher *c, float bits, float rate_hz, float sample_rate) {
+void enaga_crusher_set(enaga_crusher *c, float bits, float rate_hz) {
+    const float sample_rate = c->rate;
     bits = enaga_clamp(bits, 1.0f, 24.0f);
     c->step = enaga_exp2(1.0f - bits);                 /* 2^bits steps across -1 to 1 */
     c->inv_step = enaga_exp2(bits - 1.0f);

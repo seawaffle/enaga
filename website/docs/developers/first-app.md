@@ -97,7 +97,8 @@ Things to try in `app.cpp`, building and sending again after each:
 - **No libc.** `<cmath>` has the float functions (`std::sin(x)` on a float; there are no double functions), and the
   DSP library's own math is faster, for audio code. `enaga::ui::Line` puts numbers into text, and
   `<enaga/string.h>` has `strcmp`, `memcpy` and their kin.
-- **Allocate in `init()`.** `new` works, but never in `audio()`.
+- **Allocate in `init()`.** `new` works, but never in `audio()`. When memory runs out, a plain `new` stops the
+  app ("out of memory"); to cope instead, use `new (std::nothrow)` (from `<new>`), which returns `nullptr`.
 - **Packed data** at odd addresses (file formats, SysEx): read and write it with `<enaga/bytes.hpp>`. A misaligned
   32-bit access on this processor doesn't fault; it quietly uses the wrong address.
 - **A null pointer** read returns garbage rather than crashing. `--checks` catches both.

@@ -22,7 +22,7 @@ extern "C" {
 #endif
 
 #define ENAGA_ABI_VERSION     1u
-/* Memory (provisional): Enaga keeps the bottom 4 MiB of DDR. The app's image starts at ENAGA_APP_BASE and
+/* Memory, fixed for 1.x: Enaga keeps the bottom 4 MiB of DDR. The app's image starts at ENAGA_APP_BASE and
  * its heap starts directly after the image (rounded up to 4 KiB), running to the end of DDR. */
 #define ENAGA_APP_BASE        0xC0400000u
 #define ENAGA_APP_LIMIT       0xC8000000u   /* end of the 128 MiB DDR: image and heap end at or below this */
@@ -163,7 +163,7 @@ typedef struct enaga_event {
     uint16_t type;
     uint16_t id;
     int32_t value;
-    uint32_t ms;                            /* when Enaga read it */
+    uint32_t ms;                            /* when it happened (pads, DIN MIDI) or was read */
 } enaga_event_t;
 
 /* On the card: this header, then load_size payload bytes, then the icon when flags has ENAGA_PACKAGE_ICON.
@@ -191,7 +191,8 @@ typedef struct enaga_package_header {
 /* Files (docs/design.md "Files"). Paths are absolute card paths in UTF-8 ("/SAMPLES/Kick 01.wav"); names
  * compare without regard to case. An app reads anywhere and writes only in its own folder,
  * /ENAGA/DATA/<package name>/, and the shared /SAMPLES/ and /RECORD/ (folders are created as needed).
- * Every file call is for the main context: from audio() it returns ENAGA_FILE_WRONG_CONTEXT. */
+ * Every file call is for the main context: from audio() it returns ENAGA_FILE_WRONG_CONTEXT. New file errors stay
+ * above -64: -64 to -127 are the SDK libraries' own (enaga::wav::not_wav...), in the same results. */
 enum enaga_file_error {
     ENAGA_FILE_OK = 0,
     ENAGA_FILE_NO_CARD = -1,                /* no card, or it was removed (handles opened before are dead) */

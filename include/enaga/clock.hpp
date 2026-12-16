@@ -18,7 +18,7 @@ using Tick = enaga_clock_tick_t;              // .tick (its number), .frame (in 
 using State = enaga_clock_state_t;            // .running, .source, .tempo (BPM), .position (ticks), .fraction
 
 constexpr uint32_t ppqn = ENAGA_CLOCK_PPQN;
-constexpr uint32_t sixteenth = ENAGA_CLOCK_PPQN / 4;
+constexpr uint32_t sixteenth_ticks = ENAGA_CLOCK_PPQN / 4;   // ticks in a sixteenth note (music::sixteenth is 0.25 beats)
 
 // Main context.
 inline bool start() { return host().clock_control(ENAGA_CLOCK_START, 0) == 0; }

@@ -4,7 +4,7 @@
 //     char name[5];
 //     enaga::music::note_name(61, name);                            // "C#4"
 //     int note = enaga::music::quantize(raw, 48, enaga::music::minor);   // to C minor
-//     int pad_note = enaga::music::degree(48, enaga::music::major, pad);  // pad n plays the n-th note of C major
+//     int pad_note = enaga::music::degree(pad, 48, enaga::music::major);  // pad n plays the n-th note of C major
 //     float delay_s = enaga::music::seconds(tempo, enaga::music::dotted(enaga::music::eighth));
 #pragma once
 
@@ -84,8 +84,9 @@ constexpr int quantize(int note, int root, uint16_t mask) {
 }
 
 // The index-th note of the scale counted from `root` (a note number: 48 for C3 in Enaga's naming): 0 is root, 1
-// the next note up, -1 the one below. For laying a scale across pads or steps.
-constexpr int degree(int root, uint16_t mask, int index) {
+// the next note up, -1 the one below. For laying a scale across pads or steps. The order is in_scale's and
+// quantize's: what, then the root, then the scale.
+constexpr int degree(int index, int root, uint16_t mask) {
     int size = scale_size(mask);
     if (!size) return root + index;
     int octave = index >= 0 ? index / size : -((-index + size - 1) / size), position = index - octave * size;
