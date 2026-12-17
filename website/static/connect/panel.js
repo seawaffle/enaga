@@ -198,6 +198,10 @@
     close.setAttribute("aria-label", close.title);
     layer.appendChild(close);
     document.body.appendChild(layer);
+    /* the panel's state follows the screen out, so its note ("Press Start") hides as it does on the panel */
+    const follow = () => { if (panel.dataset.state) layer.dataset.state = panel.dataset.state; else delete layer.dataset.state; };
+    new MutationObserver(follow).observe(panel, { attributes: true, attributeFilter: ["data-state"] });
+    follow();
     let idle = 0;
     const wake = () => {                     /* the close button and the pointer show while the mouse moves */
       layer.classList.add("awake");
