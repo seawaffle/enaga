@@ -3404,6 +3404,10 @@ from the emulator.
   allows (the smaller of its width and height), for watching or recording a performance. The screen's well moves into
   a layer over the page and back, since the panel is a size container (`container-type`), which would hold a fixed
   child inside it. Esc or a corner button, shown while the mouse moves, ends it; the keyboard plays on meanwhile.
+  **The Try page's VOL knob** (2026-12-17, `panel.js` `volume`, given by `try.js` only): the page's own volume, a
+  Web Audio gain between the app and the speakers, 0 to 1 in twentieths, the gain the level squared (the middle about
+  -12 dB), remembered for the next visit. The app hears nothing of it, as the unit's VOL is analogue. On the Connect
+  page it stays drawn and inert: the sound there is the unit's.
 - **The catalogue**: `catalogue/<FOLDER>.json` per app (the five examples to start with), its source an in-repository
   path or a repository and a pinned commit. `tools/catalogue.py check` validates and starts each on the emulator
   (`test_catalogue`, so pull requests run it); `site OUT` builds every app for the newest three releases from

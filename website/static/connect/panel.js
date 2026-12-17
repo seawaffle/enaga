@@ -33,7 +33,8 @@
     return el;
   }
 
-  /* panel: the element (holding the screen well); on: { key(number, down), turn(index, detents), pad(index, down) } */
+  /* panel: the element (holding the screen well); on: { key(number, down), turn(index, detents), pad(index, down),
+   * and optionally volume: { level (0-1), set(level) } for a VOL knob the page's own sound follows } */
   function build(panel, on) {
     const buttons = new Map();               /* key number -> its button, for the keyboard's highlight */
     const pads = [];
@@ -68,7 +69,8 @@
     add(panel, "span", "knob inert small", 262, 47, 11, 11).title = "Microphone gain (on the unit only)";
     add(panel, "span", "jack", 285, 45, 8, 6.8).title = "Microphone";
     add(panel, "span", "print", 286, 82, 0, 0, "VOL");
-    add(panel, "span", "knob inert", 286, 98, 15, 15).title = "VOL (on the unit only)";
+    if (on.volume) volume(add(panel, "button", "knob", 286, 98, 15, 15), on.volume);
+    else add(panel, "span", "knob inert", 286, 98, 15, 15).title = "VOL (on the unit only)";
     add(panel, "span", "well", 50, 187, 62, 62);
     add(panel, "span", "frame", 98, 177, 36, 26);
     add(panel, "span", "frame round", 263, 185, 62, 40);
@@ -146,6 +148,49 @@
         else if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); on.key(push, true); setTimeout(() => on.key(push, false), 120); }
       });
       buttons.set(push, el);
+    }
+
+    /* The VOL knob, for a page making its own sound: from 0 to 1 in twentieths (a step each 6 px dragged or each
+     * notch scrolled), the pointer from 7 to 5 o'clock. Nothing goes to the app: the unit's VOL is analogue too. */
+    function volume(el, v) {
+      el.setAttribute("role", "slider");
+      el.setAttribute("aria-label", "Volume: drag up or down, or scroll");
+      el.setAttribute("aria-valuemin", "0");
+      el.setAttribute("aria-valuemax", "100");
+      const pointer = document.createElement("i");
+      el.appendChild(pointer);
+      let level = Math.min(1, Math.max(0, v.level)), origin = null, wheel = 0;
+      const show = () => {
+        pointer.style.transform = "rotate(" + (270 * level - 135) + "deg)";
+        el.setAttribute("aria-valuenow", String(Math.round(level * 100)));
+        el.title = "Volume " + Math.round(level * 100) + "%";
+      };
+      const step = (steps) => {
+        const next = Math.min(20, Math.max(0, Math.round(level * 20) + steps)) / 20;
+        if (next === level) return;
+        level = next;
+        show();
+        v.set(level);
+      };
+      el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); origin = e.clientY; });
+      el.addEventListener("pointermove", (e) => {
+        if (origin === null) return;
+        const steps = Math.trunc((origin - e.clientY) / 6);
+        if (steps) { origin -= steps * 6; step(steps); }
+      });
+      el.addEventListener("pointerup", () => { origin = null; });
+      el.addEventListener("pointercancel", () => { origin = null; });
+      el.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        wheel += e.deltaY;
+        const steps = Math.trunc(wheel / 50);
+        if (steps) { wheel -= steps * 50; step(-steps); }
+      }, { passive: false });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); step(1); }
+        else if (e.key === "ArrowDown" || e.key === "ArrowLeft") { e.preventDefault(); e.stopPropagation(); step(-1); }
+      });
+      show();
     }
 
     let knobCounts = null;                   /* the unit's knob counts last reported */
