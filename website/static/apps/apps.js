@@ -4,7 +4,8 @@
  * the unit (shared/unit.js) to try or install from the page's copy, checked against the index's size and SHA-256
  * first. Sending apps needs debug protocol 7 (Enaga after 0.4.0). Connected to an Enaga with debug protocol 9, the
  * page asks which apps are installed (APPS: each one's folder and its package's CRC) and marks each listed app as
- * installed and up to date, or as having a newer build here (its CRC differs from the build for that Enaga). */
+ * installed and up to date, or as a different build from the one here (its CRC differs from the build for that
+ * Enaga: which is newer, the CRC can't say, so the page doesn't either). */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -113,12 +114,12 @@
       const ours = there !== undefined && there !== null ? there : null, unitBuild = unit.client && app.builds[unit.version];
       note.hidden = !installed || there === undefined;
       note.classList.toggle("newer", !!(ours && unitBuild && unitBuild.crc32 && ours !== unitBuild.crc32));
-      li.querySelector(".install").textContent = note.classList.contains("newer") ? "Update" : "Install";
+      li.querySelector(".install").textContent = note.classList.contains("newer") ? "Replace" : "Install";
       if (!note.hidden) {
         if (!unitBuild) note.textContent = "Installed on the unit as " + app.folder + ".";
         else if (ours === null || !unitBuild.crc32) note.textContent = "Installed on the unit as " + app.folder + ".";
         else if (ours === unitBuild.crc32) note.textContent = "Installed on the unit, and up to date.";
-        else note.textContent = "Installed on the unit, and a newer build is here (" + app.version + "). Update installs it.";
+        else note.textContent = "Installed on the unit, as a different build from this one (" + app.version + "). Replace installs this one.";
       }
     }
   }
@@ -137,8 +138,8 @@
         const b = app.builds[unit.version], c = installed[app.folder.toUpperCase()];
         return b && b.crc32 && c && c !== b.crc32;
       }).length;
-      if (newer) say(newer === 1 ? "One app on the unit has a newer build here: it's marked below." :
-                     newer + " apps on the unit have newer builds here: they're marked below.");
+      if (newer) say(newer === 1 ? "One app on the unit is a different build from the one here: it's marked below." :
+                     newer + " apps on the unit are different builds from the ones here: they're marked below.");
     }
     update();
   }
