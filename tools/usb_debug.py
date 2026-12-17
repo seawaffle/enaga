@@ -6,6 +6,7 @@ firmware/usb/usb_debug.c.
 
     python3 -B tools/usb_debug.py log                     # the log, until Ctrl-C (--out FILE keeps a copy)
     python3 -B tools/usb_debug.py status                  # NAME VALUE lines: version, app, audio, USB, SD ...
+    python3 -B tools/usb_debug.py input                   # what is held on the unit itself: keys, pads, knob counts
     python3 -B tools/usb_debug.py screen shot.png         # the screen as shown last
     python3 -B tools/usb_debug.py peek 0xC0001000 4       # words of RAM, or USB0 wrapper / SYSCFG0 registers
     python3 -B tools/usb_debug.py peek usb_tx_lost --elf build/firmware/enaga.elf   # a firmware variable by name
@@ -42,6 +43,7 @@ PROFILE = 14
 FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END = 15, 16, 17, 18
 APPS = 19
 SCREEN_CHANGED = 20
+INPUT = 21
 APP_BASE = 0xC0400000                          # ENAGA_APP_BASE: below it, Enaga; from it, the app
 APP_HEADER, APP_CHUNK = 64, 256                # enaga_package_header_t's bytes; APP_DATA's most
 
@@ -221,6 +223,18 @@ class Client:
             folder, _, name = rest.partition("/")
             found.append({"folder": folder, "name": name, "crc": None if crc == "-" else crc})
         return found
+
+    def input(self):
+        """What is held on the unit itself (not from here): {"keys": [names], "pads": [0-14], "knobs": {name: count}},
+        each knob's count of detents in 14 bits, wrapping. Debug protocol 11."""
+        self.ask(INPUT)
+        data = self.answer(INPUT, lambda got: got)[0]
+        keys = unnumber(data[0:4]) | unnumber(data[4:7]) << 28
+        pads = unnumber(data[7:10])
+        names = {n: name for name, n in KEYS.items()}
+        return {"keys": [names.get(n, str(n)) for n in range(49) if keys >> n & 1],
+                "pads": [n for n in range(15) if pads >> n & 1],
+                "knobs": {name: unnumber(data[10 + 2 * i:12 + 2 * i]) for name, i in ENCODERS.items()}}
 
     def file_info(self, path):
         """Whether a file is on the card under /ENAGA/DATA/<folder>/, and its size: (True, size) or (False, 0)."""
@@ -627,6 +641,7 @@ def main(argv=None):
     log.add_argument("--out", type=Path, help="also write the lines here")
     sub.add_parser("status", help="the unit's state, NAME VALUE lines")
     sub.add_parser("apps", help="the apps installed: folder, name and which build (the package's CRC)")
+    sub.add_parser("input", help="what is held on the unit itself: keys, pads, and each knob's count")
     screen = sub.add_parser("screen", help="the screen as a PNG")
     screen.add_argument("png", type=Path)
     peek = sub.add_parser("peek", help="words of memory")
@@ -688,6 +703,11 @@ def run(client, args):
     elif args.command == "apps":
         for app in client.apps():
             print(f"{app['folder']:31} {app['crc'] or '-':8} {app['name']}")
+    elif args.command == "input":
+        held = client.input()
+        print("KEYS", " ".join(held["keys"]) or "-")
+        print("PADS", " ".join(map(str, held["pads"])) or "-")
+        print("KNOBS", " ".join(f"{name} {count}" for name, count in held["knobs"].items()))
     elif args.command == "drive":
         client.drive(args.state == "on")
         print(f"USB DRIVE {args.state}")

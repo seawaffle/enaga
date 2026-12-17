@@ -55,6 +55,10 @@
  *   14 SCREEN_CHANGED <screen, 0-127>         14 <row> <128 pixels, 0-15> for each row that differs from that screen,
  *                                                then 14 <screen>: the number of this one, for the next request.
  *                                                Every row if it isn't the last one sent (0 never is)
+ *   15 INPUT                                  15 <keys: 7> <pads: 3> <knobs: 5 x 2>: what is held on the unit itself,
+ *                                                not from here: keys as bits 0-47 (enaga_key) and 48 (POWER), pads
+ *                                                as bits 0-14, each knob's count of detents (A, B, C, D, VALUE; its
+ *                                                low 14 bits, wrapping), all as groups of 7 bits, lowest first
  *   enc(): 8-bit data as 7-bit bytes, a group of 7 bytes at a time: first a byte of their top bits (bit i for
  *   byte i), then their low 7 bits.
  *   anything else                             7F <command> "UNKNOWN"
@@ -72,8 +76,8 @@
  * is dropped (the message under way still ends whole), so a forgotten port does not hold up the app's MIDI for
  * long. */
 
-#define DEBUG_PROTOCOL  10                   /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
-                                                * 7: the APP commands; 8: PROFILE and the FILE commands; 9: APPS; 10: SCREEN_CHANGED */
+#define DEBUG_PROTOCOL  11                   /* 3 and 5 had diagnostics as 0B (IN_MODE, ISOUPDATE), since removed;
+                                                * 7: the APP commands; 8: PROFILE and the FILE commands; 9: APPS; 10: SCREEN_CHANGED; 11: INPUT */
 #define DEBUG_CABLE     1
 #define DEBUG_STALL_MS  2000u
 #define REMOTE_HOLD_MS  5000u                  /* remote input let go after this long without a request */
@@ -87,7 +91,8 @@
 #define PEEK_MAX        32u
 
 enum { HELLO, LOG_ON, LOG_OFF, STATUS, SCREEN, PEEK, KEY, TURN, PAD, PRESSURE, RELEASE, APP_BEGIN, APP_DATA, APP_END,
-       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, SCREEN_CHANGED, LOST = 2, ERROR = 0x7F };
+       PROFILE, FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END, APPS, SCREEN_CHANGED, INPUT, LOST = 2,
+       ERROR = 0x7F };
 
 u32 usb_debug_requests, usb_debug_messages;    /* counted for tests and STATUS */
 
@@ -388,6 +393,18 @@ static int next_answer(void)
         if (answering == FILE_DATA) add_number(card_file_next(), 5);
         finish();
         return 1;
+    case INPUT: {
+        u64 keys = unit_keys_held();
+        int i;
+        if (answer_step++) return 0;
+        begin(INPUT);
+        add_number((u32)keys, 4);              /* 28 bits, then the other 21 */
+        add_number((u32)(keys >> 28), 3);
+        add_number(unit_pads_held(), 3);
+        for (i = 0; i < 5; i++) add_number((u32)encoder_count[i] & 0x3FFFu, 2);
+        finish();
+        return 1;
+    }
     case PROFILE:
         if (answer_step++) return 0;
         begin(PROFILE);
@@ -450,6 +467,7 @@ static void start(const u8 *request, u32 request_bytes)
         break;
     case HELLO:
     case STATUS:
+    case INPUT:
         answering = command;
         answer_step = 0;
         break;

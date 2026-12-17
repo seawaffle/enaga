@@ -63,7 +63,7 @@ input[type='radio'], input[type='checkbox'], input[type='range'] { accent-color:
 }
 .panel button:hover { border-color: var(--g10); }
 .panel button:focus-visible { outline: 0.4cqw solid #86bac2; outline-offset: 0.4cqw; }
-.panel button.down { filter: brightness(1.7); transform: translate(-50%, -46%); }
+.panel button.down, .panel button.unit { filter: brightness(1.7); transform: translate(-50%, -46%); }
 .panel .key { border-radius: 2.2cqw; font-size: 1.9cqw; font-weight: 600; }
 .panel .key.pill { border-radius: 1.5cqw; background: var(--g0); }
 .panel .key.round { border-radius: 50%; font-weight: 700; font-size: 1.9cqw; }
@@ -71,7 +71,7 @@ input[type='radio'], input[type='checkbox'], input[type='range'] { accent-color:
 .panel .arrow { border-radius: 38% 38% 30% 30%; background: #3f6f77; border-color: #5d949d; color: #0d1b1e; font-size: 1.7cqw; }
 .panel .step { border-radius: 50%; border-width: 0.55cqw; font-size: 1.9cqw; font-weight: 600; }
 .panel .pad { border-radius: 1.4cqw; background: var(--g12); border-color: var(--g9); }
-.panel .pad.down { filter: brightness(0.8); }
+.panel .pad.down, .panel .pad.unit { filter: brightness(0.8); }
 .panel .octave { border-radius: 1.2cqw 50% 50% 1.2cqw; background: var(--g0); }
 .panel .octave.right { border-radius: 50% 1.2cqw 1.2cqw 50%; }
 .panel .knob {

@@ -37,6 +37,7 @@
   function offline(why) {
     held.clear();
     panel.releaseAll();
+    panel.unit(null);
     $("offline").hidden = false;
     $("online").hidden = true;
     panelEl.dataset.state = "off";
@@ -53,7 +54,8 @@
     const c = client();
     if (c) {
       c.tick();
-      if (c.idle() && !document.hidden) c.screen().then(draw).catch(fail);
+      if (c.idle() && !document.hidden)       /* then what is held on the unit itself (protocol 11) */
+        c.screen().then(draw).then(() => unit.protocol >= 11 && c.input().then(panel.unit)).catch(fail);
     }
     requestAnimationFrame(loop);
   }

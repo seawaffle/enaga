@@ -5053,3 +5053,13 @@ Build `1708624`, the agent alone after the flash, about 12 minutes; every part p
 - The unit started in TONE (the last app), not the menu; the brief's B1 time and count were stale (the bench app logs
   each figure as it measures, losing some, then replays them as `B1` lines).
 
+
+### The unit's own input on the Connect page (2026-12-17)
+
+The Connect page showed only its own presses. The debug port now has `INPUT` (protocol 11): what is held on the unit
+itself (keys from the panel's switch word and POWER, pads past their press level), not what the computer holds, and
+each knob's raw detent count in 14 bits. Counts rather than events: nothing to queue or lose between requests, and a
+page that misses a report still turns the pointer by the right amount next time (the difference, wrapping). The page
+asks after each screen, about 30 bytes beside a screen's changed rows, and only when HELLO says 11 or later. Its
+marks are a class of their own (`unit`), so the unit's presses and the page's don't clear each other.
+`usb_debug.py input` prints the same. Needs a unit check: a key, a pad and a knob on the unit seen on the page.

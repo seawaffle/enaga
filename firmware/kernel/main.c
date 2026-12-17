@@ -285,6 +285,19 @@ int remote_pressure(int pad, int pressure)
     return 0;
 }
 
+u64 unit_keys_held(void)
+{
+    return last_physical | (u64)(power_key_down() != 0) << REMOTE_POWER;
+}
+
+u32 unit_pads_held(void)
+{
+    u32 held = 0;
+    int i;
+    for (i = 0; i < 15; i++) if (pad_state[i] != PAD_UP) held |= 1u << i;
+    return held;
+}
+
 void remote_release(void)                     /* keys go up at the next poll_inputs; pads at once */
 {
     int i;

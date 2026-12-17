@@ -63,7 +63,7 @@ class UsbDebug(Emulated):
     def test_two_cables_and_hello(self):
         config = bytes(self.config["configuration"]) if isinstance(self.config, dict) else bytes(self.config)
         self.assertIn(bytes([6, 0x25, 0x01, 2, 1, 5]), config)          # MIDI OUT endpoint: 2 embedded jacks (1, 5)
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 10")
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 11")
 
     def kept_lines(self):
         lines = []
@@ -202,7 +202,7 @@ class UsbDebug(Emulated):
         self.transport.run_ms(10)
         self.assertEqual(self.client.log_lines(0.1), [])                 # ... which does not come: the log stopped
         self.assertIn("M90 7F 64", self.emu.report()["log"])
-        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 10")           # and the port still answers
+        self.assertEqual(self.client.hello(), f"ENAGA {VERSION} 11")           # and the port still answers
 
     def test_a_remote_key_is_a_key(self):
         """STEP 1 pressed from the computer sends the app's note, as the unit's own key does."""
@@ -280,6 +280,32 @@ class RemoteInput(Emulated):
         self.assertEqual(self.emu.word("remote_active"), 0)
         self.emu.key(STEP1 + 1, False)
         self.transport.run_ms(30)
+
+    def test_what_the_unit_holds(self):
+        """INPUT reports the unit's own keys, pads and knobs, and not what the computer holds."""
+        self.assertEqual(self.client.input(), {"keys": [], "pads": [], "knobs": dict.fromkeys(usb_debug.ENCODERS, 0)})
+        self.emu.key(STEP1 + 1, True)                                    # STEP 2 and F2 on the unit
+        self.emu.key(26, True)
+        for value in (6000, 6000):                                       # pad 4: two readings over the press level
+            self.emu.cpu.uart_receive(1, bytes([0xB0 | 4, value & 0x7F, value >> 7]))
+            self.transport.run_ms(4)
+        self.emu.turn(0, 3)                                              # A three detents up, VALUE one down
+        self.emu.turn(4, -1)
+        self.transport.run_ms(30)
+        held = self.client.input()
+        self.assertEqual(held["keys"], ["F2", "STEP2"])
+        self.assertEqual(held["pads"], [4])
+        self.assertEqual(held["knobs"], {"A": 3, "B": 0, "C": 0, "D": 0, "VALUE": 0x3FFF})   # -1 in 14 bits
+        self.emu.key(STEP1 + 1, False)
+        self.emu.key(26, False)
+        for value in (0, 0):
+            self.emu.cpu.uart_receive(1, bytes([0xB0 | 4, 0, 0]))
+            self.transport.run_ms(4)
+        self.transport.run_ms(30)
+        self.client.key("STEP5", True)                                   # held from here: not the unit's own
+        held = self.client.input()
+        self.assertEqual((held["keys"], held["pads"]), ([], []))
+        self.client.release()
 
     def test_a_hold_lasts_while_the_computer_asks(self):
         """A program killed while holding a key never lets go, and Windows keeps reading the port (unit session,

@@ -37,6 +37,7 @@
   function build(panel, on) {
     const buttons = new Map();               /* key number -> its button, for the keyboard's highlight */
     const pads = [];
+    const pointers = [];                     /* encoder index -> turns its pointer by detents, sending nothing */
 
     function key(el, number, name) {
       el.dataset.key = number;
@@ -112,12 +113,16 @@
       const pointer = document.createElement("i");
       el.appendChild(pointer);
       let angle = 0, origin = null, moved = false, wheel = 0;
-      const step = (detents) => {
-        if (!detents) return;
+      const rotate = (detents) => {
         angle += 30 * detents;
         pointer.style.transform = "rotate(" + angle + "deg)";
+      };
+      const step = (detents) => {
+        if (!detents) return;
+        rotate(detents);
         on.turn(index, detents);
       };
+      pointers[index] = rotate;
       el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); origin = e.clientY; moved = false; });
       el.addEventListener("pointermove", (e) => {
         if (origin === null) return;
@@ -143,10 +148,24 @@
       buttons.set(push, el);
     }
 
+    let knobCounts = null;                   /* the unit's knob counts last reported */
     return {
       /* shows a key as held (the keyboard's presses too) */
       held(number, down) { const el = buttons.get(number); if (el) el.classList.toggle("down", down); },
       releaseAll() { for (const el of buttons.values()) el.classList.remove("down"); for (const el of pads) el.classList.remove("down"); },
+      /* What is held on the unit itself (the debug port's INPUT): those keys and pads marked, apart from the page's
+       * own presses, and each knob's pointer turned by the detents since the last report. null clears it all. */
+      unit(input) {
+        for (const [number, el] of buttons) el.classList.toggle("unit", !!input && input.keys.includes(number));
+        pads.forEach((el, i) => el.classList.toggle("unit", !!input && input.pads.includes(i)));
+        if (!input) { knobCounts = null; return; }
+        if (knobCounts)
+          input.knobs.forEach((count, i) => {
+            const detents = ((count - knobCounts[i] + 8192) & 0x3FFF) - 8192;   /* 14 bits, wrapping */
+            if (detents && pointers[i]) pointers[i](detents);
+          });
+        knobCounts = input.knobs;
+      },
     };
   }
 

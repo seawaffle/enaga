@@ -136,6 +136,10 @@ int  remote_pad(int pad, int velocity);       /* velocity 1-127 a press, 0 the r
 int  remote_pressure(int pad, int pressure);  /* -1 if the pad is not held from the debug port */
 void remote_release(void);                    /* let go of everything held from the debug port */
 extern int remote_active;                     /* remote input in use: a mark on the screen */
+/* The unit's own input (main.c), for the debug port's INPUT: keys held (bit n: enaga_key n; REMOTE_POWER's bit:
+ * POWER) and pads held (bit n: pad n), as read from the panel, without what the debug port holds. */
+u64  unit_keys_held(void);
+u32  unit_pads_held(void);
 extern u32 kernel_drawn;                      /* kernel_passes when the last frame was drawn */
 #define IRQ_USB0 10                           /* CPU interrupt 10 <- event 19, USB0_INT */                       /* main loop: parse MIDI input; returns the bytes taken */
 int  midi_send(u32 ports, const u8 *data, u32 bytes);   /* an app's midi_send (enaga_host_t) */

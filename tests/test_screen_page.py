@@ -1,7 +1,7 @@
 """The screen page's protocol client (tools/screen/debug_port.js) against the firmware's debug port on the emulator:
 tests/screen_client.js runs the client under Node, and this relays its SysEx to and from the emulator's USB host,
 with the emulator's clock as its time. Hello, screens whole, input queued before a waiting screen, a refused
-request, the menu opened with F1 + POWER, a knob, and an app sent and started from RAM.
+request, what the unit holds, the menu opened with F1 + POWER, a knob, and an app sent and started from RAM.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_screen_page
 """
@@ -74,6 +74,13 @@ class ScreenPage(Emulated):
         for a in apps:
             self.assertEqual(sorted(a), ["crc", "folder", "name"])
             self.assertRegex(a["crc"], r"^[0-9a-f]{8}$")
+
+    def test_the_page_client_reads_what_the_unit_holds(self):
+        self.emu.key(33, True)                                     # STEP 2 and OK on the unit, VALUE turned twice
+        self.emu.key(23, True)
+        self.emu.turn(4, 2)
+        self.transport.run_ms(30)
+        self.assertEqual(self.drive({"UNIT_INPUT": "1"})["input"], {"keys": [23, 33], "pads": [], "knobs": [0, 0, 0, 0, 2]})
 
     def test_the_page_client_sends_a_data_file(self):
         data = bytes(range(256)) * 5 + b"end"

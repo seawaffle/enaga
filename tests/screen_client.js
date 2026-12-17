@@ -40,6 +40,10 @@ async function main() {
     out({ result: { hello, before, after: await client.fileInfo(target) } });
     return;
   }
+  if (process.env.UNIT_INPUT) {                                    /* what is held on the unit, as the Connect page asks */
+    out({ result: { hello, input: await client.input() } });
+    return;
+  }
   if (process.env.LIST_APPS) {                                     /* the apps installed, as the Apps page asks */
     out({ result: { hello, apps: await client.apps() } });
     return;

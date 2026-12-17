@@ -56,6 +56,7 @@ folder first and then send it.
 | `turn ENCODER DETENTS` | a knob, A-D or VALUE, by detents. Negative values turn it anticlockwise |
 | `pad PAD` | pad 0-14 pressed and let go. `--velocity 1-127` (default 100), `--hold MS` |
 | `release` | lets go of everything held from the computer |
+| `input` | what is held on the unit itself, not from the computer: its keys, its pads, and each knob's count of detents since start-up (protocol 11) |
 | `run APP.ENA` | sends an app and starts it from the unit's memory (gone after a switch-off) |
 | `install APP.ENA FOLDER [--run]` | sends an app and writes it to `/ENAGA/APPS/FOLDER/APP.ENA` (and starts it) |
 | `peek ADDRESS [WORDS]` | words of memory (below) |
@@ -128,6 +129,8 @@ browser asks; it finds the debug port as `usb_debug.py` does. Web MIDI works onl
 `localhost` is; that is why the page is served rather than opened as a file.
 
 - **The screen** is polled as fast as the port answers, about 20 frames a second (a screen takes about 50 ms).
+- **The unit's own keys, pads and knobs** show on the drawing as they are used, read with `INPUT` after each screen
+  (protocol 11; with an older Enaga only the page's own presses show).
   **Size** and **Tint** change how it is drawn. **Save PNG** keeps the current frame at the chosen size, and
   **Pause** stops polling.
 - **Input:**
@@ -327,6 +330,7 @@ bytes, a 14-bit value in 2.
 | `0E` | PROFILE <op> [<interval us: 2>] | `0E` <running> <samples: 5> <address: 5> <capacity: 3> <interval us: 3>; op 1 starts the sampler afresh (50-16383 us, 1013 if not given), 0 stops it, 2 only asks. The samples, 32-bit addresses, are read with PEEK from `address` (protocol 8) |
 | `13` | APPS | `13` "<crc> <folder>/<name>" for each app installed (up to 48), crc the package header's payload CRC-32 in 8 hex digits (`-` if the folder holds no package), then `13` alone; refused NO CARD (protocol 9). The Apps page compares the CRC with its build's to mark apps with newer builds |
 | `14` | SCREEN_CHANGED <screen: 0-127> | `14` <row> <128 greys> for each row that differs from that screen, then `14` <screen>: this one's number, for the next request. Every row if that wasn't the last screen sent; 0 asks for all (protocol 10). `usb_debug.py`, the Connect page and `enaga video` use it, and `04` with an older Enaga (protocol below 10 in HELLO's answer) |
+| `15` | INPUT | `15` <keys: 7> <pads: 3> <knobs: 5 x 2>: what is held on the unit itself, not from the computer. Keys as bits 0-47 (`enaga_key`) and 48 (POWER), pads as bits 0-14, then each knob's count of detents (A, B, C, D, VALUE) in 14 bits, wrapping; all as groups of 7 bits, lowest first (protocol 11). The Connect page asks after each screen |
 
 `enc()` is 8-bit data as 7-bit bytes, seven at a time: a byte of their top bits (bit i for byte i), then their low 7
 bits. An app sent with APP_END's start bit starts on the unit's next main-loop pass; STATUS `APP` and `APP_STATUS`

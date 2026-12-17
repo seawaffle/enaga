@@ -12,7 +12,7 @@
   const HEADER = [0xF0, 0x7D, 0x45];
   const CMD = { HELLO: 0, STATUS: 3, SCREEN: 4, KEY: 6, TURN: 7, PAD: 8, RELEASE: 10,
     APP_BEGIN: 11, APP_DATA: 12, APP_END: 13, FILE_INFO: 15, FILE_BEGIN: 16, FILE_DATA: 17, FILE_END: 18,
-    APPS: 19, SCREEN_CHANGED: 20, ERROR: 0x7F };
+    APPS: 19, SCREEN_CHANGED: 20, INPUT: 21, ERROR: 0x7F };
   const APP_HEADER = 64, APP_CHUNK = 256;      /* enaga_package_header_t's bytes; APP_DATA's most */
   const SIZE = 128;                            /* the display: 128 x 128, greys 0-15 */
   const TIMEOUT_MS = { [CMD.HELLO]: 1000, [CMD.SCREEN]: 3000, [CMD.SCREEN_CHANGED]: 3000, [CMD.APP_BEGIN]: 10000, [CMD.APP_END]: 30000,
@@ -152,6 +152,17 @@
     /* The apps installed: [{ folder, name, crc }], crc the package's payload CRC-32 as 8 hex digits (which build it
      * is), or null if the folder holds no package. Debug protocol 9. */
     apps() { return this._ask(CMD.APPS, [], true); }
+    /* What is held on the unit itself, not from here: { keys: [enaga_key numbers; 48 is POWER], pads: [0-14],
+     * knobs: [A, B, C, D, VALUE: each one's count of detents, 14 bits, wrapping] }. Debug protocol 11. */
+    async input() {
+      const d = await this._ask(CMD.INPUT, [], true);
+      const bits = (from, groups, below) => {
+        const out = [];
+        for (let n = 0; n < 7 * groups && n < below; n++) if ((d[from + Math.floor(n / 7)] >> (n % 7)) & 1) out.push(n);
+        return out;
+      };
+      return { keys: bits(0, 7, 49), pads: bits(7, 3, 15), knobs: [0, 1, 2, 3, 4].map((i) => d[10 + 2 * i] | d[11 + 2 * i] << 7) };
+    }
     /* Whether a file is on the card under /ENAGA/DATA/<folder>/: { there, size }. */
     async fileInfo(path) {
       const data = await this._ask(CMD.FILE_INFO, ascii(path), true);
