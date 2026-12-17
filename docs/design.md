@@ -5069,3 +5069,27 @@ page that misses a report still turns the pointer by the right amount next time 
 asks after each screen, about 30 bytes beside a screen's changed rows, and only when HELLO says 11 or later. Its
 marks are a class of their own (`unit`), so the unit's presses and the page's don't clear each other.
 `usb_debug.py input` prints the same. Needs a unit check: a key, a pad and a knob on the unit seen on the page.
+
+### A review's findings (2026-12-17)
+
+An outside review reproduced five faults on the emulator or the PC harness, and found four more by reading. Each
+reproduced one now has a test that fails without its fix.
+
+- **A recording that fills the card** kept the 44 zero bytes `stream_create` reserved: `stream_close` skipped the
+  header after any error. It now writes it on `ENAGA_FILE_FULL` too (it goes over the reserve, so needs no room),
+  and `wav::Writer` counts `position - buffered` once the stream has failed, what reached the card. A frame cut
+  short by the full card stays in the file, past the header's size. Test: `test_recorder_example.FullCard`.
+- **An app run from memory** (Try it, `enaga send`) has no folder, and every such app saved in `/ENAGA/DATA/APP`:
+  a tried synth replaced another's `LAST.SYN`. Now `/ENAGA/DATA/TRY/<display name>`, apart from installed apps and
+  from each other; the site no longer says nothing is written. `test_usb_debug.SendApps.test_data_folder_from_ram`.
+- **The recorder example** recorded over `TAKE999.WAV` when all 999 names were taken; now it says so, and looks
+  again from 1 next time. Chop had the same loop. `test_recorder_example.AllTakesUsed`.
+- **Data files over USB** came in as `<path>.NEW`, someone else's file if it existed; now `/ENAGA/RECEIVE.NEW`,
+  with the old file aside as `/ENAGA/RECEIVE.OLD` until the new one has its name. App installs likewise keep
+  `APP.ENA` as `APP.OLD` until `APP.NEW` is renamed, and `recover()` (in `apps_scan` and `apps_start`) puts it back
+  after a power cut between the two renames. `test_usb_debug.CutShortInstall`, `DataFiles`.
+- **The PC harness** took a cancelled request's end off its handle's pending count, wrong once the handle was
+  reused; the firmware never did. `test_host_test`.
+- By reading: `wav::StreamPlayer` stopped at 2 GiB, where `files::size()` caps; past it the header's size is taken
+  now (a WAV's 4 GiB). The Apps page called a different CRC a newer build; it says different, and **Replace**. The
+  README's status said early development.
