@@ -173,12 +173,15 @@ public:
     }
 
     // Writes out what is left, the header with the final size over the file's start, and closes. Main context;
-    // waits for the card. ENAGA_FILE_OK (also when nothing is open) or an error.
+    // waits for the card. ENAGA_FILE_OK (also when nothing is open) or an error. When the card filled during the
+    // recording, the file still gets its header, counting what reached the card, and close() says
+    // ENAGA_FILE_FULL.
     int32_t close() {
         if (!stream_.is_open()) return ENAGA_FILE_OK;
         finish_tail();
         uint8_t head[header_bytes];
-        uint32_t bytes = stream_.status().position;
+        files::Stream::Status s = stream_.status();
+        uint32_t bytes = s.state < 0 ? s.position - s.buffered : s.position;   // failed: the rest never went
         header(head, format_, bytes - bytes % format_.frame_bytes());   // a frame cut short is not counted
         return stream_.close(head, header_bytes);
     }

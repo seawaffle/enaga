@@ -626,7 +626,7 @@ context per stream.
 | `read(out, bytes)` | in `audio`: the bytes copied; fewer is an underrun, or the end of the file |
 | `write(data, bytes)` | in `audio`: the bytes taken; fewer is an underrun (the ring was full) |
 | `status()` | a `Status` (`enaga_stream_status_t`): `state`, `position` (bytes read or written so far), `buffered` (bytes in the ring), `underruns` |
-| `close(header = nullptr, header_bytes = 0)` | a recording is written out to the end, then `header` over the file's first bytes; this waits for the card |
+| `close(header = nullptr, header_bytes = 0)` | a recording is written out to the end, then `header` over the file's first bytes; this waits for the card. If the card filled, the header is still written and the result is `ENAGA_FILE_FULL`: the file holds `position - buffered` bytes after the reserve, as `status()` said before closing |
 | `is_open()` | whether it is open |
 
 `state` is `ENAGA_STREAM_FILLING` (playback, not yet full), `ENAGA_STREAM_RUNNING`, `ENAGA_STREAM_ENDED`
@@ -658,14 +658,15 @@ rounds misaligned word accesses down).
 | `header(out, format, data_bytes)` | writes the 44-byte header of a file holding `data_bytes` of samples |
 
 Recording a WAV by hand: `create(path, 44, ...)`, write samples, then `wav::header(head, format,
-status().position)` and `close(head, 44)`. **`wav::Writer`** does all of that, and the converting:
+status().position)` and `close(head, 44)` (if `status().state` is negative, `position - buffered`: what reached
+the card). **`wav::Writer`** does all of that, and the converting:
 
 | Member | Does |
 |---|---|
 | `create(path, format, ring, ring_bytes)` | a new file (an existing one is replaced) recording in `format` (`data_offset` and `data_bytes` ignored): `ENAGA_FILE_OK`, an `ENAGA_FILE_*` error, or `not_wav` for a format `parse` would not read back, or frames wider than `max_frame_bytes` (128: 32 channels of 32 bits). Main context |
 | `write(in, frames)` | `frames` frames of `format().channels` interleaved floats, ±1 full scale (`audio`'s `in` or `out` as they are, for stereo), converted to the file's format by `enaga_float_to_pcm`: the frames taken |
 | `write_bytes(data, bytes)` | whole frames already in the file's format: the frames taken |
-| `close()` | writes out what is left, then the header with the final size; waits for the card. `ENAGA_FILE_OK` also when nothing is open. Main context |
+| `close()` | writes out what is left, then the header with the final size; waits for the card. `ENAGA_FILE_OK` also when nothing is open. If the card filled, the file keeps what reached it, with a header saying so, and the result is `ENAGA_FILE_FULL`. Main context |
 | `frames()`, `frames_lost()` | frames written so far, and frames dropped because the ring was full |
 | `is_open()`, `format()`, `status()` | as a stream's; `status().state` turns negative if the card fills or fails |
 

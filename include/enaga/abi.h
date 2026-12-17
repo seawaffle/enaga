@@ -292,7 +292,8 @@ typedef struct enaga_host {
     uint32_t (*stream_write)(int32_t stream, const void *data, uint32_t bytes);   /* bytes taken; never waits */
     int32_t (*stream_status)(int32_t stream, enaga_stream_status_t *status);
     /* A recording is written out to the end first, then `header` (if any) over the file's first bytes, so a
-     * WAV header with the final size can go in the reserved space; this waits for the card. */
+     * WAV header with the final size can go in the reserved space; this waits for the card. On a card that
+     * filled, the header is still written (ENAGA_FILE_FULL): the file holds status's position less buffered. */
     int32_t (*stream_close)(int32_t stream, const void *header, uint32_t header_bytes);
 
     /* System. Main context. */

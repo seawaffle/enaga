@@ -977,10 +977,12 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
     if (!mounted || s->error == ENAGA_FILE_NO_CARD) return ENAGA_FILE_NO_CARD;
     if (s->writing) {
         while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed_card(); }
-        if (!s->error && header && header_bytes) {
+        /* A full card still gets the header: it goes over the reserved bytes, so needs no room, and the file
+         * holds what was written before the card filled (wav::Writer counts only that in it). */
+        if ((!s->error || s->error == ENAGA_FILE_FULL) && header && header_bytes) {
             if ((f = f_lseek(&s->fil, 0)) != FR_OK || (f = f_write(&s->fil, header, header_bytes, &put)) != FR_OK)
                 s->error = map(f);
-            else if (put < header_bytes)
+            else if (put < header_bytes && !s->error)
                 s->error = ENAGA_FILE_FULL;
         }
     }
