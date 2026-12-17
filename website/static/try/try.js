@@ -78,7 +78,7 @@ async function start() {
     if (data.stopped) quit(app.name + " stopped: " + data.stopped);
   };
   node.onprocessorerror = () => quit(app.name + " stopped: the browser's audio failed.");
-  node.connect(context.destination);
+  node.connect(output());
   panelEl.dataset.state = "on";
   $("start").textContent = "Restart";
 }
@@ -96,7 +96,27 @@ function pad(index, down) {
   if (down) sounding.add(index); else sounding.delete(index);
   send("pad", index, down ? +$("velocity").value : 0);
 }
-const panel = window.EnagaPanel.build(panelEl, { key, pad, turn: (index, detents) => send("turn", index, detents) });
+/* The VOL knob: the page's own volume, kept for the next visit; the level squared, so the knob's middle is about
+ * -12 dB rather than -6. The app hears nothing of it. */
+let volumeLevel = 1, volumeNode = null;
+try { const kept = parseFloat(localStorage.getItem("enaga-try-volume")); if (kept >= 0 && kept <= 1) volumeLevel = kept; } catch (e) { /* none kept */ }
+function output() {                          /* the app's sound goes through the volume */
+  if (!volumeNode || volumeNode.context !== context) {
+    volumeNode = context.createGain();
+    volumeNode.gain.value = volumeLevel * volumeLevel;
+    volumeNode.connect(context.destination);
+  }
+  return volumeNode;
+}
+function setVolume(level) {
+  volumeLevel = level;
+  try { localStorage.setItem("enaga-try-volume", String(level)); } catch (e) { /* not kept */ }
+  if (volumeNode) volumeNode.gain.setTargetAtTime(level * level, volumeNode.context.currentTime, 0.02);
+}
+const panel = window.EnagaPanel.build(panelEl, {
+  key, pad, turn: (index, detents) => send("turn", index, detents),
+  volume: { level: volumeLevel, set: setVolume },
+});
 window.EnagaPanel.bigScreen(panelEl, $("bigScreen"));
 window.EnagaPanel.screenOnly(panelEl, $("screenOnly"));
 $("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
