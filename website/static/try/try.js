@@ -98,6 +98,7 @@ function pad(index, down) {
 }
 const panel = window.EnagaPanel.build(panelEl, { key, pad, turn: (index, detents) => send("turn", index, detents) });
 window.EnagaPanel.bigScreen(panelEl, $("bigScreen"));
+window.EnagaPanel.screenOnly(panelEl, $("screenOnly"));
 $("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
 
 /* the keyboard, as the Connect page's (connect.js), and Z-/ for the lower row of pads */

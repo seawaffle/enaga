@@ -163,5 +163,46 @@
     });
   }
 
-  root.EnagaPanel = { build, bigScreen, FKEYS, KNOBS };
+  /* Screen only: the screen alone on black, as large as the window allows (connect.css .screen-only). The screen's
+   * well moves into a layer over the page and back: the panel is a size container, which would keep a fixed child
+   * inside it. Esc or the corner button ends it; the keyboard plays on meanwhile. */
+  function screenOnly(panel, button) {
+    const well = panel.querySelector(".screen-well");
+    const layer = document.createElement("div");
+    layer.className = "screen-only";
+    layer.hidden = true;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "screen-only-close";
+    close.textContent = "\u00d7";
+    close.title = "Back to the page (Esc)";
+    close.setAttribute("aria-label", close.title);
+    layer.appendChild(close);
+    document.body.appendChild(layer);
+    let idle = 0;
+    const wake = () => {                     /* the close button and the pointer show while the mouse moves */
+      layer.classList.add("awake");
+      clearTimeout(idle);
+      idle = setTimeout(() => layer.classList.remove("awake"), 2000);
+    };
+    const open = () => {
+      layer.insertBefore(well, close);
+      layer.hidden = false;
+      document.documentElement.classList.add("screen-only-on");
+      button.blur();
+      wake();
+    };
+    const shut = () => {
+      if (layer.hidden) return;
+      panel.insertBefore(well, panel.firstChild);
+      layer.hidden = true;
+      document.documentElement.classList.remove("screen-only-on");
+    };
+    button.addEventListener("click", open);
+    close.addEventListener("click", shut);
+    layer.addEventListener("pointermove", wake);
+    window.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+  }
+
+  root.EnagaPanel = { build, bigScreen, screenOnly, FKEYS, KNOBS };
 })(typeof self !== "undefined" ? self : this);

@@ -3400,6 +3400,10 @@ from the emulator.
   **Double-size screen**, a checkbox here and on the Try page (`panel.js` `bigScreen`, one remembered choice for
   both), keeps the screen's bottom right corner where it is, so it covers only the jacks and gain knobs drawn for
   orientation and rises out of the panel's top; every control stays clear.
+  **Screen only** (2026-12-17, `panel.js` `screenOnly`, both pages): the screen alone on black, as large as the window
+  allows (the smaller of its width and height), for watching or recording a performance. The screen's well moves into
+  a layer over the page and back, since the panel is a size container (`container-type`), which would hold a fixed
+  child inside it. Esc or a corner button, shown while the mouse moves, ends it; the keyboard plays on meanwhile.
 - **The catalogue**: `catalogue/<FOLDER>.json` per app (the five examples to start with), its source an in-repository
   path or a repository and a pinned commit. `tools/catalogue.py check` validates and starts each on the emulator
   (`test_catalogue`, so pull requests run it); `site OUT` builds every app for the newest three releases from

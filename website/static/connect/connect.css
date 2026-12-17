@@ -84,3 +84,18 @@ input[type='radio'], input[type='checkbox'], input[type='range'] { accent-color:
 .panel span.knob { opacity: 0.5; cursor: default; }
 .panel span.knob::after { content: ''; position: absolute; left: 50%; top: 9%; width: 9%; height: 30%; transform: translateX(-50%); border-radius: 1cqw; background: var(--g14); }
 .panel[data-state='off'] button { cursor: default; }
+
+/* ---- screen only (panel.js screenOnly): the screen alone on black, as large as the window allows ---- */
+html.screen-only-on { overflow: hidden; }
+.screen-only { position: fixed; inset: 0; z-index: 100; background: #000; display: grid; place-items: center; cursor: none; }
+.screen-only[hidden] { display: none; }
+.screen-only.awake { cursor: default; }
+.screen-only .screen-well { position: relative; width: min(100vw, 100vh); width: min(100dvw, 100dvh); }
+.screen-only canvas { display: block; width: 100%; aspect-ratio: 1; background: #000; image-rendering: pixelated; }
+.screen-only .screen-note { inset: 0; color: var(--g7); font-size: 3vmin; }
+.screen-only-close {
+  position: absolute; top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  width: 40px; height: 40px; padding: 0; border: 1px solid var(--g5); border-radius: 50%; background: #000c;
+  color: var(--g12); font: 500 24px/1 var(--font); cursor: pointer; opacity: 0; transition: opacity 0.3s;
+}
+.screen-only.awake .screen-only-close, .screen-only-close:focus-visible { opacity: 1; }
