@@ -67,9 +67,11 @@ def expected(bits, tag):
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class RecorderExample(unittest.TestCase):
+    card_files = None
+
     def setUp(self):
         from emulate import Emulation
-        self.emu = Emulation(ENAGA / "examples" / "recorder")
+        self.emu = Emulation(ENAGA / "examples" / "recorder", card_files=self.card_files)
         self.addCleanup(self.emu.close)
         frames = b"".join(struct.pack("<II", word(r), word(l)) for l, r in zip(LEFT, RIGHT))   # (right, left) a frame
         self.emu.cpu.audio_input(frames, loop=True)
@@ -124,6 +126,58 @@ class RecorderExample(unittest.TestCase):
         self.run_ms(300)
         self.emu.power_off()
         self.check_take("TAKE001.WAV", 24, 1, 0.2)
+
+
+
+FILLER = HERE / "__pycache__" / "filler.bin"
+
+
+class FullCard(RecorderExample):
+    """A take that runs into a full card is still a whole WAV: its header counts what reached the card (the review
+    of 2026-12-17 found the 44 header bytes left zero)."""
+    def setUp(self):
+        FILLER.parent.mkdir(exist_ok=True)
+        FILLER.write_bytes(bytes(3_500_000))         # of the 4 MiB card: about 0.6 s of 24-bit stereo is left
+        self.card_files = {"/FILLER.BIN": FILLER}
+        super().setUp()
+
+    test_takes_in_each_format = test_switching_off_closes_the_take = None
+
+    def test_take_until_full(self):
+        self.press(OK)
+        self.run_ms(3000)
+        self.press(OK)
+        self.run_ms(50)
+        data = self.emu.card_file("/RECORD/TAKE001.WAV")
+        self.assertIsNotNone(data)
+        self.assertLess(len(data), 3 * 288_000)        # it did fill
+        frames = self.check_take("TAKE001.WAV", 24, 1, 0.1)
+        self.assertEqual(frames, (len(data) - 44) // 6)   # every whole frame on the card counted (not a cut one)
+
+
+
+KEEP = HERE / "__pycache__" / "keep.wav"
+
+
+class AllTakesUsed(RecorderExample):
+    """With TAKE001-TAKE999 all there, OK records nothing and replaces none of them (the review of 2026-12-17:
+    TAKE999.WAV was recorded over)."""
+    def setUp(self):
+        KEEP.parent.mkdir(exist_ok=True)
+        KEEP.write_bytes(b"keep me")
+        self.card_files = {f"/RECORD/TAKE{n:03d}.WAV": KEEP for n in range(1, 1000)}
+        super().setUp()
+
+    test_takes_in_each_format = test_switching_off_closes_the_take = None
+
+    def test_no_take_replaced(self):
+        for _ in range(2):                             # OK (a refusal, or the old take over TAKE999), OK again
+            self.press(OK)
+            self.run_ms(10000)                         # 999 names looked up in a folder of 999: seconds
+        self.assertNotIn("TAKE999.WAV", self.emu.report()["log"])
+        for n in (1, 500, 998, 999):
+            self.assertEqual(self.emu.card_file(f"/RECORD/TAKE{n:03d}.WAV"), b"keep me", n)
+        self.assertIsNone(self.emu.card_file("/RECORD/TAKE1000.WAV"))
 
 
 if __name__ == "__main__":
