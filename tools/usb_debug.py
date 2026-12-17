@@ -243,8 +243,8 @@ class Client:
         return bool(data[0]), unnumber(data[1:6])
 
     def send_file(self, data, path, progress=None):
-        """A data file to /ENAGA/DATA/<folder>/...: written as <path>.NEW and renamed once its size and CRC are
-        right. The running app stops first. progress(sent, total) is called as the bytes go."""
+        """A data file to /ENAGA/DATA/<folder>/...: written as /ENAGA/RECEIVE.NEW and renamed once its size
+        and CRC are right. The running app stops first. progress(sent, total) is called as the bytes go."""
         data = bytes(data)
         self.ask(FILE_BEGIN, number(len(data), 5) + number(zlib.crc32(data) & 0xFFFFFFFF, 5) + path.encode("ascii"))
         self.answer(FILE_BEGIN, lambda got: got, timeout=10.0)    # the running app's stop() may take seconds

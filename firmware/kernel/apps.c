@@ -232,6 +232,8 @@ static int start_loaded(const enaga_package_header_t *h)
     return 0;
 }
 
+static void recover(const char *folder);
+
 /* The installed apps: folders under /ENAGA/APPS (each should hold APP.ENA), in directory order. */
 int apps_scan(char (*names)[APPS_FOLDER], int max)
 {
@@ -247,6 +249,7 @@ int apps_scan(char (*names)[APPS_FOLDER], int max)
         if (count < max) {                    /* past max, only counted */
             for (i = 0; info.fname[i]; i++) names[count][i] = info.fname[i];
             names[count][i] = 0;
+            recover(names[count]);
         }
         count++;
     }
@@ -350,6 +353,19 @@ int apps_package(const char *folder, u32 *crc, char title[ENAGA_NAME_BYTES])
     return 0;
 }
 
+/* An install cut short between its two renames (install_received: a power cut) leaves APP.OLD and no APP.ENA:
+ * the old package goes back. */
+static void recover(const char *folder)
+{
+    char path[APPS_FOLDER + 24], old[APPS_FOLDER + 24];
+    unsigned i;
+    package_path(path, folder);
+    if (f_stat(path, 0) == FR_OK) return;
+    for (i = 0; path[i]; i++) old[i] = path[i];
+    old[i - 3] = 'O'; old[i - 2] = 'L'; old[i - 1] = 'D'; old[i] = 0;
+    f_rename(old, path);
+}
+
 static int installed(const char *folder)
 {
     char path[APPS_FOLDER + 24];
@@ -366,6 +382,7 @@ int apps_start(const char *folder)
 {
     char path[APPS_FOLDER + 24];
     if (!files_mounted()) return -1;
+    recover(folder);
     package_path(path, folder);
     if (f_stat(path, 0) != FR_OK) { refuse("", folder, " MISSING"); return -1; }
     copy_text(apps_next, sizeof apps_next, folder);
@@ -477,10 +494,13 @@ static int write_all(FIL *f, const u8 *data, u32 bytes)
     return 0;
 }
 
-static const char *install_received(const char *folder)   /* written beside, then renamed over the old one */
+/* Written beside as APP.NEW; then the old APP.ENA becomes APP.OLD, APP.NEW becomes APP.ENA, and APP.OLD goes. A
+ * rename that fails puts the old one back, and a power cut between the renames is mended by recover(). */
+static const char *install_received(const char *folder)
 {
     static FIL f;
-    char path[APPS_FOLDER + 24], fresh[APPS_FOLDER + 24];
+    char path[APPS_FOLDER + 24], fresh[APPS_FOLDER + 24], old[APPS_FOLDER + 24];
+    int had;
     unsigned n = 0, i;
     int failed;
     if (!files_mounted()) return "NO CARD";
@@ -495,13 +515,23 @@ static const char *install_received(const char *folder)   /* written beside, the
     fresh[n + i] = 0;
     for (i = 0; "/APP.ENA"[i]; i++) path[n + i] = "/APP.ENA"[i];
     path[n + i] = 0;
+    for (i = 0; "/APP.OLD"[i]; i++) old[n + i] = "/APP.OLD"[i];
+    old[n + i] = 0;
+    for (i = 0; i < n; i++) old[i] = path[i];
     if (f_open(&f, fresh, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return "WRITE FAILED";
     failed = write_all(&f, (const u8 *)&rx_header, sizeof rx_header) ||
              write_all(&f, (const u8 *)rx_header.load_address, rx_header.load_size) ||
              ((rx_header.flags & ENAGA_PACKAGE_ICON) && write_all(&f, rx_icon, ENAGA_ICON_BYTES));
     if (f_close(&f) != FR_OK || failed) { f_unlink(fresh); return "WRITE FAILED"; }
-    f_unlink(path);
-    if (f_rename(fresh, path) != FR_OK) return "WRITE FAILED";
+    recover(folder);                          /* an earlier cut-short install's APP.OLD back first */
+    f_unlink(old);
+    had = f_rename(path, old) == FR_OK;
+    if (f_rename(fresh, path) != FR_OK) {
+        if (had) f_rename(old, path);
+        f_unlink(fresh);
+        return "WRITE FAILED";
+    }
+    f_unlink(old);
     return 0;
 }
 

@@ -3286,8 +3286,9 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
 - **Sending an app** (debug protocol 7): APP_BEGIN carries the package's header and size, stops the running app
   and checks the header against the app window; APP_DATA brings the rest in order, the payload straight into the
   window as `load_path` reads it from the card, the icon aside; APP_END checks the CRC and installs the package as
-  `/ENAGA/APPS/<folder>/APP.ENA` (written as `APP.NEW`, then renamed over the old one, so a failed write leaves the
-  old app), starts it, or both. The start waits for `apps_service`, the next pass, since an app failing in init()
+  `/ENAGA/APPS/<folder>/APP.ENA` (written as `APP.NEW`; the old one becomes `APP.OLD` until the new one has its
+  name, and goes back if the rename fails or, after a power cut between the two, when the apps are next looked at;
+  so a failed write leaves the old app), starts it, or both. The start waits for `apps_service`, the next pass, since an app failing in init()
   leaves for the kernel loop, not in the middle of an answer. Started from memory, an app has no folder and no boot
   record, so it doesn't start again at power-on; installed and run, it starts from the card as from the menu.
   `load_path` is split so both paths share `start_loaded`. Binary data goes 7 bytes to 8 (Hako's encoding), 256 a
@@ -4082,8 +4083,9 @@ the manifest lists, and on an update **only missing files are written**, so a us
   don't serve the browser from another site).
 - **The debug port, protocol 8**: `FILE_INFO`, `FILE_BEGIN` (size, CRC-32, path), `FILE_DATA` (256 bytes at a time,
   as `APP_DATA`), `FILE_END` (`firmware/kernel/card_files.c`). Only under `/ENAGA/DATA/<folder>/` with a package-name
-  folder; written to `<path>.NEW` and renamed over `<path>` once the size and CRC match, so a transfer cut short
-  leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
+  folder; written to `/ENAGA/RECEIVE.NEW` (never a name beside the file, which may be someone's) and renamed to
+  `<path>` once the size and CRC match, the old one aside as `/ENAGA/RECEIVE.OLD` until then, so a transfer cut
+  short leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
   own. `usb_debug.py push`, `Client.file_info`/`send_file`; `debug_port.js` `fileInfo`/`sendFile`.
 - **The Apps page**, on Install: for each listed file, `FILE_INFO`; if it isn't there, fetch the copy, check its
   SHA-256, send it; then the app as before. Try it writes no files. The list shows "With N data files (size)".
