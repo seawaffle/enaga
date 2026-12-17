@@ -1031,7 +1031,8 @@ class FileBrowser {
 public:
     static constexpr int max_entries = 128, name_bytes = 64, path_bytes = 256;
 
-    // Starts at `folder` ("/SAMPLES"), which is also as far up as CLR goes.
+    // Starts at `folder` ("/SAMPLES"). CLR goes up to it (or to the card's root, from elsewhere) and then gives
+    // back; LEFT goes up past it to the card's root, and RIGHT goes into the folder under the cursor.
     void open(const char *folder, const char *extension = nullptr) {
         detail::copy(root_, path_bytes, folder);
         for (int n = detail::length(root_); n > 1 && root_[n - 1] == '/';) root_[--n] = 0;   // "/SAMPLES/" too
@@ -1051,8 +1052,20 @@ public:
     Action key(int key, bool down) {
         if (!down) return Action::none;
         if (key == ENAGA_KEY_CLR) {
-            if (same(folder_, root_)) return Action::back;
+            if (same(folder_, root_) || same(folder_, "/")) return Action::back;
             up();
+            return Action::moved;
+        }
+        if (key == ENAGA_KEY_LEFT) {                     // up, past where it started: the whole card
+            if (same(folder_, "/")) return Action::taken;
+            up();
+            return Action::moved;
+        }
+        if (key == ENAGA_KEY_RIGHT) {                    // into the folder under the cursor, as OK
+            char next[path_bytes];
+            int at = list_.cursor();
+            if (loading() || !count_ || !is_folder(at) || !join(next, folder_, name(at))) return Action::taken;
+            enter(next);
             return Action::moved;
         }
         if (key == ENAGA_KEY_OK) {
@@ -1109,6 +1122,7 @@ private:
     }
 
     void enter(const char *folder) {
+        came_from_[0] = 0;
         detail::copy(folder_, path_bytes, folder);
         count_ = 0;
         error_ = ENAGA_FILE_OK;
@@ -1123,9 +1137,13 @@ private:
         while (n > 1 && folder_[n - 1] == '/') n--;
         while (n > 1 && folder_[n - 1] != '/') n--;
         if (n > 1) n--;                          // "/SAMPLES/KICKS" -> "/SAMPLES", "/SAMPLES" -> "/"
-        char parent[path_bytes];
+        char parent[path_bytes], child[name_bytes];
+        int from = n == 1 && folder_[0] == '/' ? 1 : n + 1;   // the folder left: the cursor goes back to it
+        detail::copy(child, name_bytes, folder_ + (from < detail::length(folder_) ? from : detail::length(folder_)));
+        for (int c = detail::length(child); c > 0 && child[c - 1] == '/';) child[--c] = 0;
         detail::copy(parent, n + 1, folder_);
         enter(parent);
+        detail::copy(came_from_, name_bytes, child);
     }
 
     void entry(const enaga::files::Info &info) {
@@ -1144,7 +1162,10 @@ private:
         if (stale_ > 0) { stale_--; return; }
         if (result < 0) error_ = result;
         list_.set_items(count_, &label, this);
-        list_.select(0);
+        int at = 0;
+        for (int i = 0; came_from_[0] && i < count_; i++) if (is_folder(i) && same(name(i), came_from_)) at = i;
+        list_.select(at);
+        came_from_[0] = 0;
     }
     static void label(int index, char *out, int size, void *user) {
         const FileBrowser *self = static_cast<const FileBrowser *>(user);
@@ -1160,6 +1181,7 @@ private:
     uint8_t order_[max_entries] = {};
     char root_[path_bytes] = {}, folder_[path_bytes] = {}, path_[path_bytes] = {};
     char extension_[16] = {};                          // copied: ".WAV", up to 15 characters
+    char came_from_[name_bytes] = {};                   // the folder just left by going up, to select again
     List list_;
     int count_ = 0, pending_ = 0, stale_ = 0;
     int32_t error_ = ENAGA_FILE_OK;

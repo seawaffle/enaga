@@ -552,6 +552,27 @@ static void test_file_browser() {
     blank();
     browser.draw(canvas);
     check(find("A FOLDER NAMED AT/") && find("A FILE NAMED AT LE"), "files: a long folder name keeps its '/'");
+    // The whole card: LEFT goes up past the folder it started in, RIGHT goes in, CLR stops at the card's root.
+    browser.open("/SAMPLES", ".wav");
+    deliver(10, {{"Kicks", true}});
+    check(browser.key(ENAGA_KEY_LEFT, true) == Action::moved && std::string(browser.folder()) == "/"
+          && g_listings.size() == 12 && g_listings[11].path == "/", "files: LEFT goes up past the start");
+    deliver(11, {{"SAMPLES", true}, {"ENAGA", true}, {"RECORD", true}, {"notes.wav", false}});
+    check(browser.cursor() == 2 && std::string(browser.name(2)) == "SAMPLES", "files: the cursor on the folder left");
+    check(browser.key(ENAGA_KEY_LEFT, true) == Action::taken && std::string(browser.folder()) == "/",
+          "files: LEFT at the card's root goes no further");
+    browser.key(ENAGA_KEY_UP, true);
+    check(browser.key(ENAGA_KEY_RIGHT, true) == Action::moved && std::string(browser.folder()) == "/RECORD",
+          "files: RIGHT goes into a folder");
+    check(browser.key(ENAGA_KEY_RIGHT, true) == Action::taken, "files: RIGHT does nothing while loading");
+    deliver(12, {{"take 1.wav", false}});
+    check(browser.key(ENAGA_KEY_RIGHT, true) == Action::taken && std::string(browser.folder()) == "/RECORD",
+          "files: RIGHT on a file does nothing");
+    check(browser.key(ENAGA_KEY_CLR, true) == Action::moved && std::string(browser.folder()) == "/",
+          "files: CLR outside the start goes up to the card's root");
+    deliver(13, {{"SAMPLES", true}, {"RECORD", true}});
+    check(std::string(browser.name(browser.cursor())) == "RECORD", "files: back on the folder left");
+    check(browser.key(ENAGA_KEY_CLR, true) == Action::back, "files: CLR at the card's root gives back");
 }
 
 static void test_param_steps_and_speed() {
