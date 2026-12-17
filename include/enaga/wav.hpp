@@ -500,7 +500,7 @@ private:
     enaga_resampler resampler_[2] = {};
 };
 
-// Plays a WAV file of any length from the card in audio(), at any rate and pitch, through a stream: for a long
+// Plays a WAV file of any length (up to a WAV's 4 GiB, past files::size()'s 2 GiB) from the card in audio(), at any rate and pitch, through a stream: for a long
 // backing track, a song, a field recording. Any format parse() knows (a file with more than two channels plays its
 // first two). The rate conversion is SamplePlayer's (4-point cubic interpolation, run on the frames as they come),
 // so a stereo file costs about as much as one SamplePlayer voice plus the format conversion.
@@ -667,6 +667,8 @@ private:
             format_.data_offset >= file_size_)
             return fail(not_wav);
         uint32_t available = file_size_ - format_.data_offset;
+        if (file_size_ == 0x7FFFFFFFu && format_.data_bytes > available)   // files::size() stops at 2 GiB: past
+            available = format_.data_bytes;                                 // it, the header's size is taken
         data_total_ = format_.data_bytes && format_.data_bytes < available ? format_.data_bytes : available;
         data_total_ -= data_total_ % fb;
         if (!data_total_) return fail(not_wav);

@@ -9,7 +9,7 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 |---|---|
 | `<enaga/app.hpp>` | `enaga::App`, `ENAGA_APP`, `enaga::Canvas`, LEDs, `enaga::system`, `log`, `ms`, `fatal` |
 | `<enaga/files.hpp>` | `enaga::files`: whole files, background reads and writes, folders, `File`, `Stream` |
-| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers; `Writer`, a recording; `Loader`, a whole file into a `dsp::Sample` in the background; `StreamPlayer`, a file of any length played from the card |
+| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers; `Writer`, a recording; `Loader`, a whole file into a `dsp::Sample` in the background; `StreamPlayer`, a file of any length (to a WAV's 4 GiB) played from the card |
 | `<enaga/queue.hpp>` | `enaga::Queue`: events from one context to the other |
 | `<enaga/settings.hpp>` | `enaga::Settings`: an app's own key/value settings |
 | `<enaga/midi.hpp>`, `<enaga/clock.hpp>` | `enaga::midi`: sending MIDI; `enaga::clock`: tempo, transport, ticks |
@@ -718,7 +718,8 @@ The sample data may start up to 1 MiB into the file (past long chunks of other k
 member of the app does: requests pending when `stop()` returns are dropped without their callbacks. Memory: float
 takes 192 KiB a second of 48 kHz stereo, so the heap holds about ten minutes.
 
-**`wav::StreamPlayer`** plays a WAV file of any length from the card in `audio`, at any rate and pitch, through a
+**`wav::StreamPlayer`** plays a WAV file of any length (up to a WAV's 4 GiB: past 2 GiB, where `size()` stops, it
+goes by the header's size) from the card in `audio`, at any rate and pitch, through a
 stream: a backing track, a song, a long field recording. It takes any format `parse` knows (a file with more than
 two channels plays its first two), reads the header itself, and converts the rate with `SamplePlayer`'s
 interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz, and any file plays at a pitch.
