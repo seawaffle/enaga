@@ -1076,8 +1076,12 @@ upper pad over the gap between two lower ones.
 - `open(folder, extension)` lists `folder` (`"/SAMPLES"`) in the background through the file service. With an
   extension (`".WAV"`, any case) only those files show. Folders always show, first, ending in `/`; then files,
   each sorted by name ignoring case. Names show as `Line::shown` makes them.
-- **Keys:** UP / DOWN or VALUE move. OK on a folder goes into it (`moved`); OK on a file gives `chosen`, and
-  `path()` is its full path. CLR goes back up, and in the folder `open` started from gives `back`.
+- **Keys:** UP / DOWN or VALUE move. OK or RIGHT on a folder goes into it (`moved`); OK on a file gives `chosen`,
+  and `path()` is its full path. CLR goes back up, and in the folder `open` started from (or at the card's root, from
+  anywhere else) gives `back`. LEFT goes up a folder past the one `open` started from, as far as the card's root, so
+  a user can reach `/RECORD`, `/SAMPLES` or another app's folder (`/ENAGA/DATA/<FOLDER>`); apps may read anywhere.
+  LEFT and RIGHT give `taken` when there is nowhere to go (from 1.1; an app built with 1.0 has the browser it was
+  built with).
 - **Reading:** `folder()`, `count()`, `cursor()`, `name(index)`, `is_folder(index)`; `loading()` while a listing
   runs, and `error()` (`ENAGA_FILE_OK` or the listing's error).
 - `draw(canvas, top, bottom)`: the folder (its end, if long) and the entries; `LOADING`, `EMPTY` or the error's
