@@ -416,6 +416,16 @@ class SendApps(Emulated):
         self.transport.run_ms(500)
         self.assertEqual(self.emu.card_file(f"/ENAGA/DATA/{folder}/STOP.TXT"), b"STOPPED")
 
+    def test_data_folder_from_ram(self):
+        """An app run from memory saves in /ENAGA/DATA/TRY/<its name>: never in an installed app's folder, nor a
+        folder every such app shares (the review of 2026-12-17: /ENAGA/DATA/APP was every one's)."""
+        self.assertEqual(self.client.send_app(self.package("battery", "BATTERY")), "APP RUNNING")
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")      # stops it: it saves STOP.TXT
+        self.transport.run_ms(500)
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/TRY/BATTERY/STOP.TXT"), b"STOPPED")
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/BATTERY/STOP.TXT"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/APP/STOP.TXT"))
+
     def test_the_apps_installed(self):
         """APPS (protocol 9): each installed folder with its package's name and payload CRC, which the Apps page
         compares with its own build's to say an app has a newer one."""

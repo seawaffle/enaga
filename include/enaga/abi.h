@@ -282,7 +282,8 @@ typedef struct enaga_host {
     int32_t (*file_write)(int32_t file, const void *data, uint32_t bytes, enaga_file_done_t done, void *user);
     int32_t (*file_load)(const char *path, void *buffer, uint32_t max, enaga_file_done_t done, void *user);
     int32_t (*file_list)(const char *path, enaga_file_entry_t entry, enaga_file_done_t done, void *user);
-    const char *(*file_data_folder)(void);  /* the app's own folder, "/ENAGA/DATA/<package name>" */
+    const char *(*file_data_folder)(void);  /* the app's own folder, "/ENAGA/DATA/<package name>"; run from memory
+                                               (sent over USB), "/ENAGA/DATA/TRY/<its name>" */
     /* Streams (above). Open, create and close return a stream (0 or more), ENAGA_FILE_OK or an error; the ring
      * belongs to Enaga until close. */
     int32_t (*stream_open)(const char *path, uint32_t offset, void *ring, uint32_t ring_bytes);   /* playback from offset */

@@ -515,7 +515,8 @@ In `<enaga/files.hpp>`, namespace `enaga::files`. **Main context only.**
 **Paths** are absolute, UTF-8, up to `ENAGA_FILE_PATH_MAX` (255) bytes: `/SAMPLES/Kick 01.wav`. Long names, FAT
 and exFAT cards; names compare without regard to case. `.`, `..` and empty parts are refused.
 
-**Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`), and the shared
+**Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`; for an app run from memory,
+sent over USB, `/ENAGA/DATA/TRY/<its name>`), and the shared
 `/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed, these three included, and
 `make_folder` may make one of the three itself; anything else outside them is `ENAGA_FILE_DENIED`.
 
@@ -553,7 +554,7 @@ They are what `init()` and `stop()` should use.
 | `remove(path)` | a file, or an empty folder |
 | `rename(from, to)` | renames or moves a file or folder, making the folders above `to`. Both must be where the app may write. Nothing is replaced: `ENAGA_FILE_EXISTS` when `to` is there already. `ENAGA_FILE_BUSY` while it's open, `ENAGA_FILE_BAD_PATH` for a folder into itself |
 | `make_folder(path)` | a folder and its parents; `ENAGA_FILE_OK` if it exists |
-| `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`) |
+| `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`); for an app run from memory, `/ENAGA/DATA/TRY/<its name>` |
 
 `Info` is `enaga_file_info_t`: `name` (UTF-8, no folder part), `size` (bytes; 4 GiB or more reads as
 0xFFFFFFFF), `flags`.
