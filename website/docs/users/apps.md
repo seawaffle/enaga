@@ -31,8 +31,10 @@ You need:
 
 When the browser asks whether the page may use MIDI devices, allow it.
 
-- **Try it** sends the app into the unit's memory and starts it. Nothing is written to the card, and switching off
-  forgets it.
+- **Try it** sends the app into the unit's memory and starts it. The app itself isn't written to the card, and
+  switching off forgets it. Anything it saves, such as settings or a recording, does go to the card: into
+  `/ENAGA/DATA/TRY/` and the app's name, never into an installed app's files, and recordings and samples to
+  `/RECORD` and `/SAMPLES` as usual.
 - **Install** writes the app to the card, as `/ENAGA/APPS/NAME/APP.ENA`, and starts it. It's in the menu from then
   on. Installing an app that's already there replaces it and keeps its saved files. Some apps come with data files,
   such as samples or starter projects: the page says so under the app, and Install writes them to
@@ -43,9 +45,9 @@ The page shows which apps run on the Enaga on your unit. An app built for a newe
 install the newer release of Enaga to use it.
 
 **Updates.** Once connected, the page also checks which apps are on the unit's card. Each one listed shows
-whether it's installed and up to date, or whether the page has a newer build of it. Those say so, and their
-**Install** button becomes **Update**, which installs the new build over the old one and keeps the app's saved
-files. This needs a release of Enaga after 0.6.0.
+whether it's installed and the same build as the page's, or a different build. The page can tell builds apart but
+not which is newer, so one you built yourself shows as different too. A different one's **Install** button becomes
+**Replace**, which installs the page's build over the one on the card and keeps the app's saved files. This needs a release of Enaga after 0.6.0.
 
 ## Where apps keep their files
 

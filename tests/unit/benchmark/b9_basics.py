@@ -1,6 +1,6 @@
 """B9: the newer app calls (tests/apps/basics): a file renamed, the input's noise at six extra gains on three sources,
 and what 20, 30 and 60 draws a second cost. About 45 seconds, nothing in the input jacks. Writes one small file in
-/ENAGA/DATA/APP, renames it and removes it. Afterwards the app plays the input to the headphones, for part of the session
+/ENAGA/DATA/TRY/<its name>, renames it and removes it. Afterwards the app plays the input to the headphones, for part of the session
 with a person. Results go to benchmark.json."""
 import json
 import re

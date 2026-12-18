@@ -3286,8 +3286,9 @@ Two things [Hako](https://github.com/chalkwalk/hako) does (`hako run`, `hako tes
 - **Sending an app** (debug protocol 7): APP_BEGIN carries the package's header and size, stops the running app
   and checks the header against the app window; APP_DATA brings the rest in order, the payload straight into the
   window as `load_path` reads it from the card, the icon aside; APP_END checks the CRC and installs the package as
-  `/ENAGA/APPS/<folder>/APP.ENA` (written as `APP.NEW`, then renamed over the old one, so a failed write leaves the
-  old app), starts it, or both. The start waits for `apps_service`, the next pass, since an app failing in init()
+  `/ENAGA/APPS/<folder>/APP.ENA` (written as `APP.NEW`; the old one becomes `APP.OLD` until the new one has its
+  name, and goes back if the rename fails or, after a power cut between the two, when the apps are next looked at;
+  so a failed write leaves the old app), starts it, or both. The start waits for `apps_service`, the next pass, since an app failing in init()
   leaves for the kernel loop, not in the middle of an answer. Started from memory, an app has no folder and no boot
   record, so it doesn't start again at power-on; installed and run, it starts from the card as from the menu.
   `load_path` is split so both paths share `start_loaded`. Binary data goes 7 bytes to 8 (Hako's encoding), 256 a
@@ -4082,8 +4083,9 @@ the manifest lists, and on an update **only missing files are written**, so a us
   don't serve the browser from another site).
 - **The debug port, protocol 8**: `FILE_INFO`, `FILE_BEGIN` (size, CRC-32, path), `FILE_DATA` (256 bytes at a time,
   as `APP_DATA`), `FILE_END` (`firmware/kernel/card_files.c`). Only under `/ENAGA/DATA/<folder>/` with a package-name
-  folder; written to `<path>.NEW` and renamed over `<path>` once the size and CRC match, so a transfer cut short
-  leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
+  folder; written to `/ENAGA/RECEIVE.NEW` (never a name beside the file, which may be someone's) and renamed to
+  `<path>` once the size and CRC match, the old one aside as `/ENAGA/RECEIVE.OLD` until then, so a transfer cut
+  short leaves no half file. `FILE_BEGIN` stops the running app first (status `RECEIVING FILES`), since the files are its
   own. `usb_debug.py push`, `Client.file_info`/`send_file`; `debug_port.js` `fileInfo`/`sendFile`.
 - **The Apps page**, on Install: for each listed file, `FILE_INFO`; if it isn't there, fetch the copy, check its
   SHA-256, send it; then the app as before. Try it writes no files. The list shows "With N data files (size)".
@@ -5067,3 +5069,27 @@ page that misses a report still turns the pointer by the right amount next time 
 asks after each screen, about 30 bytes beside a screen's changed rows, and only when HELLO says 11 or later. Its
 marks are a class of their own (`unit`), so the unit's presses and the page's don't clear each other.
 `usb_debug.py input` prints the same. Needs a unit check: a key, a pad and a knob on the unit seen on the page.
+
+### A review's findings (2026-12-17)
+
+An outside review reproduced five faults on the emulator or the PC harness, and found four more by reading. Each
+reproduced one now has a test that fails without its fix.
+
+- **A recording that fills the card** kept the 44 zero bytes `stream_create` reserved: `stream_close` skipped the
+  header after any error. It now writes it on `ENAGA_FILE_FULL` too (it goes over the reserve, so needs no room),
+  and `wav::Writer` counts `position - buffered` once the stream has failed, what reached the card. A frame cut
+  short by the full card stays in the file, past the header's size. Test: `test_recorder_example.FullCard`.
+- **An app run from memory** (Try it, `enaga send`) has no folder, and every such app saved in `/ENAGA/DATA/APP`:
+  a tried synth replaced another's `LAST.SYN`. Now `/ENAGA/DATA/TRY/<display name>`, apart from installed apps and
+  from each other; the site no longer says nothing is written. `test_usb_debug.SendApps.test_data_folder_from_ram`.
+- **The recorder example** recorded over `TAKE999.WAV` when all 999 names were taken; now it says so, and looks
+  again from 1 next time. Chop had the same loop. `test_recorder_example.AllTakesUsed`.
+- **Data files over USB** came in as `<path>.NEW`, someone else's file if it existed; now `/ENAGA/RECEIVE.NEW`,
+  with the old file aside as `/ENAGA/RECEIVE.OLD` until the new one has its name. App installs likewise keep
+  `APP.ENA` as `APP.OLD` until `APP.NEW` is renamed, and `recover()` (in `apps_scan` and `apps_start`) puts it back
+  after a power cut between the two renames. `test_usb_debug.CutShortInstall`, `DataFiles`.
+- **The PC harness** took a cancelled request's end off its handle's pending count, wrong once the handle was
+  reused; the firmware never did. `test_host_test`.
+- By reading: `wav::StreamPlayer` stopped at 2 GiB, where `files::size()` caps; past it the header's size is taken
+  now (a WAV's 4 GiB). The Apps page called a different CRC a newer build; it says different, and **Replace**. The
+  README's status said early development.

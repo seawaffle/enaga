@@ -65,8 +65,9 @@ names the file and line.
 
 ## 4. Run it on the unit
 
-With the unit on USB, send the app straight into its memory. Nothing is written to the card, and switching off
-forgets it:
+With the unit on USB, send the app straight into its memory. The app isn't written to the card, and switching off
+forgets it. What it saves goes to `/ENAGA/DATA/TRY/` and its name, while an installed app's own folder is
+`/ENAGA/DATA/` and its folder name:
 
 ```bash
 pip install python-rtmidi

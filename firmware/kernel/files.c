@@ -189,19 +189,23 @@ static int32_t check_path(const char *path)
 }
 
 /* The app's own folder: /ENAGA/DATA/ and the package name (its folder under /ENAGA/APPS, not the display name,
- * which can change between versions or be shared), with characters FAT refuses replaced by '_'. */
+ * which can change between versions or be shared), with characters FAT refuses replaced by '_'. An app run from
+ * memory (sent over USB: Try it, enaga send) has no folder: /ENAGA/DATA/TRY/ and its display name, so it never
+ * writes in an installed app's folder, nor in another tried app's (the review of 2026-12-17: all shared
+ * /ENAGA/DATA/APP). */
 static void data_folder(char out[48])
 {
-    static const char base[] = "/ENAGA/DATA/";
-    unsigned n = 0, i;
+    const char *base = app_folder[0] ? "/ENAGA/DATA/" : "/ENAGA/DATA/TRY/", *name = app_folder[0] ? app_folder : app_name;
+    unsigned n = 0, i, start;
     for (i = 0; base[i]; i++) out[n++] = base[i];
-    for (i = 0; app_folder[i] && n < 47; i++) {
-        u8 c = (u8)app_folder[i];
+    start = n;
+    for (i = 0; name[i] && n < 47; i++) {
+        u8 c = (u8)name[i];
         out[n++] = (c < 32 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
                     c == '>' || c == '|') ? '_' : (char)c;
     }
-    while (n > sizeof base - 1 && (out[n - 1] == ' ' || out[n - 1] == '.')) n--;
-    if (n == sizeof base - 1) { out[n++] = 'A'; out[n++] = 'P'; out[n++] = 'P'; }
+    while (n > start && (out[n - 1] == ' ' || out[n - 1] == '.')) n--;
+    if (n == start) { out[n++] = 'A'; out[n++] = 'P'; out[n++] = 'P'; }
     out[n] = 0;
 }
 
@@ -977,10 +981,12 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
     if (!mounted || s->error == ENAGA_FILE_NO_CARD) return ENAGA_FILE_NO_CARD;
     if (s->writing) {
         while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed_card(); }
-        if (!s->error && header && header_bytes) {
+        /* A full card still gets the header: it goes over the reserved bytes, so needs no room, and the file
+         * holds what was written before the card filled (wav::Writer counts only that in it). */
+        if ((!s->error || s->error == ENAGA_FILE_FULL) && header && header_bytes) {
             if ((f = f_lseek(&s->fil, 0)) != FR_OK || (f = f_write(&s->fil, header, header_bytes, &put)) != FR_OK)
                 s->error = map(f);
-            else if (put < header_bytes)
+            else if (put < header_bytes && !s->error)
                 s->error = ENAGA_FILE_FULL;
         }
     }

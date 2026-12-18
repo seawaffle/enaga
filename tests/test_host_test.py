@@ -173,6 +173,20 @@ int main() {
     f.close();
     run_files();
     t.check("a read on a closed handle is cancelled", read.result == ENAGA_FILE_CANCELLED);
+    // Its handle reused while the cancelled read still waits: that read's end is not the new file's (the review of
+    // 2026-12-17: it took the new file's pending read away, then counted below zero).
+    files::File g("/SAMPLES/KICK.TXT", ENAGA_FILE_READ);
+    Loaded old, fresh;
+    g.read<&Loaded::done>(buffer, 4, &old);
+    g.close();
+    files::File h("/SAMPLES/KICK.TXT", ENAGA_FILE_READ);
+    h.read<&Loaded::done>(buffer, 4, &fresh);
+    run_files(1);
+    t.check("the cancelled read ends", old.result == ENAGA_FILE_CANCELLED && fresh.result == 1);
+    t.check("and the new one's still pending", h.seek(0) == ENAGA_FILE_BUSY);
+    run_files(1);
+    t.check("until it ends", fresh.result == 4 && h.seek(0) == ENAGA_FILE_OK);
+    h.close();
     remove_card();
     t.check("a removed card", files::read_all("/SAMPLES/KICK.TXT", buffer, sizeof buffer) == ENAGA_FILE_NO_CARD);
     insert_card();

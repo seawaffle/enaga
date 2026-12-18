@@ -2,7 +2,7 @@
 // runs. On a unit; the emulator's card has no real timing, so there it only shows the app works.
 //
 // 1. PREP: 16 files of 32 s of 16-bit stereo (6,144,000 bytes each, 98 MB in all) in the app's own folder,
-//    data_folder() (/ENAGA/DATA/CARDCAP when installed, /ENAGA/DATA/APP when sent from RAM), F00.WAV to
+//    data_folder() (/ENAGA/DATA/CARDCAP when installed, /ENAGA/DATA/TRY/<name> when sent from RAM), F00.WAV to
 //    F15.WAV, written 64 KiB at a time; files already there at that size are kept. Each starts with a WAV header
 //    (16-bit stereo at 44.1 kHz) in its first 44 bytes, for the runs through wav::StreamPlayer; the raw runs read
 //    it as data, which they don't look at.

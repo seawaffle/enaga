@@ -6,10 +6,10 @@ file for each, but Enaga has only run on a SmplTrek so far (below, "Installing")
 is a whole instrument written in C++: Enaga starts it from the SD card, hands it the pads, keys, encoders,
 display and a real-time audio callback, and recovers cleanly if it crashes.
 
-**Status: early development.** Enaga runs on a SmplTrek: the kernel, audio engine, display, keys, pads, SD
-card, the synth example and the Enaga menu with app switching have all run on a unit (four sessions so far,
-docs/hardware.md "Checks on a unit"); everything is also tested on an emulator. The app interface
-(`include/enaga/abi.h`) is provisional until 1.0.
+**Status: 1.0 released.** Enaga runs on a SmplTrek: the kernel, audio engine, display, keys, pads, SD card,
+USB and the Enaga menu with app switching have all run on units, in 34 sessions so far (docs/hardware.md "Checks
+on a unit"), and everything is also tested on an emulator. The app interface (`include/enaga/abi.h`) is stable
+from 1.0: apps built for it keep running on every 1.x (below, "Installing").
 The site, [seawaffle.github.io/enaga](https://seawaffle.github.io/enaga/), has the guide for users, apps to
 install from the browser, and the unit's screen and controls over USB (its source is in `website/`).
 The app interface is documented in [docs/api.md](docs/api.md); the design and plan are in

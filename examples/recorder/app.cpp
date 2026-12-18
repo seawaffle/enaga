@@ -99,10 +99,14 @@ private:
         format.encoding = format_ == 2 ? enaga::wav::floating : enaga::wav::pcm;
         format.bits = kBits[format_];
         enaga::files::Info info;
-        do {                                          // the first free TAKEnnn.WAV
+        bool free = false;
+        if (take_ > 999) take_ = 1;                   // all used last time: look again, some may be gone
+        while (!free && take_ <= 999) {               // the first free TAKEnnn.WAV; never one that's there
             path_.clear();
             path_.add("/RECORD/TAKE").number(int(take_++), 3, '0').add(".WAV");
-        } while (take_ <= 999 && enaga::files::info(path_, info) == ENAGA_FILE_OK);
+            free = enaga::files::info(path_, info) != ENAGA_FILE_OK;
+        }
+        if (!free) { notice_.show("ALL 999 TAKES USED"); return; }
         int32_t r = writer_.create(path_, format, ring_, kRingBytes);
         if (r != ENAGA_FILE_OK) { notice_.show(enaga::files::error_name(r)); return; }
         path_.copy_to(name_, sizeof name_);

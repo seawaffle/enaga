@@ -41,6 +41,7 @@ class Emulated(unittest.TestCase):
             self.addCleanup(folder.cleanup)
             files["/ENAGA/SETTINGS.TXT"] = Path(folder.name) / "SETTINGS.TXT"
             files["/ENAGA/SETTINGS.TXT"].write_text(self.SETTINGS)
+        files.update(getattr(self, "extra", {}))
         self.emu = Emulation(HERE / "apps" / self.APP, card_files=files)
         self.addCleanup(self.emu.close)
         self.assertIsNone(self.emu.run(BOOT)["error"])
@@ -369,6 +370,7 @@ class SendApps(Emulated):
         self.assertEqual(self.client.send_app(package, folder="TONE2"), "APP RUNNING")
         self.assertEqual(self.emu.card_file("/ENAGA/APPS/TONE2/APP.ENA"), package)
         self.assertIsNone(self.emu.card_file("/ENAGA/APPS/TONE2/APP.NEW"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/APPS/TONE2/APP.OLD"))
         self.assertEqual(self.emu.text("app_folder", 32), "TONE2")           # started from the card, as the menu does
         self.transport.run_ms(2100)
         self.assertEqual(self.emu.card_file("/ENAGA/LAST.TXT"), b"TONE2\nRUNNING\n")
@@ -416,6 +418,16 @@ class SendApps(Emulated):
         self.transport.run_ms(500)
         self.assertEqual(self.emu.card_file(f"/ENAGA/DATA/{folder}/STOP.TXT"), b"STOPPED")
 
+    def test_data_folder_from_ram(self):
+        """An app run from memory saves in /ENAGA/DATA/TRY/<its name>: never in an installed app's folder, nor a
+        folder every such app shares (the review of 2026-12-17: /ENAGA/DATA/APP was every one's)."""
+        self.assertEqual(self.client.send_app(self.package("battery", "BATTERY")), "APP RUNNING")
+        self.assertEqual(self.client.send_app(self.package()), "APP RUNNING")      # stops it: it saves STOP.TXT
+        self.transport.run_ms(500)
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/TRY/BATTERY/STOP.TXT"), b"STOPPED")
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/BATTERY/STOP.TXT"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/APP/STOP.TXT"))
+
     def test_the_apps_installed(self):
         """APPS (protocol 9): each installed folder with its package's name and payload CRC, which the Apps page
         compares with its own build's to say an app has a newer one."""
@@ -458,6 +470,28 @@ class SendApps(Emulated):
 
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class CutShortInstall(Emulated):
+    """An install cut short by a power cut between its renames leaves APP.OLD and no APP.ENA: the old package goes
+    back as soon as the apps are looked at (the menu, APPS) or the app is started (the review of 2026-12-17: the
+    old APP.ENA was removed first, so a cut there lost the app)."""
+    def setUp(self):
+        self.package = build_app.build(ENAGA / "examples" / "tone", paths.BUILD / "apps" / "sent-tone", "TONE")["package"]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        (Path(folder.name) / "APP.OLD").write_bytes(self.package)
+        (Path(folder.name) / "APP.NEW").write_bytes(self.package[:100])     # the new one, half written
+        self.extra = {"/ENAGA/APPS/TONE/APP.OLD": Path(folder.name) / "APP.OLD",
+                      "/ENAGA/APPS/TONE/APP.NEW": Path(folder.name) / "APP.NEW"}
+        super().setUp()
+
+    def test_the_old_package_comes_back(self):
+        apps = {a["folder"]: a for a in self.client.apps()}
+        self.assertEqual(apps["TONE"]["name"], "TONE")
+        self.assertEqual(self.emu.card_file("/ENAGA/APPS/TONE/APP.ENA"), self.package)
+        self.assertIsNone(self.emu.card_file("/ENAGA/APPS/TONE/APP.OLD"))
+
+
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class DataFiles(Emulated):
     """Data files from the computer (FILE_INFO, FILE_BEGIN, FILE_DATA, FILE_END; firmware/kernel/card_files.c): only
     under /ENAGA/DATA/<folder>/, whole or not at all."""
@@ -468,11 +502,20 @@ class DataFiles(Emulated):
         self.client.send_file(data, "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")
         self.assertEqual(self.client.file_info("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), (True, len(data)))
         self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), data)
-        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav.NEW"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/RECEIVE.NEW"))
         self.client.send_file(b"new", "/ENAGA/DATA/DRUMS/KITS/Kick 1.wav")    # sent again: replaced
         self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KITS/Kick 1.wav"), b"new")
         self.client.send_file(b"", "/ENAGA/DATA/DRUMS/EMPTY.TXT")
         self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/EMPTY.TXT"), b"")
+        self.assertIsNone(self.emu.card_file("/ENAGA/RECEIVE.OLD"))
+
+    def test_a_file_named_like_the_temporary_one_is_kept(self):
+        """KIT.BIN.NEW is a file like any other: sending KIT.BIN leaves it (the review of 2026-12-17: it was taken
+        for the temporary file and lost)."""
+        self.client.send_file(b"mine", "/ENAGA/DATA/DRUMS/KIT.BIN.NEW")
+        self.client.send_file(b"kit", "/ENAGA/DATA/DRUMS/KIT.BIN")
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KIT.BIN.NEW"), b"mine")
+        self.assertEqual(self.emu.card_file("/ENAGA/DATA/DRUMS/KIT.BIN"), b"kit")
 
     def test_only_under_the_data_folder(self):
         for path in ("/ENAGA/APPS/X/APP.ENA", "/ENAGA/DATA/drums/A", "/ENAGA/DATA/DRUMS/../APPS/A", "/ENAGA/DATA/DRUMS",
@@ -496,7 +539,7 @@ class DataFiles(Emulated):
         with self.assertRaisesRegex(RuntimeError, "FILE CRC ERROR"):
             self.client.answer(usb_debug.FILE_END, lambda got: got)
         self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN"))
-        self.assertIsNone(self.emu.card_file("/ENAGA/DATA/DRUMS/BAD.BIN.NEW"))
+        self.assertIsNone(self.emu.card_file("/ENAGA/RECEIVE.NEW"))
 
     def test_the_running_app_stops_first(self):
         self.assertEqual(dict(line.split(" ", 1) for line in self.client.status() if " " in line)["APP_STATUS"],

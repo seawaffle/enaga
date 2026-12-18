@@ -661,7 +661,8 @@ size_t run_files(size_t max) {
         Request r = std::move(g_requests.front());
         g_requests.pop_front();
         int32_t result = run(r);
-        if (r.handle >= 0 && handle(r.handle)) handle(r.handle)->pending--;
+        if (!r.cancelled && r.handle >= 0 && handle(r.handle)) handle(r.handle)->pending--;   // a cancelled one's
+                                                 // handle may be another file's now (as files.c finish())
         if (r.done) r.done(r.user, result);
         done++;
     }

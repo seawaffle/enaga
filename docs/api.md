@@ -9,7 +9,7 @@ In the repository, `tests/test_api_docs.py` fails when a public name in `include
 |---|---|
 | `<enaga/app.hpp>` | `enaga::App`, `ENAGA_APP`, `enaga::Canvas`, LEDs, `enaga::system`, `log`, `ms`, `fatal` |
 | `<enaga/files.hpp>` | `enaga::files`: whole files, background reads and writes, folders, `File`, `Stream` |
-| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers; `Writer`, a recording; `Loader`, a whole file into a `dsp::Sample` in the background; `StreamPlayer`, a file of any length played from the card |
+| `<enaga/wav.hpp>` | `enaga::wav`: WAV headers; `Writer`, a recording; `Loader`, a whole file into a `dsp::Sample` in the background; `StreamPlayer`, a file of any length (to a WAV's 4 GiB) played from the card |
 | `<enaga/queue.hpp>` | `enaga::Queue`: events from one context to the other |
 | `<enaga/settings.hpp>` | `enaga::Settings`: an app's own key/value settings |
 | `<enaga/midi.hpp>`, `<enaga/clock.hpp>` | `enaga::midi`: sending MIDI; `enaga::clock`: tempo, transport, ticks |
@@ -515,7 +515,8 @@ In `<enaga/files.hpp>`, namespace `enaga::files`. **Main context only.**
 **Paths** are absolute, UTF-8, up to `ENAGA_FILE_PATH_MAX` (255) bytes: `/SAMPLES/Kick 01.wav`. Long names, FAT
 and exFAT cards; names compare without regard to case. `.`, `..` and empty parts are refused.
 
-**Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`), and the shared
+**Where an app may write:** its own folder, `data_folder()` (`/ENAGA/DATA/<package name>`; for an app run from memory,
+sent over USB, `/ENAGA/DATA/TRY/<its name>`), and the shared
 `/SAMPLES` and `/RECORD`. It may read anywhere. Folders are created as needed, these three included, and
 `make_folder` may make one of the three itself; anything else outside them is `ENAGA_FILE_DENIED`.
 
@@ -553,7 +554,7 @@ They are what `init()` and `stop()` should use.
 | `remove(path)` | a file, or an empty folder |
 | `rename(from, to)` | renames or moves a file or folder, making the folders above `to`. Both must be where the app may write. Nothing is replaced: `ENAGA_FILE_EXISTS` when `to` is there already. `ENAGA_FILE_BUSY` while it's open, `ENAGA_FILE_BAD_PATH` for a folder into itself |
 | `make_folder(path)` | a folder and its parents; `ENAGA_FILE_OK` if it exists |
-| `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`) |
+| `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`); for an app run from memory, `/ENAGA/DATA/TRY/<its name>` |
 
 `Info` is `enaga_file_info_t`: `name` (UTF-8, no folder part), `size` (bytes; 4 GiB or more reads as
 0xFFFFFFFF), `flags`.
@@ -626,7 +627,7 @@ context per stream.
 | `read(out, bytes)` | in `audio`: the bytes copied; fewer is an underrun, or the end of the file |
 | `write(data, bytes)` | in `audio`: the bytes taken; fewer is an underrun (the ring was full) |
 | `status()` | a `Status` (`enaga_stream_status_t`): `state`, `position` (bytes read or written so far), `buffered` (bytes in the ring), `underruns` |
-| `close(header = nullptr, header_bytes = 0)` | a recording is written out to the end, then `header` over the file's first bytes; this waits for the card |
+| `close(header = nullptr, header_bytes = 0)` | a recording is written out to the end, then `header` over the file's first bytes; this waits for the card. If the card filled, the header is still written and the result is `ENAGA_FILE_FULL`: the file holds `position - buffered` bytes after the reserve, as `status()` said before closing |
 | `is_open()` | whether it is open |
 
 `state` is `ENAGA_STREAM_FILLING` (playback, not yet full), `ENAGA_STREAM_RUNNING`, `ENAGA_STREAM_ENDED`
@@ -658,14 +659,15 @@ rounds misaligned word accesses down).
 | `header(out, format, data_bytes)` | writes the 44-byte header of a file holding `data_bytes` of samples |
 
 Recording a WAV by hand: `create(path, 44, ...)`, write samples, then `wav::header(head, format,
-status().position)` and `close(head, 44)`. **`wav::Writer`** does all of that, and the converting:
+status().position)` and `close(head, 44)` (if `status().state` is negative, `position - buffered`: what reached
+the card). **`wav::Writer`** does all of that, and the converting:
 
 | Member | Does |
 |---|---|
 | `create(path, format, ring, ring_bytes)` | a new file (an existing one is replaced) recording in `format` (`data_offset` and `data_bytes` ignored): `ENAGA_FILE_OK`, an `ENAGA_FILE_*` error, or `not_wav` for a format `parse` would not read back, or frames wider than `max_frame_bytes` (128: 32 channels of 32 bits). Main context |
 | `write(in, frames)` | `frames` frames of `format().channels` interleaved floats, ±1 full scale (`audio`'s `in` or `out` as they are, for stereo), converted to the file's format by `enaga_float_to_pcm`: the frames taken |
 | `write_bytes(data, bytes)` | whole frames already in the file's format: the frames taken |
-| `close()` | writes out what is left, then the header with the final size; waits for the card. `ENAGA_FILE_OK` also when nothing is open. Main context |
+| `close()` | writes out what is left, then the header with the final size; waits for the card. `ENAGA_FILE_OK` also when nothing is open. If the card filled, the file keeps what reached it, with a header saying so, and the result is `ENAGA_FILE_FULL`. Main context |
 | `frames()`, `frames_lost()` | frames written so far, and frames dropped because the ring was full |
 | `is_open()`, `format()`, `status()` | as a stream's; `status().state` turns negative if the card fills or fails |
 
@@ -716,7 +718,8 @@ The sample data may start up to 1 MiB into the file (past long chunks of other k
 member of the app does: requests pending when `stop()` returns are dropped without their callbacks. Memory: float
 takes 192 KiB a second of 48 kHz stereo, so the heap holds about ten minutes.
 
-**`wav::StreamPlayer`** plays a WAV file of any length from the card in `audio`, at any rate and pitch, through a
+**`wav::StreamPlayer`** plays a WAV file of any length (up to a WAV's 4 GiB: past 2 GiB, where `size()` stops, it
+goes by the header's size) from the card in `audio`, at any rate and pitch, through a
 stream: a backing track, a song, a long field recording. It takes any format `parse` knows (a file with more than
 two channels plays its first two), reads the header itself, and converts the rate with `SamplePlayer`'s
 interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz, and any file plays at a pitch.
