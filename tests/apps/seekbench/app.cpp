@@ -4,8 +4,9 @@
 // Lines start "B12 ", the log keeping 39 characters a line; "B12 done" at the end.
 //   1. "B12 SEEK <n> RDY <total ms> <max ms> GAP <ms>": n seeks of one stream (64 KiB ring, F00) to scattered offsets,
 //      each from Stream::seek to ready(); GAP the longest time between two update() calls meanwhile.
-//   2. "B12 REOPEN <n> OPEN <total> <max> RDY <total> <max> GAP <ms>": the same moves the old way, closing the stream
-//      and opening it at the offset: OPEN the time inside open() (which holds the main loop), RDY to ready().
+//   2. "B12 OPEN <total ms> <max ms>", then "B12 REOPEN <n> RDY <total> <max> GAP <ms>": the same moves the old way,
+//      closing the stream and opening it at the offset: OPEN the time inside open() (which holds the main loop), RDY
+//      to ready(). (Times are totals over the n moves, then the longest.)
 //   3. "B12 BUSY <n> RDY <total> <max> UND <underruns> GAP <ms>": as 1 while eight more streams play F01-F08 (64 KiB
 //      rings, read in audio() at 16-bit stereo's rate): their underruns over the seeks.
 //   4. "B12 SAVE <ms> UND <underruns> GAP <ms>": a 4 MiB files::save into the app's folder while the eight play (an
@@ -185,15 +186,18 @@ private:
 
     void line(const char *name) {
         char text[64] = "B12 ";
-        int k = word(text, 4, name);
-        text[k++] = ' ';
-        k = put(text, k, kSeeks);
-        if (reopen_) {
-            k = word(text, k, " OPEN ");
+        int k;
+        if (reopen_) {                                       // a line of its own: the log keeps 39 characters
+            k = word(text, 4, "OPEN ");
             k = put(text, k, open_total_);
             text[k++] = ' ';
             k = put(text, k, open_max_);
+            text[k] = 0;
+            enaga::log(text);
         }
+        k = word(text, 4, name);
+        text[k++] = ' ';
+        k = put(text, k, kSeeks);
         k = word(text, k, " RDY ");
         k = put(text, k, total_);
         text[k++] = ' ';

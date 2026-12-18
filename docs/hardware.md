@@ -911,6 +911,7 @@ and `synth`, and look at the screenshots.
     (`K2x16`, `K4x24`) well under session 35's 126 to 365 ms, with no more underruns or frames lost; B12 (seeks) with
     `UND 0` on `BUSY` and `SAVE`; B4 no worse than before; `CARD_PAUSES` in STATUS growing during card work.
     The card's free space (`unit_test.py`'s `card_space`, STATUS `CARD_SPACE`): within a cluster or so of what the
-    computer shows for the card, and `COUNT_MS` after a mount short enough not to delay an app's start.
+    computer shows for the card, and `COUNT_MS` after a mount short enough not to delay an app's start. **Done** in
+    unit session 36 (2026-12-18, build `c9977b6`): `GAP` 3 to 7 ms; free space exact on FAT32 (exFAT not tried).
 
 Afterwards the official update restores the unit ("Installing and recovery").

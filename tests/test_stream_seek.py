@@ -85,10 +85,12 @@ class SeekBenchmark(unittest.TestCase):
                 if "B12 done" in log:
                     break
         lines = [line for line in log if line.startswith("B12 ")]
-        self.assertEqual([line.split()[1] for line in lines], ["start", "ready", "SEEK", "REOPEN", "BUSY", "SAVE", "done"], lines)
+        self.assertEqual([line.split()[1] for line in lines], ["start", "ready", "SEEK", "OPEN", "REOPEN", "BUSY", "SAVE", "done"], lines)
         fields = {line.split()[1]: line.split() for line in lines}
         self.assertEqual(fields["SEEK"][2], "40")
-        self.assertEqual(fields["REOPEN"][3], "OPEN")
+        self.assertEqual(len(fields["OPEN"]), 4)
+        self.assertEqual(fields["REOPEN"][-2], "GAP")
+        self.assertTrue(all(len(line) <= 39 for line in lines), lines)   # what the log keeps
         self.assertEqual(fields["BUSY"][fields["BUSY"].index("UND") + 1], "0")
         self.assertEqual(fields["SAVE"][fields["SAVE"].index("UND") + 1], "0")
 
