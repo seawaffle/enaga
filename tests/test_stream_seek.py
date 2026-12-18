@@ -72,5 +72,26 @@ class StreamSeek(unittest.TestCase):
             self.assertEqual({k: int(v) for k, v in results.items()}, EXPECTED)
 
 
+@unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
+class SeekBenchmark(unittest.TestCase):
+    def test_b12_runs_through_on_the_emulator(self):
+        """Benchmark B12's app (tests/apps/seekbench) end to end: it makes its files, then each line comes, the playing
+        streams lose nothing, and the reopen phase's OPEN time is there. (The emulator's card has no real timing.)"""
+        from emulate import Emulation
+        with Emulation(HERE / "apps" / "seekbench", "SEEKBENCH", card_mib=128) as emu:
+            for _ in range(200):                                        # up to 100 s
+                self.assertIsNone(emu.run(500 * MS)["error"])
+                log = emu.report()["log"]
+                if "B12 done" in log:
+                    break
+        lines = [line for line in log if line.startswith("B12 ")]
+        self.assertEqual([line.split()[1] for line in lines], ["start", "ready", "SEEK", "REOPEN", "BUSY", "SAVE", "done"], lines)
+        fields = {line.split()[1]: line.split() for line in lines}
+        self.assertEqual(fields["SEEK"][2], "40")
+        self.assertEqual(fields["REOPEN"][3], "OPEN")
+        self.assertEqual(fields["BUSY"][fields["BUSY"].index("UND") + 1], "0")
+        self.assertEqual(fields["SAVE"][fields["SAVE"].index("UND") + 1], "0")
+
+
 if __name__ == "__main__":
     unittest.main()

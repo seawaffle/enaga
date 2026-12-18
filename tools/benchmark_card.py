@@ -4,9 +4,11 @@
     python3 -B tools/benchmark_card.py
 
 packages/   BENCH, BENCHG (tests/apps/bench, the library by cl6x / by GCC), CAPACITY, CAPACG (tests/apps/capacity,
-            the same two ways), CARDCAP (tests/apps/cardcap), CARDLOAD (tests/apps/cardload), MEMCOST (tests/apps/memcost),
-            BASICS (tests/apps/basics), USBHOST (tests/apps/usbhost; started on its own, not by a script)
-benchmark/  the scripts (tests/unit/benchmark): b1_library, b3_workload, b4_card, b6_memory, b8_card_load, b9_basics
+            the same two ways), CARDCAP (tests/apps/cardcap), CARDLOAD (tests/apps/cardload), SEEKBENCH
+            (tests/apps/seekbench), MEMCOST (tests/apps/memcost), BASICS (tests/apps/basics), USBHOST (tests/apps/usbhost;
+            started on its own, not by a script)
+benchmark/  the scripts (tests/unit/benchmark): b1_library, b3_workload, b4_card, b6_memory, b8_card_load, b9_basics,
+            b12_seek
 unit_test.py, usb_debug.py   to run them: python unit_test.py --scripts benchmark --packages packages
 elf/        each package's app.elf, for `usb_debug.py profile --app`
 
@@ -25,7 +27,8 @@ import paths  # noqa: E402
 OUT = paths.BUILD / "benchmark"
 APPS = {"BENCH": ("bench", True), "BENCHG": ("bench", False), "CAPACITY": ("capacity", True),
         "CAPACG": ("capacity", False), "CARDCAP": ("cardcap", True), "CARDLOAD": ("cardload", True),
-        "MEMCOST": ("memcost", True), "BASICS": ("basics", True), "USBHOST": ("usbhost", True)}
+        "MEMCOST": ("memcost", True), "BASICS": ("basics", True), "USBHOST": ("usbhost", True),
+        "SEEKBENCH": ("seekbench", True)}
 
 
 def main():

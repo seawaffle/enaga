@@ -143,6 +143,22 @@ with like.
 **Result:** a target. B3's load against the stock engine's says whether an Enaga app can do what the stock
 firmware does in the same time.
 
+### B12. Seeks (Enaga 1.1)
+
+tests/apps/seekbench, tests/unit/benchmark/b12_seek.py. Nine 6 MB files of its own (written the first time, then
+kept), then 40 moves to scattered places in one, each timed from the call to `ready()` (64 KiB ring):
+- **SEEK:** by `Stream::seek`;
+- **REOPEN:** by closing the stream and opening it at the place, as apps did before 1.1; OPEN is the time spent
+  inside `open`, which holds the main loop;
+- **BUSY:** by `seek` while eight more streams play, and their underruns;
+- **SAVE:** a 4 MiB `files::save` while the eight play, and their underruns (streams are topped up between its
+  pieces from 1.1).
+
+Each line has GAP, the longest wait between two `update` calls meanwhile.
+
+**Result:** what a seek costs on a real card, how much of the old way's wait was the main loop's, and whether
+playing streams survive seeks and saves.
+
 ## Order and effort
 
 1. **Emulator, no unit:**
