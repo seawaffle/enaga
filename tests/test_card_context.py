@@ -90,5 +90,34 @@ class StreamsDuringASave(unittest.TestCase):
             self.assertGreater(took, 20)              # long enough to drain the ring (21 ms) without the top-ups
             self.assertEqual(underruns, 0, line)
 
+
+@needs
+class DroppedOnTheCardsStack(unittest.TestCase):
+    def test_an_app_hung_in_audio_over_the_cards_round_leaves_the_card_working(self):
+        """tests/apps/cardhang: an app hangs in audio() while sixteen streams keep the card's rounds busy, at several
+        moments, until the watchdog's drop has come over the card's own stack (card_discard): each time the app is
+        dropped as hung, and the file service remounts the card, so a round abandoned in the middle of its FatFs
+        call and its SD command leaves nothing stuck."""
+        import emulate
+        long = bytes((i * 7) & 255 for i in range(4 << 20))
+        discarded = 0
+        for after in range(200, 260, 3):
+            files = {"/SAMPLES/LONG.RAW": long, "/ENAGA/DATA/CARDHANG/HANG.TXT": str(after).encode()}
+            with emulate.Emulation(HERE / "apps" / "cardhang", "CARDHANG", card_files=files, card_mib=16) as emu:
+                for _ in range(60):
+                    self.assertIsNone(emu.run(50 * 372_000)["error"])
+                    if "APP HUNG IN AUDIO" in emu.report()["log"]:
+                        break
+                log = emu.report()["log"]
+                self.assertIn("CARDHANG PLAYING", log)
+                self.assertIn("APP HUNG IN AUDIO", log, log)
+                self.assertIsNone(emu.run(300 * 372_000)["error"])      # the file service resets and remounts
+                self.assertEqual(emu.word("mounted"), 1, f"hang after {after} ms: the card did not mount again")
+                self.assertEqual(emu.word("card_executing"), 0)
+                discarded += emu.word("card_discards")
+            if discarded:
+                break
+        self.assertGreater(discarded, 0, "the drop never came over the card's stack")
+
 if __name__ == "__main__":
     unittest.main()

@@ -93,8 +93,11 @@ void card_quiesce(void)
     quiescing = 0;
 }
 
+u32 card_discards;                           /* rounds abandoned so (tests/test_card_context.py) */
+
 void card_discard(void)                      /* apps_drop while the card context ran: the round and its stack forgotten */
 {
+    card_discards++;
     started = mid = quiescing = 0;
     card_executing = 0;
 }
