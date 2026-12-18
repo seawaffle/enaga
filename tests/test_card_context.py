@@ -69,5 +69,25 @@ PausingStreams = needs(pausing(test_streams.Streams))
 PausingStreamPlayer = needs(pausing(test_stream_player.StreamPlayerEmulated))
 PausingSampler = needs(pausing(test_sampler.Sampler))
 
+
+@needs
+class StreamsDuringASave(unittest.TestCase):
+    def test_a_stream_keeps_playing_through_a_large_save(self):
+        """tests/apps/savefeed: a 2 MiB files::save (an immediate call, holding the main loop) while a stream plays
+        through a 4 KiB ring: Enaga tops the stream up between the save's pieces, so it never runs dry."""
+        from emulate import Emulation
+        long = bytes((i * 7) & 255 for i in range(4 << 20))
+        with Emulation(HERE / "apps" / "savefeed", "SAVEFEED", card_files={"/SAMPLES/LONG.RAW": long}, card_mib=16) as emu:
+            line = None
+            for _ in range(80):
+                self.assertIsNone(emu.run(100 * 372_000)["error"])
+                line = next((entry for entry in emu.report()["log"] if entry.startswith("SAVEFEED ")), None)
+                if line:
+                    break
+            self.assertIsNotNone(line, emu.report()["log"])
+            underruns, took = map(int, line.split()[1:])
+            self.assertGreater(took, 20)              # long enough to drain the ring (21 ms) without the top-ups
+            self.assertEqual(underruns, 0, line)
+
 if __name__ == "__main__":
     unittest.main()

@@ -710,6 +710,16 @@ int32_t files_make_folder(const char *path)
     return f == FR_EXIST ? ENAGA_FILE_OK : map(f);
 }
 
+static int stream_service(void);
+
+/* Between the pieces of an immediate call's large file (it holds the main loop): streams running low topped up,
+ * for up to a slice, so a large save or read doesn't leave them to run dry. The card's round has ended (immediate). */
+static void feed_streams(void)
+{
+    u32 start = tsc_read();
+    while (files_streams_low() && tsc_read() - start < FILES_SLICE_MS * TICKS_PER_MS && stream_service()) {}
+}
+
 int32_t files_read_all(const char *path, void *buffer, uint32_t max)
 {
     static FIL fil;
@@ -726,6 +736,7 @@ int32_t files_read_all(const char *path, void *buffer, uint32_t max)
         if ((f = f_read(&fil, (u8 *)buffer + done, want, &got)) != FR_OK) { f_close(&fil); return map(f); }
         done += got;
         watchdog_feed_card();
+        feed_streams();
         if (got < want) break;
     }
     f_close(&fil);
@@ -752,6 +763,7 @@ int32_t files_save(const char *path, const void *data, uint32_t bytes)
         f = f_write(&fil, (const u8 *)data + done, want, &put);
         done += put;
         watchdog_feed_card();
+        feed_streams();
         if (f != FR_OK || put < want) {
             f_close(&fil);
             f_unlink(tmp);
@@ -1025,7 +1037,7 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
     s->used = 0;                              /* first: the audio side stops looking */
     if (!mounted || s->error == ENAGA_FILE_NO_CARD) return ENAGA_FILE_NO_CARD;
     if (s->writing) {
-        while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed_card(); }
+        while (!s->error && s->in != s->out) { stream_step(s, 1); watchdog_feed_card(); feed_streams(); }
         /* A full card still gets the header: it goes over the reserved bytes, so needs no room, and the file
          * holds what was written before the card filled (wav::Writer counts only that in it). */
         if ((!s->error || s->error == ENAGA_FILE_FULL) && header && header_bytes) {

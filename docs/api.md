@@ -543,7 +543,8 @@ sent over USB, `/ENAGA/DATA/TRY/<its name>`), and the shared
 ### Immediate calls
 
 These finish before they return, stalling the main loop (never audio) meanwhile: milliseconds for small files,
-and at most about 5 s of card work in one callback before the watchdog stops the app ("Limits").
+and at most about 5 s of card work in one callback before the watchdog stops the app ("Limits"). Streams are kept
+topped up between a large `read_all` or `save`'s pieces (from Enaga 1.1), so they play on through it.
 They are what `init()` and `stop()` should use.
 
 | Function | Does |

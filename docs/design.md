@@ -5151,6 +5151,10 @@ the main loop for one slice a pass, however slow it is. STATUS `CARD_PAUSES` cou
   empty for longer, since a paused write or read hasn't moved its counters yet. `wav::Writer::close` met that:
   with the ring still full at close, a frame cut short there is now counted lost (it was counted written, one more
   than the header's size).
+- **Streams during an immediate call.** A large `files::save` or `read_all` still holds the main loop (it is the
+  app's own call), but between its 8 KiB pieces, streams running low are topped up for up to a slice
+  (`feed_streams`), and a recording's flush at close does the same for the others. `tests/apps/savefeed`: a 2 MiB
+  save beside a stream through a 4 KiB ring, 68 underruns before, none now.
 - **Tests.** The emulator's card answers at once, so `tests/test_card_context.py` runs the file, stream, player and
   sampler tests with `card_test_pause` set, giving way at every wait. The timing itself needs a unit: B8's `GAP` and
   `LAG`.
