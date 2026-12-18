@@ -330,5 +330,11 @@ void fail_card(int32_t error);
 // Streams play from and record to the card at once; starved, every read or write moves nothing and counts an
 // underrun, as a ring run dry or full would.
 void starve_streams(bool starve);
+// The card's space (files::space): 32 GiB (card_size, in KiB), free what its files leave (each rounded up to a KiB),
+// or exactly what card_free() says until card_free(-1); 0 while fail_card(ENAGA_FILE_FULL). card_counting(true)
+// makes it answer ENAGA_FILE_BUSY, as Enaga does while it counts.
+void card_size(uint32_t total_kib);
+void card_free(int64_t free_kib);
+void card_counting(bool counting);
 
 }  // namespace enaga::testing

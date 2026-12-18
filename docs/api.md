@@ -555,6 +555,7 @@ They are what `init()` and `stop()` should use.
 | `remove(path)` | a file, or an empty folder |
 | `rename(from, to)` | renames or moves a file or folder, making the folders above `to`. Both must be where the app may write. Nothing is replaced: `ENAGA_FILE_EXISTS` when `to` is there already. `ENAGA_FILE_BUSY` while it's open, `ENAGA_FILE_BAD_PATH` for a folder into itself |
 | `make_folder(path)` | a folder and its parents; `ENAGA_FILE_OK` if it exists |
+| `space(free_kib, total_kib)` | the card's free space and its size, in KiB (Enaga 1.1). Costs nothing (FatFs keeps the count of free clusters as files grow and go, a recording's included), so ask as often as a screen needs: 288,000 bytes a second, 24-bit stereo at 48 kHz, is `free_kib * 1024 / 288000` seconds. `ENAGA_FILE_BUSY` while Enaga is still counting: after a card is mounted, on exFAT or a FAT32 card without a trusted count, it counts as soon as no stream is open, usually before the app starts. `ENAGA_FILE_NO_CARD` |
 | `data_folder()` | the app's own folder, `/ENAGA/DATA/<package name>` (no trailing `/`); for an app run from memory, `/ENAGA/DATA/TRY/<its name>` |
 
 `Info` is `enaga_file_info_t`: `name` (UTF-8, no folder part), `size` (bytes; 4 GiB or more reads as
@@ -1987,6 +1988,9 @@ so return it from `main`. Each check returns whether it passed.
 - **Failures:** `fail_card(error)` makes every call and request fail with that error (`ENAGA_FILE_CARD_ERROR`,
   `ENAGA_FILE_FULL`, ...), and streams report it as their state, until `fail_card(0)`. Streams move bytes at once;
   `starve_streams(true)` makes every read and write move nothing and count an underrun, as a ring run dry or full.
+- **Space:** `files::space` gives a 32 GiB card less its files (each rounded up to a KiB), 0 free while
+  `fail_card(ENAGA_FILE_FULL)`; `card_size(total_kib)` and `card_free(free_kib)` set it (`card_free(-1)` goes back to
+  counting the files), and `card_counting(true)` makes it answer `ENAGA_FILE_BUSY`.
 - The lights, speaker, input and menu do nothing.
 - Text draws nothing, though `draw()` can run and its other pixels can be read.
 
@@ -2037,6 +2041,7 @@ and the functions the C++ layer wraps:
 | `led(led, red, green, blue)` | `pad_led`, `step_led`, `button_led`, `vol_led`, `mic_led`, `value_led` |
 | `file_open`, `file_close`, `file_size`, `file_seek`, `file_read`, `file_write` | `files::File` |
 | `file_info`, `file_remove`, `file_rename`, `file_make_folder`, `file_read_all`, `file_save`, `file_data_folder` | `files::info`, `remove`, `rename`, `make_folder`, `read_all`, `save`, `data_folder` |
+| `card_space(free_kib, total_kib)` (Enaga 1.1) | `files::space` |
 | `file_load`, `file_list` | `files::load`, `list` |
 | `stream_open`, `stream_create`, `stream_read`, `stream_write`, `stream_status`, `stream_close`, `stream_seek` (Enaga 1.1) | `files::Stream` |
 | `open_menu`, `set_busy`, `speaker`, `headphones`, `device`, `input`, `input_gain(half_db)`, `frame_rate(fps)`, `battery` | `enaga::system::` the same names |

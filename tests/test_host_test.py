@@ -192,6 +192,28 @@ int main() {
     insert_card();
     t.check("put back, its files are there", files::read_all("/SAMPLES/KICK.TXT", buffer, sizeof buffer) == 4);
 
+    // The card's space: 32 GiB less its files, a KiB each at least; a size and a free space the test sets; counting.
+    uint32_t free_kib = 0, total_kib = 0;
+    t.check("space", files::space(free_kib, total_kib) == ENAGA_FILE_OK && total_kib == 32u << 20 &&
+                         free_kib < total_kib && free_kib > total_kib - 64);
+    const uint32_t before = free_kib;
+    files::save("/RECORD/BIG.BIN", std::vector<uint8_t>(10000).data(), 10000);
+    t.check("a file takes its KiB", files::space(free_kib, total_kib) == ENAGA_FILE_OK && free_kib == before - 10);
+    card_size(1000);
+    card_free(5);
+    t.check("as the test says", files::space(free_kib, total_kib) == ENAGA_FILE_OK && free_kib == 5 && total_kib == 1000);
+    card_free(-1);
+    fail_card(ENAGA_FILE_FULL);
+    t.check("a full card", files::space(free_kib, total_kib) == ENAGA_FILE_OK && free_kib == 0);
+    fail_card(0);
+    card_counting(true);
+    t.check("still counting", files::space(free_kib, total_kib) == ENAGA_FILE_BUSY);
+    card_counting(false);
+    card_size(32u << 20);
+    remove_card();
+    t.check("no card, no space", files::space(free_kib, total_kib) == ENAGA_FILE_NO_CARD);
+    insert_card();
+
     // A tick placed on a frame.
     place_tick(7, 33);
     enaga::clock::Tick ticks[4];

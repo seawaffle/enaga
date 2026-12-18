@@ -5177,3 +5177,16 @@ card. Now (`FF_USE_FASTSEEK`):
 - **Tests.** `tests/test_stream_seek.py` (tests/apps/seek): a file whose every word holds its offset, seeks far,
   twice in a row, past the end and back, each read where it should be, no FAT sector read between the first seek and
   the last (10 with the map left out), and `ENAGA_FILE_BAD_HANDLE` for a recording. Also run pausing at every wait.
+
+### The card's free space (2026-12-18)
+
+Asked for by the glitch sampler, to show the recording time left. `card_space` (host table, Enaga 1.1;
+`files::space`) answers from FatFs's own count of free clusters (`fs.free_clst`), which FatFs keeps up to date as
+chains grow and are removed, so the call reads a word and the answer is current to the last cluster a stream took.
+FatFs doesn't always have the count: FAT12/16 and exFAT have none on the card, and FAT32's FSINFO is trusted
+(`FF_FS_NOFSINFO` 0) only when valid. A count then means reading the whole FAT or exFAT's bitmap, seconds on a large
+FAT32 card, so it is never made in the call: `files_mount` asks for it, and the card's context makes it
+(`f_getfree`) in a round with no request waiting and no stream open, since a round making it would hold every
+stream's ring. Until then the call answers `ENAGA_FILE_BUSY` (and asks again). At boot the count is made before
+the app starts. `tests/test_card_space.py`: FAT16, FAT32 and exFAT cards, the count as FatFs on the PC finds it, a
+1 MiB file's clusters taken and given back.
