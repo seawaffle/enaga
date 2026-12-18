@@ -5093,3 +5093,10 @@ reproduced one now has a test that fails without its fix.
 - By reading: `wav::StreamPlayer` stopped at 2 GiB, where `files::size()` caps; past it the header's size is taken
   now (a WAV's 4 GiB). The Apps page called a different CRC a newer build; it says different, and **Replace**. The
   README's status said early development.
+
+### Where a hung app was (2026-12-17)
+
+When the watchdog drops an app (`APP HUNG IN AUDIO`, `APP NOT RESPONDING`, `APP STOP TOO LONG`), the line before
+`FATAL` in the log is now `AT <address>`: the interrupted code's address (IRP), to look up in the app's `.elf`
+(apps are linked at the address they run from). Unit session 33's one `APP HUNG IN AUDIO` left only the reason; if it
+comes again, this says where. `tests/test_e1.py` checks the line for a hang in the callback, in `update` and in `init`.

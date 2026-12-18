@@ -70,6 +70,18 @@ void backstop_stop(void)                      /* any context */
     backstop_running = 0;
 }
 
+static void dropped_at(const char *reason)   /* where the app was when the watchdog came, logged before the reason:
+                                                * "AT <address>", the address to look up in the app's .elf */
+{
+    char text[12] = "AT ";
+    u32 v = irp_read();
+    int i;
+    for (i = 0; i < 8; i++) text[3 + i] = "0123456789ABCDEF"[(v >> (28 - 4 * i)) & 15];
+    text[11] = 0;
+    log_line(text);
+    apps_fatal(reason);
+}
+
 void watchdog_isr(void)
 {
     u32 now = tsc_read();
@@ -80,12 +92,12 @@ void watchdog_isr(void)
         backstop_kicks++;
     }
     if (audio_in_callback && now - audio_callback_start > WATCHDOG_AUDIO_MS * TICKS_PER_MS)
-        apps_fatal("APP HUNG IN AUDIO");
+        dropped_at("APP HUNG IN AUDIO");
     audio_check();
     if (app_stopping && now - app_stop_start > APPS_STOP_MS * TICKS_PER_MS)
-        apps_fatal("APP STOP TOO LONG");
+        dropped_at("APP STOP TOO LONG");
     if (now - fed > WATCHDOG_MAIN_MS * TICKS_PER_MS) {
-        if (app_current || app_busy) apps_fatal("APP NOT RESPONDING");
+        if (app_current || app_busy) dropped_at("APP NOT RESPONDING");
         watchdog_irp = irp_read();
         watchdog_tripped = 1;
         kernel_crash("WATCHDOG");

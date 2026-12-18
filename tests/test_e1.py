@@ -141,7 +141,7 @@ class E1(unittest.TestCase):
             emu.run(40_000_000)
             self.assertTrue(all(v == 0 for v in samples(emu)[-4096:]))
 
-    def crash(self, key, reason, exception=False, wait=60_000_000):
+    def crash(self, key, reason, exception=False, wait=60_000_000, hung=False):
         with Emulation(HERE / "apps" / "crash") as emu:
             self.assertIsNone(emu.run(BOOT)["error"])
             words = samples(emu)[-1024:]
@@ -155,6 +155,9 @@ class E1(unittest.TestCase):
             self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", reason))
             self.assertEqual(report["log"][-2:], ["FATAL", reason])
             self.assert_recovered(emu)
+            if hung:                                                    # where it was: inside the app
+                at = report["log"][-3]
+                self.assertTrue(at.startswith("AT ") and build_app.BASE <= int(at[3:], 16) < build_app.LIMIT, at)
             if exception:                                               # EFR.SXF, PC inside the app window
                 pc = emu.word("crash_pc")
                 self.assertEqual((emu.word("crash_efr"), emu.word("crash_ierr")), (1, 0))
@@ -336,10 +339,10 @@ class E1(unittest.TestCase):
         self.crash(STEP1 + 3, "CPU EXCEPTION", exception=True)
 
     def test_watchdog_drops_an_app_hung_in_main_context(self):
-        self.crash(STEP1 + 4, "APP NOT RESPONDING", wait=1100 * MS)
+        self.crash(STEP1 + 4, "APP NOT RESPONDING", wait=1100 * MS, hung=True)
 
     def test_watchdog_drops_an_app_hung_in_audio_callback(self):
-        self.crash(STEP1 + 5, "APP HUNG IN AUDIO", wait=150 * MS)
+        self.crash(STEP1 + 5, "APP HUNG IN AUDIO", wait=150 * MS, hung=True)
 
     def test_watchdog_drops_an_app_hung_in_init(self):
         with Emulation(HERE / "apps" / "hang") as emu:
@@ -347,7 +350,9 @@ class E1(unittest.TestCase):
             report = emu.report()
             self.assertFalse(report["app_running"])
             self.assertEqual((report["app_status"], report["crash_reason"]), ("APP STOPPED", "APP NOT RESPONDING"))
-            self.assertEqual(report["log"][-3:], ["hang init", "FATAL", "APP NOT RESPONDING"])
+            self.assertEqual(report["log"][-4:][::2], ["hang init", "FATAL"])
+            self.assertEqual(report["log"][-1], "APP NOT RESPONDING")
+            self.assertTrue(report["log"][-3].startswith("AT "), report["log"][-3])
             self.assert_recovered(emu)
 
     def test_the_tick_keeps_restarting_the_backstop(self):
