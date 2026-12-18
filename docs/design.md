@@ -5233,3 +5233,19 @@ while they go on. Short waits run through; since FatFs reads at most a cluster p
 card), a run of short ones could otherwise go on, so 2 ms past the slice (`CARD_OVER_TICKS`) any wait gives way. The
 main loop's wait for the card is then at most about 4 ms plus one transfer. The emulator's card answers at once, so
 only a unit shows the effect: fewer `CARD_PAUSES`, B4's `Ready` back near session 34's, `GAP` still a few ms.
+
+### Loop regions in StreamPlayer (2026-12-18)
+
+A sampler wants a long file looped without loading it, and `Stream::seek` alone leaves a gap at each lap: a seek
+refills a ring in 7 to 20 ms on a unit. So `StreamPlayer::loop` opens a second stream on a ring the app gives, at the
+loop's start, and keeps it there: `fill` limits the playing stream to the loop's end (`left_`, from `read_at_`), and
+when it is used up switches `cur_` to the waiting stream and, in `audio`, sends the one just left back to the start
+for the next lap. The window carries straight on across the join, so the interpolation never sees it. For that,
+`stream_seek` may be called from `audio` (Enaga 1.1, not yet released, so the contract could still be widened): it
+writes `seek_to` and then counts `seek_asked`, and the card's context reads them in that order, so an interrupt
+between its two reads only makes it seek twice. `position()` follows the join (`wrap_at_`, the window index where
+the start begins). Changes from the main context (`loop` again, `unloop`) are asked by a counter and taken up at
+the next `render`, as only `audio` moves `cur_`. tests: tests/host/stream_player.cpp (sample for sample round a
+loop, moved, off, a seek past it), tests/apps/looper on the emulator (every sample of five laps checked in `audio`,
+the loop moved in the middle of one; with the seek refused in `audio` it never comes round), and the same paused
+at every card wait.

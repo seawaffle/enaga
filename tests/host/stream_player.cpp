@@ -10,7 +10,7 @@ using namespace enaga::testing;
 namespace wav = enaga::wav;
 namespace dsp = enaga::dsp;
 
-static uint8_t ring[1 << 14];
+static uint8_t ring[1 << 14], ring2[1 << 14];
 
 // A WAV of `frames` frames: 16-bit, a different value in each sample (a sine and a slower one, so interpolation
 // is checked against something smooth), and a LIST chunk after the data, which must not be played.
@@ -123,6 +123,36 @@ int main() {
     Buffer first_two;
     for (size_t i = 0; i < 300; i++) { first_two.push_back(four[4 * i]); first_two.push_back(four[4 * i + 1]); }
     t.same("plays its first two", slice(play(q, 300, 1.0f), 0, 600), first_two);
+
+    // Loop regions: the frames before the loop once, then the loop over and over, sample for sample; moved while
+    // playing; off; a seek past its end; too short; before the header.
+    Buffer looped = slice(source, 0, 4000);                    // frames 0-1999, then 1000-1999 twice
+    looped.insert(looped.end(), source.begin() + 2000, source.begin() + 4000);
+    looped.insert(looped.end(), source.begin() + 2000, source.begin() + 4000);
+    t.check("a loop", p.seek(0) == 0 && p.loop(1000, 2000, ring2, sizeof ring2) == ENAGA_FILE_OK && p.ready());
+    const uint32_t under = p.underruns();
+    t.same("plays into it, then round it", play(p, 4000, 1.0f), looped);
+    t.check("as taken up", p.looping() && p.loop_start() == 1000 && p.loop_end() == 2000);
+    t.check("its position goes round too", p.position() == 1000 && !p.finished() && p.underruns() == under);
+    t.check("moved while playing", p.loop(500, 1500, nullptr, 0) == ENAGA_FILE_OK);
+    Buffer moved = slice(source, 2000, 3000);                  // 1000-1499, then 500-1499
+    moved.insert(moved.end(), source.begin() + 1000, source.begin() + 3000);
+    t.same("plays on to the new end, then from the new start", play(p, 1500, 1.0f), moved);
+    t.check("its position: at the new start again", p.position() == 500 && p.loop_start() == 500);
+    p.unloop();
+    play(p, 2600, 1.0f, &made);
+    t.check("off: on to the file's end", !p.looping() && p.finished() && made == 2500 && p.position() == 3000);
+    t.check("on again, a seek past its end goes to its start",
+            p.loop(1000, 2000, nullptr, 0) == 0 && (play(p, 64, 1.0f), p.seek(2500)) == 0 && p.ready());
+    t.same("from the start", slice(play(p, 64, 1.0f), 0, 128), slice(source, 2000, 2128));
+    t.check("a loop too short", p.loop(100, 100 + wav::StreamPlayer::loop_min - 1, nullptr, 0) == wav::bad_loop);
+    t.check("past the end: to the end", p.loop(2000, 9000, nullptr, 0) == 0 && (play(p, 64, 1.0f), p.loop_end() == 3000));
+    t.check("short of loop_min once clamped", p.loop(2500, 9000, nullptr, 0) == wav::bad_loop);
+    wav::StreamPlayer early;
+    t.check("before the header", early.loop(0, 1000, ring2, sizeof ring2) == ENAGA_FILE_BAD_HANDLE);
+    p.close();
+    t.check("closed, opened again: no loop", open_and_fill(p, "/SAMPLES/A.WAV") && !p.looping() &&
+            (play(p, 3100, 1.0f, &made), made == 3000 && p.finished()));
 
     // Errors.
     card_file("/SAMPLES/X.WAV", {'n', 'o', 't', ' ', 'a', ' ', 'w', 'a', 'v', 'e', ' ', 'f', 'i', 'l', 'e'});

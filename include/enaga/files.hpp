@@ -127,7 +127,7 @@ public:
     }
     bool is_open() const { return stream_ >= 0; }
     // Playback: plays on from byte `offset` of the file, at once; ready() again once the ring has refilled from
-    // there, and read() gives nothing meanwhile. Main context. Enaga 1.1.
+    // there, and read() gives nothing meanwhile. Main context, or audio (one context per stream). Enaga 1.1.
     int32_t seek(uint32_t offset) { return host().stream_seek(stream_, offset); }
     uint32_t read(void *out, uint32_t bytes) { return host().stream_read(stream_, out, bytes); }
     uint32_t write(const void *data, uint32_t bytes) { return host().stream_write(stream_, data, bytes); }
@@ -163,6 +163,7 @@ inline const char *error_name(int32_t result) {
     case ENAGA_FILE_WRONG_CONTEXT: return "WRONG CONTEXT";
     case -64: return "NOT A WAV";               // wav::not_wav
     case -65: return "NO MEMORY";               // wav::no_memory
+    case -66: return "BAD LOOP";                // wav::bad_loop
     default: return result >= 0 ? "OK" : "ERROR";
     }
 }

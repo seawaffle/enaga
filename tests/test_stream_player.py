@@ -64,6 +64,33 @@ if __name__ == "__main__":
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class StreamPlayerEmulated(unittest.TestCase):
+    def test_loop_regions_on_the_emulator(self):
+        """tests/apps/looper: a loop played into and round, then moved and played round, every sample checked in
+        audio(); the second stream sent back to the loop's start from audio() (Stream::seek there)."""
+        import card
+        from emulate import Emulation
+        with tempfile.TemporaryDirectory() as d:
+            image = Path(d) / "card.img"
+            package = build_app.build(HERE / "apps" / "looper", paths.BUILD / "apps" / "looper", "LOOPER")["package"]
+            card.make(image, 64, "fat", {"/SAMPLES/A24.WAV": wav_file(a24(), 2, 48000, 24),
+                                         "/ENAGA/APPS/LOOPER/APP.ENA": package})
+            with Emulation() as emu:
+                emu.cpu.sd_load(image.read_bytes())
+                log = []
+                for _ in range(60):                                       # up to 6 s of emulated time
+                    self.assertIsNone(emu.run(100 * MS)["error"])
+                    log = emu.report()["log"]
+                    if "LOOP DONE" in log:
+                        break
+                self.assertIn("LOOP DONE", log, log)
+                self.assertEqual(emu.word("audio_overruns"), 0)
+        line = next(t for t in log if t.startswith("LOOP ") and t != "LOOP DONE")
+        mismatches, underruns, laps, frames = map(int, line.split()[1:])
+        self.assertEqual((mismatches, underruns, laps), (0, 0, 5), line)
+        # 0-30,000 (the first lap ends), once round 10,000, 4,000 into the third, on to 52,000, twice round 12,000:
+        # 96,000, give or take the block the move came in.
+        self.assertTrue(abs(frames - 96000) <= 128, frames)
+
     def test_on_the_emulator(self):
         import card
         from emulate import Emulation

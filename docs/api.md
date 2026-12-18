@@ -626,7 +626,7 @@ context per stream.
 | `open(path, offset, ring, ring_bytes)` | playback from byte `offset` (e.g. a WAV's `data_offset`) |
 | `create(path, reserve, ring, ring_bytes)` | recording into a new file that starts with `reserve` zero bytes (room for a header) |
 | `ready()` | playback: the ring has been filled, start reading |
-| `seek(offset)` | playback (Enaga 1.1): plays on from byte `offset` of the file, past the end meaning at the end. Returns at once: what the ring held is dropped, `read` gives nothing (and counts no underrun) and `ready()` is false until the ring has filled from there; `position` counts on. `ENAGA_FILE_BAD_HANDLE` for a recording or a closed stream. Main context |
+| `seek(offset)` | playback (Enaga 1.1): plays on from byte `offset` of the file, past the end meaning at the end. Returns at once: what the ring held is dropped, `read` gives nothing (and counts no underrun) and `ready()` is false until the ring has filled from there; `position` counts on. `ENAGA_FILE_BAD_HANDLE` for a recording or a closed stream. Main context, or `audio` (as `read`: one context per stream), so a player can move where it finds it should |
 | `read(out, bytes)` | in `audio`: the bytes copied; fewer is an underrun, or the end of the file |
 | `write(data, bytes)` | in `audio`: the bytes taken; fewer is an underrun (the ring was full) |
 | `status()` | a `Status` (`enaga_stream_status_t`): `state`, `position` (bytes read or written so far), `buffered` (bytes in the ring), `underruns` |
@@ -711,7 +711,7 @@ take_.close();                                           // in the main context,
 | `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` (a `Loader::Options`) combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
-| `not_wav` (-64), `no_memory` (-65) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on) |
+| `not_wav` (-64), `no_memory` (-65), `bad_loop` (-66) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on); `bad_loop` is `StreamPlayer::loop`'s, from Enaga 1.1 |
 | `chunk_bytes` | 16,384, read and converted per step |
 | `min_sample_rate`, `max_sample_rate` | 8,000 and 192,000 Hz: the sample rates it takes (a lower one would make each step's conversion too long) |
 
@@ -742,9 +742,12 @@ interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz,
 | `render_add(left, right, n, rate, gain_l, gain_r)` | the same, added in (a mono file into both), with gains gliding from the last call's |
 | `rate_for(semitones, out_rate = 48000)` | the `rate` that plays the file `semitones` up at the output rate (0: as recorded) |
 | `seek(frame)` | main context: plays from that frame of the file once the ring has filled again, silent until then. Returns at once (from Enaga 1.1 it moves the open stream, `Stream::seek`; it used to close the stream and open it again, waiting on the card) |
-| `close()` | main context: stops and closes; the ring is the app's again |
-| `finished()` | any context: the file has played to its end |
-| `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now; blocks a dry ring cut short |
+| `loop(start, end, ring, ring_bytes)` | main context (Enaga 1.1): a loop region. Playing that reaches frame `end` (past the file's end: its end) goes on from frame `start` without a gap, so the frames before `start` play once, then `[start, end)` over and over; playing already past `end` goes to `start` at once. `ring` is a second stream's, as `open`'s (Enaga's until `close`): it waits at `start`. Called again it moves the loop, from the next `render` (`ring` may then be `nullptr`). `ENAGA_FILE_OK`, `ENAGA_FILE_BAD_HANDLE` before the header is read, `bad_loop` for fewer than `loop_min` (512) frames, or the stream's error |
+| `unloop()` | main context: no loop from the next `render`; playing goes on to the file's end. The second stream stays open until `close` |
+| `looping()`, `loop_start()`, `loop_end()` | the loop as `render` has taken it up |
+| `close()` | main context: stops and closes; the rings are the app's again |
+| `finished()` | any context: the file has played to its end (never while it loops) |
+| `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now (back at `start` each time round a loop); blocks a dry ring cut short |
 | `max_speed` | 4: the highest `rate` (source frames per output frame: two octaves up for a 48 kHz file); above it, 4 |
 
 ```cpp
@@ -754,6 +757,13 @@ song_.open("/SAMPLES/Song.wav", ring_, 1 << 18);              // main context; r
 song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
 ```
 
+- **How a loop goes round:** two streams, one playing, one waiting at the loop's start. At the loop's end `render`
+  carries on from the waiting one, interpolating across the join as anywhere else, and sends the other back to
+  the start (`Stream::seek` from `audio`), so it has a whole time round to fill again. A loop shorter than that
+  (a seek fills a 64 KiB ring in about 7 ms on a unit, about 20 among eight playing streams; more under heavy card
+  load) comes round to a ring not yet full: a gap, counted in `underruns()`, as a dry ring. Keep short loops in
+  memory, in a `dsp::Sample` with `SamplePlayer`. A loop moved behind the play position (or seeked past) goes to
+  the new start at once, from a stream just sent there: a short gap while it fills.
 - **If the ring runs dry** (the card too slow), the player waits where it is: the rest of the block is silent,
   `underruns()` counts it, and the file goes on from the same frame when the data comes, so nothing is skipped.
 - **Interpolation:** 4-point cubic, the same as `SamplePlayer`'s, frame for frame. Below the file's own rate
@@ -761,9 +771,9 @@ song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
 - **Cost:** about 4,000 cycles a block for a 16-bit stereo file at 44.1 kHz played at 48 kHz, 0.8 % of the block,
   reading included (unit session 26: eight of them took 7.7 %). The `Resampler` would take about 26,000.
 - **The ring:** a power of two of at least `ENAGA_STREAM_RING_MIN`, as a stream's; 256 KiB holds 1.4 s of 16-bit
-  stereo at 48 kHz. Each player is one of the app's 16 streams, and holds one of its 16 files while it reads the
-  header.
-- Main context for `open`, `ready`, `state`, `seek` and `close`; `render` and `render_add` in one context at a time.
+  stereo at 48 kHz. Each player is one of the app's 16 streams (two once it loops), and holds one of its 16 files
+  while it reads the header.
+- Main context for `open`, `ready`, `state`, `seek`, `loop`, `unloop` and `close`; `render` and `render_add` in one context at a time.
   The player must outlive its open, as a member of the app does.
 
 ## App settings

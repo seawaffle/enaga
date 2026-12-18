@@ -1077,9 +1077,8 @@ int files_streams_low(void)                   /* under half a ring left before a
 }
 
 int32_t files_stream_seek(int32_t id, uint32_t offset)   /* returns at once: the card context moves (seek_step) */
-{
+{                                             /* audio too: two words the card context reads, in that order */
     stream_t *s;
-    if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
     if (!(s = stream(id)) || s->writing) return ENAGA_FILE_BAD_HANDLE;
     if (s->error) return s->error;
     s->seek_to = offset;
