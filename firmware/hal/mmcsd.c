@@ -100,6 +100,7 @@ static u32 last_st;                /* what the last command's wait returned, for
 int sd_error;
 u32 sd_error_status;
 void (*sd_wait_hook)(void);
+int sd_cpu_moving;                         /* in a transfer the CPU moves, 64 bytes at each FIFO flag */
 int sd_io_error;
 u32 sd_io_command;
 u32 sd_io_status1;
@@ -472,12 +473,15 @@ static int read_by(u32 dma, u32 *out, u32 sector, u32 run)   /* one command's se
     st = command(run > 1 ? 18 : 17, high_capacity ? sector : sector * 512,
                  RSP_48 | CMD_WDATX | CMD_DCLR | (dma ? CMD_DMATRIG : 0));
     if (!ok(st)) { if (dma) dma_failed(CH_RX, -2, st); return read_fail(-2, st, 1); }
-    if (!dma)
+    if (!dma) {
+        sd_cpu_moving = 1;
         for (i = 0; i < run * 512 / 4; i += 16) {    /* 64-byte FIFO fills */
             u32 k;
-            if (!data_ok(st = wait_status(ST0_DRRDY, 500), ST0_DRRDY)) return read_fail(-3, st, run);
+            if (!data_ok(st = wait_status(ST0_DRRDY, 500), ST0_DRRDY)) { sd_cpu_moving = 0; return read_fail(-3, st, run); }
             for (k = 0; k < 16; k++) *out++ = REG32(MMC + MMCDRR);
         }
+        sd_cpu_moving = 0;
+    }
     if (!data_ok(st = wait_status(ST0_DATDNE, 500), ST0_DATDNE)) { if (dma) dma_failed(CH_RX, -4, st); return read_fail(-4, st, run); }
     if (dma) {
         if (!dma_finished(CH_RX)) { dma_failed(CH_RX, -8, st); return read_fail(-8, st, run); }
@@ -555,10 +559,16 @@ static int write_run(u32 dma, const u32 *in, u32 sector, u32 run)   /* one comma
         else if (!(st & ST0_RSPDNE))
             st = last_st = wait_status(ST0_RSPDNE, 500);
         if (!ok(st)) return write_fail(-2, st);
+        sd_cpu_moving = 1;
         for (i = 16; i < run * 512 / 4; i += 16) {
-            if (!data_ok(st = wait_status(ST0_DXRDY, 500), ST0_DXRDY)) { if (run > 1) stop(); return write_fail(-3, st); }
+            if (!data_ok(st = wait_status(ST0_DXRDY, 500), ST0_DXRDY)) {
+                sd_cpu_moving = 0;
+                if (run > 1) stop();
+                return write_fail(-3, st);
+            }
             for (k = 0; k < 16; k++) REG32(MMC + MMCDXR) = *in++;
         }
+        sd_cpu_moving = 0;
     }
     /* DATDNE waits for the card's CRC status and its programming (busy); the SD limit for that is 250 ms (SDSC)
      * to 500 ms (SDHC/SDXC) a block, and 2 s leaves room. */

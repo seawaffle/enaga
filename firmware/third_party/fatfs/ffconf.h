@@ -35,7 +35,7 @@
 /* This option switches f_mkfs(). (0:Disable or 1:Enable) */
 
 
-#define FF_USE_FASTSEEK	0
+#define FF_USE_FASTSEEK	1	/* Enaga: streams and read handles map their clusters (kernel/files.c) */
 /* This option switches fast seek feature. (0:Disable or 1:Enable) */
 
 
@@ -114,7 +114,7 @@
 */
 
 
-#define FF_USE_LFN		1
+#define FF_USE_LFN		2	/* Enaga: on the stack, as FF_FS_REENTRANT requires */
 #define FF_MAX_LFN		255
 /* The FF_USE_LFN switches the support for LFN (long file name).
 /
@@ -276,7 +276,7 @@
 /      lock control is independent of re-entrancy. */
 
 
-#define FF_FS_REENTRANT	0
+#define FF_FS_REENTRANT	1	/* Enaga: the lock waits for the card context's round (kernel/card.c) */
 #define FF_FS_TIMEOUT	1000
 /* The option FF_FS_REENTRANT switches the re-entrancy (thread safe) of the FatFs
 /  module itself. Note that regardless of this option, file access to different

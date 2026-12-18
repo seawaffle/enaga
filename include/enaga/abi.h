@@ -383,6 +383,12 @@ typedef struct enaga_host {
      * says the copy is done. copy_done (any context): 1 once the copy has finished, else 0. */
     int32_t (*copy_start)(void *dst, const void *src, uint32_t bytes);
     int32_t (*copy_done)(int32_t copy);
+    /* Enaga 1.1. A playback stream plays on from byte `offset` of its file (past the end: at the end). What its ring
+     * held is dropped: read gives nothing (and counts no underrun), and status says ENAGA_STREAM_FILLING, until the ring
+     * has filled from there; position counts on. Returns at once, the card's work done in the main loop; the stream's
+     * file has its clusters mapped once opened, so moving in it reads nothing of the file system. ENAGA_FILE_OK,
+     * ENAGA_FILE_BAD_HANDLE (not open, or a recording), the stream's error, or ENAGA_FILE_WRONG_CONTEXT. Main context. */
+    int32_t (*stream_seek)(int32_t stream, uint32_t offset);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */

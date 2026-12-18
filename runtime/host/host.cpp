@@ -143,6 +143,7 @@ struct Stream {
     std::string key, path;
     std::vector<uint8_t> data;             // playback: the file from the offset; recording: what was written
     uint32_t position = 0, underruns = 0, reserve = 0, ring = 0;
+    uint32_t at = 0;                       // playback: the next byte of data
 };
 Stream g_streams[ENAGA_STREAMS];
 bool g_starve = false;
@@ -443,12 +444,13 @@ Stream *stream(int32_t s) {
 uint32_t stream_read(int32_t s, void *out, uint32_t bytes) {
     Stream *st = stream(s);
     if (!st || st->recording || !g_card || g_fail) return 0;
-    uint32_t left = uint32_t(st->data.size()) - st->position, n = std::min(bytes, left);
+    uint32_t left = uint32_t(st->data.size()) - st->at, n = std::min(bytes, left);
     if (g_starve && n) {                   // the card too slow: the ring ran dry
         st->underruns++;
         return 0;
     }
-    std::memcpy(out, st->data.data() + st->position, n);
+    std::memcpy(out, st->data.data() + st->at, n);
+    st->at += n;
     st->position += n;
     return n;
 }
@@ -474,10 +476,22 @@ int32_t stream_status(int32_t s, enaga_stream_status_t *status) {
     else if (g_fail) status->state = g_fail;
     else if (st->recording) status->state = ENAGA_STREAM_RUNNING;
     else {
-        uint32_t left = uint32_t(st->data.size()) - st->position;
+        uint32_t left = uint32_t(st->data.size()) - st->at;
         status->buffered = std::min(left, st->ring);
         status->state = left ? ENAGA_STREAM_RUNNING : ENAGA_STREAM_ENDED;
     }
+    return ENAGA_FILE_OK;
+}
+int32_t stream_seek(int32_t s, uint32_t offset) {   // the card is instant here: the ring is full again at once
+    Stream *st = stream(s);
+    if (!st || st->recording) return ENAGA_FILE_BAD_HANDLE;
+    if (!g_card) return ENAGA_FILE_NO_CARD;
+    if (g_fail) return g_fail;
+    auto it = g_files.find(st->key);
+    if (it == g_files.end()) return ENAGA_FILE_NOT_FOUND;
+    const auto &bytes = it->second.bytes;
+    st->data.assign(bytes.begin() + std::min<size_t>(offset, bytes.size()), bytes.end());
+    st->at = 0;
     return ENAGA_FILE_OK;
 }
 int32_t stream_close(int32_t s, const void *header, uint32_t header_bytes) {
@@ -541,6 +555,7 @@ enaga_host_t make() {
     h.stream_write = stream_write;
     h.stream_status = stream_status;
     h.stream_close = stream_close;
+    h.stream_seek = stream_seek;
     h.open_menu = [] {};
     h.set_busy = [](uint32_t) {};
     h.speaker = [](uint32_t) {};

@@ -195,6 +195,16 @@ void copy_forget(void);                       /* any context: drop the copies wa
 void copy_settle(void);                       /* main context: drop those waiting, wait for the one in flight */
 extern u32 worker_slices;
 
+/* The card's own context (card.c): files.c's card work on a stack of its own, giving way at the card's waits. */
+int card_resume(u32 ticks);                   /* files_service: continue or start a round; 1 when it ended */
+int card_busy(void);                          /* a round is in the middle of its work */
+void card_quiesce(void);                      /* the round in progress to its end, at once (before other card use) */
+void card_discard(void);                      /* apps_drop in the card context: the round forgotten */
+void card_wait(void);                         /* sd_wait_hook */
+void files_card_round(void);                  /* files.c: one round, on the card's stack */
+extern volatile int card_executing;
+extern u32 card_pauses;
+
 extern int menu_active;                       /* the Enaga menu (menu.c) has the screen and inputs */
 extern int menu_status;                       /* ... and shows the status page */
 void menu_open(const char *message);          /* message: a line under the title, or 0 */
@@ -292,6 +302,7 @@ uint32_t files_stream_read(int32_t stream, void *out, uint32_t bytes);
 uint32_t files_stream_write(int32_t stream, const void *data, uint32_t bytes);
 int32_t files_stream_status(int32_t stream, enaga_stream_status_t *status);
 int32_t files_stream_close(int32_t stream, const void *header, uint32_t header_bytes);
+int32_t files_stream_seek(int32_t id, uint32_t offset);
 extern char crash_reason[48];
 
 /* leds.c: panel LEDs by enaga_led, cached per address so only changes are sent */

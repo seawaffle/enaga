@@ -543,7 +543,8 @@ sent over USB, `/ENAGA/DATA/TRY/<its name>`), and the shared
 ### Immediate calls
 
 These finish before they return, stalling the main loop (never audio) meanwhile: milliseconds for small files,
-and at most about 5 s of card work in one callback before the watchdog stops the app ("Limits").
+and at most about 5 s of card work in one callback before the watchdog stops the app ("Limits"). Streams are kept
+topped up between a large `read_all` or `save`'s pieces (from Enaga 1.1), so they play on through it.
 They are what `init()` and `stop()` should use.
 
 | Function | Does |
@@ -624,6 +625,7 @@ context per stream.
 | `open(path, offset, ring, ring_bytes)` | playback from byte `offset` (e.g. a WAV's `data_offset`) |
 | `create(path, reserve, ring, ring_bytes)` | recording into a new file that starts with `reserve` zero bytes (room for a header) |
 | `ready()` | playback: the ring has been filled, start reading |
+| `seek(offset)` | playback (Enaga 1.1): plays on from byte `offset` of the file, past the end meaning at the end. Returns at once: what the ring held is dropped, `read` gives nothing (and counts no underrun) and `ready()` is false until the ring has filled from there; `position` counts on. `ENAGA_FILE_BAD_HANDLE` for a recording or a closed stream. Main context |
 | `read(out, bytes)` | in `audio`: the bytes copied; fewer is an underrun, or the end of the file |
 | `write(data, bytes)` | in `audio`: the bytes taken; fewer is an underrun (the ring was full) |
 | `status()` | a `Status` (`enaga_stream_status_t`): `state`, `position` (bytes read or written so far), `buffered` (bytes in the ring), `underruns` |
@@ -643,6 +645,12 @@ stream_.open("/SAMPLES/Loop.wav", wav.data_offset, ring_, 1 << 16);    // in ini
 // in audio():
 uint32_t got = stream_.read(pcm_, frames * 4);                          // 16-bit stereo: 4 bytes a frame
 ```
+
+**Moving in a file costs no file-system reads.** Once a stream has opened, the file's clusters are mapped (FatFs's
+fast seek), so `seek`, and an `open` at any offset, go straight to the place, and reading on reads only the file. A
+file in more than 31 pieces on the card is read the old way, walking its cluster chain. A `File` read in jumps gets
+the same map at its first `seek`. So a sampler can start a long sample from its slices, a START point or a loop
+by seeking the one stream, rather than closing it and opening another.
 
 To play a WAV file at any rate or pitch without handling its bytes, use `wav::StreamPlayer` ("WAV headers").
 
@@ -732,7 +740,7 @@ interpolation on the frames as they come, so a file at 44.1 kHz plays at 48 kHz,
 | `render(left, right, n, rate)` | in `audio`: up to `n` frames, advancing `rate` source frames per output frame, into `left` and `right` as `SamplePlayer::render` (a mono file into `left` only). Silent where there's nothing to play. Returns the frames played |
 | `render_add(left, right, n, rate, gain_l, gain_r)` | the same, added in (a mono file into both), with gains gliding from the last call's |
 | `rate_for(semitones, out_rate = 48000)` | the `rate` that plays the file `semitones` up at the output rate (0: as recorded) |
-| `seek(frame)` | main context: plays from that frame of the file once the ring has filled again, silent until then |
+| `seek(frame)` | main context: plays from that frame of the file once the ring has filled again, silent until then. Returns at once (from Enaga 1.1 it moves the open stream, `Stream::seek`; it used to close the stream and open it again, waiting on the card) |
 | `close()` | main context: stops and closes; the ring is the app's again |
 | `finished()` | any context: the file has played to its end |
 | `format()`, `frames()`, `position()`, `underruns()` | the file's format and length in frames (once the header is read); the frame playing now; blocks a dry ring cut short |
@@ -2030,7 +2038,7 @@ and the functions the C++ layer wraps:
 | `file_open`, `file_close`, `file_size`, `file_seek`, `file_read`, `file_write` | `files::File` |
 | `file_info`, `file_remove`, `file_rename`, `file_make_folder`, `file_read_all`, `file_save`, `file_data_folder` | `files::info`, `remove`, `rename`, `make_folder`, `read_all`, `save`, `data_folder` |
 | `file_load`, `file_list` | `files::load`, `list` |
-| `stream_open`, `stream_create`, `stream_read`, `stream_write`, `stream_status`, `stream_close` | `files::Stream` |
+| `stream_open`, `stream_create`, `stream_read`, `stream_write`, `stream_status`, `stream_close`, `stream_seek` (Enaga 1.1) | `files::Stream` |
 | `open_menu`, `set_busy`, `speaker`, `headphones`, `device`, `input`, `input_gain(half_db)`, `frame_rate(fps)`, `battery` | `enaga::system::` the same names |
 | `midi_send(ports, data, bytes)` (0 queued, -1 no room), `midi_channel` | `enaga::midi::send` and the helpers, `channel` |
 | `clock_control(command, value)`, `clock_state`, `clock_ticks(ticks, max)` | `enaga::clock::` control, `state`, `ticks` |

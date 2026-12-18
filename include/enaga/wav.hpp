@@ -178,7 +178,11 @@ public:
     // ENAGA_FILE_FULL.
     int32_t close() {
         if (!stream_.is_open()) return ENAGA_FILE_OK;
-        finish_tail();
+        if (!finish_tail()) {                // the ring still full (the card busy): that frame stays cut short,
+            frames_ = frames_ - 1;           // its start the file's last bytes, outside the header's count
+            lost_ = lost_ + 1;
+            tail_bytes_ = 0;
+        }
         uint8_t head[header_bytes];
         files::Stream::Status s = stream_.status();
         uint32_t bytes = s.state < 0 ? s.position - s.buffered : s.position;   // failed: the rest never went
@@ -576,7 +580,9 @@ public:
         start_frame_ = frame < frames ? frame : frames;
         finished_ = 0;
         position_ = start_frame_;
-        int32_t r = stream_.open(path_, format_.data_offset + start_frame_ * fb, ring_, ring_bytes_);
+        const uint32_t offset = format_.data_offset + start_frame_ * fb;
+        int32_t r = stream_.seek(offset);                  // at once; the card moves in the background
+        if (r < 0) r = stream_.open(path_, offset, ring_, ring_bytes_);   // the stream failed: opened again
         state_ = r < 0 ? State(r) : filling;
         if (r >= 0) wait_for_ring();
         return r;

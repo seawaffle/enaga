@@ -123,6 +123,9 @@ public:
         return r;
     }
     bool is_open() const { return stream_ >= 0; }
+    // Playback: plays on from byte `offset` of the file, at once; ready() again once the ring has refilled from
+    // there, and read() gives nothing meanwhile. Main context. Enaga 1.1.
+    int32_t seek(uint32_t offset) { return host().stream_seek(stream_, offset); }
     uint32_t read(void *out, uint32_t bytes) { return host().stream_read(stream_, out, bytes); }
     uint32_t write(const void *data, uint32_t bytes) { return host().stream_write(stream_, data, bytes); }
     Status status() const {

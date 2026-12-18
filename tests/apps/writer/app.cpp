@@ -62,10 +62,11 @@ public:
         for (int f = 0; f < 2; f++) {
             const char *names[2][4] = {{"full_frames", "full_lost", "full_taken", "full_close"},
                                        {"bytes_frames", "bytes_lost", "bytes_taken", "bytes_close"}};
+            const int32_t closed = files_[f].close();     // first: a frame cut short at close is lost then
             result(names[f][0], int32_t(files_[f].frames()));
             result(names[f][1], int32_t(files_[f].frames_lost()));
             result(names[f][2], int32_t(taken_[f]));
-            result(names[f][3], files_[f].close());
+            result(names[f][3], closed);
         }
         result("closed_again", files_[0].close());
         files::save("/ENAGA/DATA/WRITER/RESULTS.TXT", text_, length_);

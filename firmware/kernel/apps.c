@@ -84,7 +84,7 @@ enaga_host_t app_host = {                     /* heap filled in per app by load_
     host_midi_channel, host_clock_control, clock_state, host_clock_ticks, host_battery, host_usb_send,
     host_usb_outputs, worker_start, worker_yield, worker_running, host_audio_load_average, host_audio_load_max,
     host_audio_overruns, host_input_gain, files_rename,
-    host_text_scaled, host_frame_rate, copy_start, copy_done,
+    host_text_scaled, host_frame_rate, copy_start, copy_done, files_stream_seek,
 };
 
 static void cache_sync(uint32_t address, uint32_t bytes)   /* the loader calls this just before the app's entry */
@@ -668,6 +668,7 @@ void apps_drop(const char *reason)           /* the app failed: forget it withou
     app_stopping = 0;
     app_keep_on = 0;
     worker_discard();
+    if (card_executing) card_discard();       /* dropped on the card's stack: its round goes with it (card.c) */
     copy_forget();                            /* the one in flight ends on its own; drop_cleanup waits for it */
     files_reset_pending = 1;                  /* the main loop drops its files and remounts (files.c) */
     drop_cleanup = 1;
