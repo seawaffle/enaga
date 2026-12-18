@@ -668,6 +668,7 @@ void apps_drop(const char *reason)           /* the app failed: forget it withou
     app_stopping = 0;
     app_keep_on = 0;
     worker_discard();
+    if (card_executing) card_discard();       /* dropped on the card's stack: its round goes with it (card.c) */
     copy_forget();                            /* the one in flight ends on its own; drop_cleanup waits for it */
     files_reset_pending = 1;                  /* the main loop drops its files and remounts (files.c) */
     drop_cleanup = 1;

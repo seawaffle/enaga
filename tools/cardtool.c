@@ -16,6 +16,11 @@
 static unsigned char *disk;
 static LBA_t sectors;
 
+/* The firmware's FatFs is built with FF_FS_REENTRANT (firmware/kernel/card.c); one thread here needs no lock. */
+int ff_mutex_create(int vol) { (void)vol; return 1; }
+void ff_mutex_delete(int vol) { (void)vol; }
+int ff_mutex_take(int vol) { (void)vol; return 1; }
+void ff_mutex_give(int vol) { (void)vol; }
 DSTATUS disk_status(BYTE d) { (void)d; return 0; }
 DSTATUS disk_initialize(BYTE d) { (void)d; return 0; }
 DRESULT disk_read(BYTE d, BYTE *b, LBA_t s, UINT n) { (void)d; memcpy(b, disk + (size_t)s * 512, n * 512u); return RES_OK; }

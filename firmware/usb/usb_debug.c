@@ -287,7 +287,8 @@ static int status_line(u32 step)
              for (u32 k = 0; k < 9; k++) { add_text(" "); add_hex(sd_dma_fault[k]); }
              break;
     case 29: add_text("AUDIO_RESTARTS "); add_dec(audio_restarts); break;
-    case 30: break;                            /* the end: the command alone */
+    case 30: add_text("CARD_PAUSES "); add_dec(card_pauses); break;   /* card.c: rounds that gave way to the main loop */
+    case 31: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

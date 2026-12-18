@@ -5123,3 +5123,34 @@ minutes; every part passed, no card error, no `FATAL` outside `crash_recovery`, 
   had no underflow). `USB_AUDIO_COST` stays 0 then: it measures the IN stream only.
 - `SD SLOW 369 MS` / `370 MS` once each, on the first write after a start.
 - The card's `CHECK` was built before ABI 1: the menu said `CHECK NEEDS AN UPDATE`, as it should.
+
+### The card off the main loop (2026-12-18)
+
+Card work ran in the main loop, so one FatFs call held the keys, pads, `update` and the screen for as long as the
+card took: up to 365 ms between `update` calls with recordings running in B8 (unit session 35), and seconds for a
+large `files::save`. FatFs is synchronous, and there are no threads, so the file service's card work now runs on a
+stack of its own (`firmware/kernel/card.c`, the worker's switch), in rounds: a step of the neediest stream, then a
+step of the queue's head, as `files_service` did. `files_service` runs rounds for its 2 ms slice a pass; when the SD
+driver waits on the card (`sd_wait_hook`: the EDMA transfer, the card programming a write) and the slice is used, the
+round gives way to the main loop and continues on the next pass, in the middle of its FatFs call. So the card holds
+the main loop for one slice a pass, however slow it is. STATUS `CARD_PAUSES` counts the times it gave way.
+- **One round at a time, finished before anything else uses the card.** Only `files_service` starts rounds. The file
+  service's immediate calls, closes, card changes and the app's stop first let a round in progress end
+  (`card_quiesce`, without giving way); FatFs calls from anywhere else (the menu, settings, the app loader) do the
+  same through FatFs's volume lock (`FF_FS_REENTRANT`, whose lock is that wait). FatFs's long-name buffer moved to
+  the stack (`FF_USE_LFN` 2), which that setting requires.
+- **The app's callbacks stay in the main context.** A round records a completion or a listing's entry (at most one),
+  and `files_service` delivers it once the round has ended, so the order is as before and the card's stack never
+  runs app code. An immediate call that finishes a round leaves its callback for the next pass.
+- **Not while the CPU moves the data.** With EDMA off (`SD DMA OFF`), the CPU empties or fills the controller's
+  FIFO 64 bytes at a time; a pause there would overflow it, so the driver marks those waits (`sd_cpu_moving`).
+- **A drop.** An app dropped while the card's stack was running (an exception, or the watchdog in its audio callback,
+  which runs on whatever stack it interrupts) abandons the round with the stack (`card_discard`), and the file
+  service resets and remounts as before. A round that was only waiting is finished first.
+- **What the app sees.** Its controls and screen keep going while the card is slow; a stream's ring may stay full or
+  empty for longer, since a paused write or read hasn't moved its counters yet. `wav::Writer::close` met that:
+  with the ring still full at close, a frame cut short there is now counted lost (it was counted written, one more
+  than the header's size).
+- **Tests.** The emulator's card answers at once, so `tests/test_card_context.py` runs the file, stream, player and
+  sampler tests with `card_test_pause` set, giving way at every wait. The timing itself needs a unit: B8's `GAP` and
+  `LAG`.

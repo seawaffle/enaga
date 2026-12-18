@@ -5,9 +5,13 @@
 /* The file service for apps (docs/design.md "Files"; the app's view is in include/enaga/abi.h).
  *
  * Immediate calls run FatFs to completion, feeding the watchdog between 8 KiB pieces. Asynchronous ones go into
- * a queue that files_service works on in the main loop, at most FILES_SLICE_MS a pass and 8 KiB a FatFs call;
- * only the request at the head is ever in progress, so a close or a card removal between slices is safe. The
- * completion callbacks run from files_service, in the main context.
+ * a queue, and streams are kept topped up or drained, in rounds on the card's own context (card.c): a round is a
+ * step of the neediest stream, then a step of the queue's head, 8 KiB (32 KiB for a stream) a FatFs call. files_service
+ * runs rounds for FILES_SLICE_MS a pass, and a round that is waiting on the card when the slice is used gives way to
+ * the main loop until the next pass, in the middle of its FatFs call. So only the request at the head is ever in
+ * progress, and every immediate call, close and card change first lets the round in progress end (quiet()). The
+ * completion callbacks, and a listing's entries, run from files_service once their round has ended, in the main
+ * context.
  *
  * Writes go only to the app's folder (/ENAGA/DATA/<package name>/), /SAMPLES/ and /RECORD/. The card-detect pin
  * is watched every pass: a change that lasts FILES_DETECT_MS unmounts or mounts the card and tells the app.
@@ -76,6 +80,28 @@ typedef struct {
     volatile u32 in, out, underruns;
 } stream_t;
 static stream_t streams[ENAGA_STREAMS];
+
+/* What a round has for the app, delivered by files_service in the main context once the round has ended: a
+ * request's completion, or a listing's entry (a round makes at most one of either). */
+static int pending_done, pending_entry;
+static enaga_file_done_t done_fn;
+static void *done_user;
+static int32_t done_result;
+static enaga_file_entry_t entry_fn;
+static void *entry_user;
+static enaga_file_info_t entry_info;
+
+static void deliver(void)
+{
+    if (pending_entry) {
+        pending_entry = 0;
+        if (entry_fn && app_current) APP_CALL(entry_fn(entry_user, &entry_info));
+    }
+    if (pending_done) {
+        pending_done = 0;
+        if (done_fn && app_current) APP_CALL(done_fn(done_user, done_result));
+    }
+}
 
 /* ---- helpers ---------------------------------------------------------------------------------------------- */
 
@@ -247,6 +273,15 @@ static int32_t usable(void)
     return mounted ? ENAGA_FILE_OK : ENAGA_FILE_NO_CARD;
 }
 
+static void quiet(void) { card_quiesce(); }   /* the card context's round in progress ended: its state is ours */
+
+static int32_t immediate(void)                /* usable, for a call that waits for the card: the round ended first */
+{
+    int32_t r = usable();
+    if (!r) quiet();
+    return r;
+}
+
 static void make_parents(const char *path)    /* every folder above the last part */
 {
     char part[ENAGA_FILE_PATH_MAX + 1];
@@ -353,6 +388,7 @@ int files_mounted(void) { return mounted; }
 
 void files_release(void)                      /* no app running, so nothing is open or queued */
 {
+    quiet();
     if (mounted) f_mount(0, "", 0);
     mounted = 0;
 }
@@ -405,6 +441,8 @@ static void card_watch(u32 ms)
     if (ms - card_change_ms < FILES_DETECT_MS) return;
     card_changing = 0;
     card_seen = present;
+    quiet();
+    deliver();                                /* a round's callback before the card's news */
     if (usb_drive_sharing()) { usb_drive_card_changed(present && sd_init() == 0); return; }   /* the computer's card */
     if (present) card_inserted(); else card_removed();
 }
@@ -503,7 +541,7 @@ void files_init(void)
      * of them on a slow card: the watchdog is fed while the driver waits, so a slow card makes a slow pass, and a
      * failing one an error, rather than the app being dropped as not responding. Within one call to the app only
      * for WATCHDOG_CARD_MS (watchdog.c), so an app looping on card work is still dropped. */
-    sd_wait_hook = watchdog_feed_card;
+    sd_wait_hook = card_wait;                 /* which also gives way, in the card context (card.c) */
 }
 
 /* ---- the app stopping ------------------------------------------------------------------------------------- */
@@ -511,6 +549,8 @@ void files_init(void)
 void files_app_stopped(void)                  /* main context: the app stopped normally */
 {
     unsigned i;
+    quiet();
+    pending_done = pending_entry = 0;         /* the app hears nothing more */
     drop_all(ENAGA_FILE_CANCELLED, 0);
     for (i = 0; i < ENAGA_FILES_OPEN; i++) {
         if (handles[i].used && !handles[i].dead && mounted) f_close(&handles[i].fil);
@@ -523,6 +563,8 @@ static void reset_after_drop(void)
 {
     unsigned i;
     files_reset_pending = 0;
+    quiet();                                  /* a round it was waiting in (apps_drop discarded one it was running) */
+    pending_done = pending_entry = 0;
     queue_head = queue_count = 0;
     for (i = 0; i < ENAGA_FILES_OPEN; i++) handles[i].used = handles[i].pending = 0;
     for (i = 0; i < ENAGA_STREAMS; i++) streams[i].used = 0;
@@ -533,7 +575,7 @@ static void reset_after_drop(void)
 
 int32_t files_open(const char *path, uint32_t mode)
 {
-    int32_t r = usable(), i;
+    int32_t r = immediate(), i;
     FRESULT f;
     if (r) return r;
     if (mode != ENAGA_FILE_READ && mode != ENAGA_FILE_WRITE) return ENAGA_FILE_BAD_HANDLE;
@@ -563,6 +605,7 @@ int32_t files_close(int32_t file)
     FRESULT f = FR_OK;
     if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
     if (!(h = handle(file))) return ENAGA_FILE_BAD_HANDLE;
+    quiet();                                  /* not in the middle of a read or write of this file */
     for (i = 0; i < queue_count; i++) {
         request_t *r = &queue[(queue_head + i) % FILES_QUEUE];
         if ((r->op == REQ_READ || r->op == REQ_WRITE) && r->file == file) r->cancelled = 1;
@@ -591,6 +634,7 @@ int32_t files_seek(int32_t file, uint32_t position)
     if (!(h = handle(file))) return ENAGA_FILE_BAD_HANDLE;
     if (h->dead) return ENAGA_FILE_NO_CARD;
     if (h->pending) return ENAGA_FILE_BUSY;
+    quiet();
     return map(f_lseek(&h->fil, position));
 }
 
@@ -606,7 +650,7 @@ static void fill_info(enaga_file_info_t *info, const FILINFO *fi)
 int32_t files_info(const char *path, enaga_file_info_t *info)
 {
     static FILINFO fi;
-    int32_t r = usable();
+    int32_t r = immediate();
     FRESULT f;
     if (r || (r = check_path(path))) return r;
     if (path[1] == 0) {                       /* the root has no entry of its own */
@@ -620,7 +664,7 @@ int32_t files_info(const char *path, enaga_file_info_t *info)
 
 int32_t files_remove(const char *path)
 {
-    int32_t r = usable();
+    int32_t r = immediate();
     if (r || (r = check_write(path))) return r;
     return map(f_unlink(path));
 }
@@ -640,7 +684,7 @@ int32_t files_rename(const char *from, const char *to)
 {
     static FILINFO fi;
     char part[ENAGA_FILE_PATH_MAX + 1];
-    int32_t r = usable();
+    int32_t r = immediate();
     u32 cluster, i;
     FRESULT f;
     if (r || (r = check_write(from)) || (r = check_write(to))) return r;
@@ -658,7 +702,7 @@ int32_t files_rename(const char *from, const char *to)
 
 int32_t files_make_folder(const char *path)
 {
-    int32_t r = usable();
+    int32_t r = immediate();
     FRESULT f;
     if (r || ((r = check_write(path)) && !(r == ENAGA_FILE_DENIED && is_area(path)))) return r;
     make_parents(path);
@@ -669,7 +713,7 @@ int32_t files_make_folder(const char *path)
 int32_t files_read_all(const char *path, void *buffer, uint32_t max)
 {
     static FIL fil;
-    int32_t r = usable();
+    int32_t r = immediate();
     u32 done = 0;
     FRESULT f;
     if (r || (r = check_path(path))) return r;
@@ -692,7 +736,7 @@ int32_t files_save(const char *path, const void *data, uint32_t bytes)
 {
     static FIL fil;
     char tmp[ENAGA_FILE_PATH_MAX + 1];
-    int32_t r = usable();
+    int32_t r = immediate();
     u32 done = 0;
     FRESULT f;
     if (r || (r = check_write(path))) return r;
@@ -815,7 +859,7 @@ static void stream_start(stream_t *s, void *ring, uint32_t ring_bytes, int writi
 
 int32_t files_stream_open(const char *path, uint32_t offset, void *ring, uint32_t ring_bytes)
 {
-    int32_t r = usable(), i;
+    int32_t r = immediate(), i;
     FRESULT f;
     if (r || (r = check_path(path))) return r;
     if ((i = stream_new(ring, ring_bytes)) < 0) return i;
@@ -828,7 +872,7 @@ int32_t files_stream_open(const char *path, uint32_t offset, void *ring, uint32_
 int32_t files_stream_create(const char *path, uint32_t reserve, void *ring, uint32_t ring_bytes)
 {
     static const u8 zeros[64];
-    int32_t r = usable(), i;
+    int32_t r = immediate(), i;
     FRESULT f = FR_OK;
     if (r || (r = check_write(path))) return r;
     if ((i = stream_new(ring, ring_bytes)) < 0) return i;
@@ -977,6 +1021,7 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
     FRESULT f;
     if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
     if (!(s = stream(id))) return ENAGA_FILE_BAD_HANDLE;
+    quiet();                                  /* not in the middle of a step of this stream: its ring is the app's after */
     s->used = 0;                              /* first: the audio side stops looking */
     if (!mounted || s->error == ENAGA_FILE_NO_CARD) return ENAGA_FILE_NO_CARD;
     if (s->writing) {
@@ -997,14 +1042,17 @@ int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes
 
 /* ---- the service ------------------------------------------------------------------------------------------ */
 
-static void finish(int32_t result)
+static void finish(int32_t result)            /* the head request is done: popped, its callback for deliver */
 {
-    request_t r = queue[queue_head];          /* popped first: the callback may queue more */
+    request_t r = queue[queue_head];
     queue_head = (queue_head + 1) % FILES_QUEUE;
     queue_count--;
     if (r.file >= 0 && handles[r.file].pending && !r.cancelled) handles[r.file].pending--;
     files_requests_done++;
-    if (r.done_fn && app_current) APP_CALL(r.done_fn(r.user, result));
+    done_fn = r.done_fn;
+    done_user = r.user;
+    done_result = result;
+    pending_done = 1;
 }
 
 /* One step of the head request: one FatFs call (a chunk, a folder entry). */
@@ -1043,7 +1091,6 @@ static void step(request_t *r)
         return;
     case REQ_LIST: {
         static FILINFO fi;
-        static enaga_file_info_t info;
         if (!r->started) {
             if ((f = f_opendir(&list_dir, r->path)) != FR_OK) { finish(map(f)); return; }
             r->started = 1;
@@ -1052,8 +1099,10 @@ static void step(request_t *r)
         if ((f = f_readdir(&list_dir, &fi)) != FR_OK) { f_closedir(&list_dir); finish(map(f)); return; }
         if (!fi.fname[0]) { f_closedir(&list_dir); finish((int32_t)r->done); return; }
         r->done++;
-        fill_info(&info, &fi);
-        if (r->entry_fn && app_current) APP_CALL(r->entry_fn(r->user, &info));
+        fill_info(&entry_info, &fi);
+        entry_fn = r->entry_fn;
+        entry_user = r->user;
+        pending_entry = 1;
         return;
     }
     default:
@@ -1061,25 +1110,35 @@ static void step(request_t *r)
     }
 }
 
-/* Each main-loop pass: the card-detect pin, then streams and queued work for up to FILES_SLICE_MS, a step of the
- * neediest stream before each step of the queue's head. Returns non-zero while work remains, so the loop does
- * not sleep. */
+static int round_worked;
+
+void files_card_round(void)                   /* card context: a stream step, then a request step */
+{
+    int worked = mounted && stream_service();
+    if (queue_count) {
+        request_t *r = &queue[queue_head];
+        if (r->cancelled) finish(ENAGA_FILE_CANCELLED);
+        else step(r);
+        worked = 1;
+    }
+    round_worked = worked;
+}
+
+/* Each main-loop pass: the card-detect pin, then rounds on the card's context for up to FILES_SLICE_MS (card.c), the
+ * callbacks of each delivered as it ends. Returns non-zero while work remains, so the loop does not sleep. */
 int files_service(u32 ms)
 {
-    u32 start = tsc_read(), i;
+    u32 start = tsc_read(), slice = FILES_SLICE_MS * TICKS_PER_MS, used, i;
     if (files_reset_pending) reset_after_drop();
+    deliver();                                /* one a round left that an immediate call finished */
     card_watch(ms);
-    while (tsc_read() - start < FILES_SLICE_MS * TICKS_PER_MS) {   /* a stream step, then a request step */
-        int worked = mounted && stream_service();
-        if (queue_count) {
-            request_t *r = &queue[queue_head];
-            if (r->cancelled) finish(ENAGA_FILE_CANCELLED);
-            else step(r);
-            worked = 1;
-        }
-        if (!worked) break;
+    while ((used = tsc_read() - start) < slice) {
+        if (!card_resume(slice - used)) break;   /* waiting on the card: the rest of the round next pass */
+        deliver();
+        if (!round_worked) break;
     }
     log_slow_writes();
+    if (card_busy()) return 1;
     for (i = 0; i < ENAGA_STREAMS; i++) if (stream_need(&streams[i])) return 1;
     return queue_count != 0;
 }

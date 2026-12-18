@@ -178,7 +178,11 @@ public:
     // ENAGA_FILE_FULL.
     int32_t close() {
         if (!stream_.is_open()) return ENAGA_FILE_OK;
-        finish_tail();
+        if (!finish_tail()) {                // the ring still full (the card busy): that frame stays cut short,
+            frames_ = frames_ - 1;           // its start the file's last bytes, outside the header's count
+            lost_ = lost_ + 1;
+            tail_bytes_ = 0;
+        }
         uint8_t head[header_bytes];
         files::Stream::Status s = stream_.status();
         uint32_t bytes = s.state < 0 ? s.position - s.buffered : s.position;   // failed: the rest never went

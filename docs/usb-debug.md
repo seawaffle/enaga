@@ -267,6 +267,7 @@ output, or play into it as an input), a script can check an app's MIDI and sound
 | `BACKSTOP` | the watchdog's backstop for hangs with interrupts off: `ON` once started, `OFF` before that and after a kernel crash or the switch-off; `KICKS` the times the 10 ms tick restarted its timer (about 100 a second; the timer only fires if they stop) |
 | `AUDIO_LOAD_AVERAGE` | the audio load smoothed over about 0.34 s, per mille of the block's time |
 | `AUDIO_RESTARTS` | the times since start-up the audio output stopped (an underrun of the codec's interface) and Enaga restarted it; each also logs `AUDIO RESTARTED` |
+| `CARD_PAUSES` | the times since start-up the card's work gave way to the main loop in the middle of a FatFs call, while it waited on the card (docs/design.md "The card off the main loop") |
 
 The four `USB_DRIVE_...` lines and `USB_ISR` are for work on Enaga's USB DRIVE speed. On a computer, a port on the
 CPU's own USB controller (often the rear ones) can be several times faster for USB DRIVE than one on the chipset's,
