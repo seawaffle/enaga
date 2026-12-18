@@ -121,19 +121,30 @@ window.EnagaPanel.bigScreen(panelEl, $("bigScreen"));
 window.EnagaPanel.screenOnly(panelEl, $("screenOnly"));
 $("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
 
-/* the keyboard, as the Connect page's (connect.js), and Z-/ for the lower row of pads */
+/* the keyboard, as the Connect page's (connect.js): Z-, the lower row of pads and S-K the upper, between them as on
+ * a piano; Q-I STEP 1-8 and with Shift 9-16 */
 const KEYMAP = { ArrowUp: 17, ArrowDown: 25, ArrowLeft: 24, ArrowRight: 18, Enter: 23, Backspace: 30, Delete: 30, "[": 8, "]": 9 };
 [19, 26, 20, 27, 22, 29, 21, 28].forEach((number, i) => { KEYMAP[String(i + 1)] = number; });
-"qwertyui".split("").forEach((c, i) => { KEYMAP[c] = 32 + i; });
-"asdfghjk".split("").forEach((c, i) => { KEYMAP[c] = 40 + i; });
-const PADS = "zxcvbnm,";
+const STEPS = "qwertyui", LOWER = "zxcvbnm,", UPPER = "sdfghjk";
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
 const onControl = (k) => (k === "Enter" || k === " ") && document.activeElement && document.activeElement.tagName === "BUTTON";
 const keyName = (e) => e.key.length === 1 ? e.key.toLowerCase() : e.key;
-function padKey(index, down) { pads()[index].classList.toggle("down", down); pad(index, down); }
+function control(e) {                        /* what a key plays: { number } for a key, { pad } for a pad */
+  const k = keyName(e);
+  if (STEPS.includes(k)) return { number: 32 + STEPS.indexOf(k) + (e.shiftKey ? 8 : 0) };
+  if (LOWER.includes(k)) return { pad: 2 * LOWER.indexOf(k) };
+  if (UPPER.includes(k)) return { pad: 2 * UPPER.indexOf(k) + 1 };
+  return KEYMAP[k] === undefined ? null : { number: KEYMAP[k] };
+}
+const pressed = new Map();                   /* e.code: what it plays, so letting go ends that whatever Shift did */
+function play(c, down) {
+  if (c.pad === undefined) key(c.number, down);
+  else { pads()[c.pad].classList.toggle("down", down); pad(c.pad, down); }
+}
 function releaseAll() {
+  pressed.clear();
   for (const number of [...held]) key(number, false);
-  for (const index of [...sounding]) padKey(index, false);
+  for (const index of [...sounding]) play({ pad: index }, false);
 }
 window.addEventListener("keydown", (e) => {
   if (typing() || e.ctrlKey || e.metaKey || e.altKey || !node) return;
@@ -141,15 +152,18 @@ window.addEventListener("keydown", (e) => {
   if (onControl(k)) return;
   if (k === "Escape") { releaseAll(); return; }
   if (k === "-" || k === "=") { send("turn", 4, k === "=" ? 1 : -1); e.preventDefault(); return; }
-  if (PADS.includes(k)) { e.preventDefault(); if (!e.repeat) padKey(2 * PADS.indexOf(k), true); return; }
-  if (KEYMAP[k] === undefined) return;
+  const c = control(e);
+  if (!c) return;
   e.preventDefault();
-  if (!e.repeat) key(KEYMAP[k], true);
+  if (e.repeat || pressed.has(e.code)) return;
+  pressed.set(e.code, c);
+  play(c, true);
 });
 window.addEventListener("keyup", (e) => {
-  const k = keyName(e);
-  if (PADS.includes(k)) padKey(2 * PADS.indexOf(k), false);
-  else if (KEYMAP[k] !== undefined) key(KEYMAP[k], false);
+  const c = pressed.get(e.code);
+  if (!c) return;
+  pressed.delete(e.code);
+  play(c, false);
 });
 window.addEventListener("blur", releaseAll);
 

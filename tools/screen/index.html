@@ -113,9 +113,10 @@
       <table>
         <tr><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></td><td>arrows</td><td><kbd>Enter</kbd></td><td>OK</td></tr>
         <tr><td><kbd>Backspace</kbd></td><td>CLR</td><td><kbd>1</kbd>–<kbd>8</kbd></td><td>F1–F8</td></tr>
-        <tr><td><kbd>Q</kbd>–<kbd>I</kbd>, <kbd>A</kbd>–<kbd>K</kbd></td><td>steps 1–8, 9–16</td><td><kbd>[</kbd> <kbd>]</kbd></td><td>select</td></tr>
-        <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>octave</td><td><kbd>-</kbd> <kbd>=</kbd></td><td>VALUE knob</td></tr>
+        <tr><td><kbd>Q</kbd>–<kbd>I</kbd>, <kbd>Shift</kbd> + <kbd>Q</kbd>–<kbd>I</kbd></td><td>steps 1–8, 9–16</td><td><kbd>[</kbd> <kbd>]</kbd></td><td>select</td></tr>
+        <tr><td><kbd>&lt;</kbd> <kbd>&gt;</kbd></td><td>octave</td><td><kbd>-</kbd> <kbd>=</kbd></td><td>VALUE knob</td></tr>
         <tr><td><kbd>M</kbd></td><td>the menu (F1 + POWER)</td><td><kbd>Esc</kbd></td><td>let go of everything</td></tr>
+        <tr><td><kbd>Z</kbd>–<kbd>,</kbd></td><td>the lower row of pads</td><td><kbd>S</kbd>–<kbd>K</kbd></td><td>the upper</td></tr>
       </table>
     </details>
     <p class="note">While input comes from here the unit shows a small square at its top right (not in the picture).
@@ -265,6 +266,7 @@ function keyUp(name, el) {
 }
 function releaseAll() {
   held.clear();
+  pressed.clear();
   document.querySelectorAll(".k.down").forEach((b) => b.classList.remove("down"));
   if (client) send(client.release());
 }
@@ -311,31 +313,47 @@ for (let p = 0; p < 15; p++) {
 $("velocity").oninput = () => { $("velocityValue").textContent = $("velocity").value; };
 
 const KEYMAP = { ArrowUp: "UP", ArrowDown: "DOWN", ArrowLeft: "LEFT", ArrowRight: "RIGHT", Enter: "OK",
-  Backspace: "CLR", Delete: "CLR", "[": "SELECT_LEFT", "]": "SELECT_RIGHT", ",": "OCTAVE_LEFT", ".": "OCTAVE_RIGHT" };
+  Backspace: "CLR", Delete: "CLR", "[": "SELECT_LEFT", "]": "SELECT_RIGHT", "<": "OCTAVE_LEFT", ">": "OCTAVE_RIGHT" };
 "12345678".split("").forEach((c, i) => KEYMAP[c] = "F" + (i + 1));
-"qwertyui".split("").forEach((c, i) => KEYMAP[c] = "STEP" + (i + 1));
-"asdfghjk".split("").forEach((c, i) => KEYMAP[c] = "STEP" + (i + 9));
+const STEPS = "qwertyui", LOWER = "zxcvbnm,", UPPER = "sdfghjk";   /* pads: Z-, the lower row, S-K the upper */
 const buttonFor = (name) => document.querySelector('.k[data-key="' + name + '"]');
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
+function control(e) {                        /* what a key plays: { name } for a key, { pad } for a pad */
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (STEPS.includes(k)) return { name: "STEP" + (STEPS.indexOf(k) + 1 + (e.shiftKey ? 8 : 0)) };
+  if (LOWER.includes(k)) return { pad: 2 * LOWER.indexOf(k) };
+  if (UPPER.includes(k)) return { pad: 2 * UPPER.indexOf(k) + 1 };
+  return KEYMAP[k] ? { name: KEYMAP[k] } : null;
+}
+const pressed = new Map();                   /* e.code: what it plays, so letting go ends that whatever Shift did */
+function play(c, down) {
+  if (c.pad === undefined) { if (down) keyDown(c.name, buttonFor(c.name)); else keyUp(c.name, buttonFor(c.name)); return; }
+  const b = $("pads").children[c.pad];
+  b.classList.toggle("down", down);
+  if (client) send(client.pad(c.pad, down ? +$("velocity").value : 0));
+}
 window.addEventListener("keydown", (e) => {
   if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === "Escape") { releaseAll(); return; }
   if (k === "m" && !e.repeat) { menu(); e.preventDefault(); return; }
   if ((k === "-" || k === "=") && client) { send(client.turn("VALUE", k === "=" ? 1 : -1)); e.preventDefault(); return; }
-  const name = KEYMAP[k];
-  if (!name) return;
+  const c = control(e);
+  if (!c) return;
   e.preventDefault();
-  if (!e.repeat) keyDown(name, buttonFor(name));
+  if (e.repeat || pressed.has(e.code)) return;
+  pressed.set(e.code, c);
+  play(c, true);
 });
 window.addEventListener("keyup", (e) => {
-  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  const name = KEYMAP[k];
-  if (name) keyUp(name, buttonFor(name));
+  const c = pressed.get(e.code);
+  if (!c) return;
+  pressed.delete(e.code);
+  play(c, false);
 });
 /* nothing left held when the page goes away or loses focus */
-window.addEventListener("blur", () => { if (held.size) releaseAll(); });
-document.addEventListener("visibilitychange", () => { if (document.hidden && held.size) releaseAll(); });
+window.addEventListener("blur", () => { if (held.size || pressed.size) releaseAll(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && (held.size || pressed.size)) releaseAll(); });
 window.addEventListener("pagehide", () => { if (client) { try { output.send(window.EnagaDebug.request(10)); } catch (e) {} } });
 
 /* ---- saving ---- */
