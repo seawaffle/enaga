@@ -906,5 +906,9 @@ and `synth`, and look at the screenshots.
     `crash_recovery` logs `AT <address>` before `FATAL` for `STEP5`, `STEP6` and `STEP10`, and none for `STEP11`.
     `STEP5` and `STEP6` fall in the app's window (`C04…`), `STEP10` in Enaga's card code. **Done** in unit session 35
     (2026-12-18, build `ca1df75`).
+50. **The card off the main loop, and seeks** (docs/design.md "The card off the main loop", "Fast seek and
+    stream_seek"; unit session 36): benchmark B8 as in unit session 35, its `GAP` and `LAG` on the recording runs
+    (`K2x16`, `K4x24`) well under session 35's 126 to 365 ms, with no more underruns or frames lost; B12 (seeks) with
+    `UND 0` on `BUSY` and `SAVE`; B4 no worse than before; `CARD_PAUSES` in STATUS growing during card work.
 
 Afterwards the official update restores the unit ("Installing and recovery").
