@@ -902,4 +902,9 @@ and `synth`, and look at the screenshots.
     start it, unplug the USB cable, wait for PLUG IN. `UH 5V YES` means the board powers the port when the chip asks;
     `UH 5V NO` that it asked (`R 1`) and nothing came, so a USB keyboard would need its own power.
 
+49. **Where a hung app was** (`AT`, docs/design.md "Where a hung app was"; unit session 35): `unit_test.py`'s
+    `crash_recovery` logs `AT <address>` before `FATAL` for `STEP5`, `STEP6` and `STEP10`, and none for `STEP11`.
+    `STEP5` and `STEP6` fall in the app's window (`C04…`), `STEP10` in Enaga's card code. **Done** in unit session 35
+    (2026-12-18, build `ca1df75`).
+
 Afterwards the official update restores the unit ("Installing and recovery").

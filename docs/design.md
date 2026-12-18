@@ -5068,7 +5068,8 @@ each knob's raw detent count in 14 bits. Counts rather than events: nothing to q
 page that misses a report still turns the pointer by the right amount next time (the difference, wrapping). The page
 asks after each screen, about 30 bytes beside a screen's changed rows, and only when HELLO says 11 or later. Its
 marks are a class of their own (`unit`), so the unit's presses and the page's don't clear each other.
-`usb_debug.py input` prints the same. Needs a unit check: a key, a pad and a knob on the unit seen on the page.
+`usb_debug.py input` prints the same. Checked on a unit in session 35: STEP 1, a pad and knob A seen as held and
+turned.
 
 ### A review's findings (2026-12-17)
 
@@ -5093,3 +5094,32 @@ reproduced one now has a test that fails without its fix.
 - By reading: `wav::StreamPlayer` stopped at 2 GiB, where `files::size()` caps; past it the header's size is taken
   now (a WAV's 4 GiB). The Apps page called a different CRC a newer build; it says different, and **Replace**. The
   README's status said early development.
+
+### Where a hung app was (2026-12-17)
+
+When the watchdog drops an app (`APP HUNG IN AUDIO`, `APP NOT RESPONDING`, `APP STOP TOO LONG`), the line before
+`FATAL` in the log is now `AT <address>`: the interrupted code's address (IRP), to look up in the app's `.elf`
+(apps are linked at the address they run from). Unit session 33's one `APP HUNG IN AUDIO` left only the reason; if it
+comes again, this says where. `tests/test_e1.py` checks the line for a hang in the callback, in `update` and in `init`.
+An address below the app's window (under `C0400000`) is Enaga's own code, in a call the app made: look it up in
+`enaga.elf`. Session 35's `STEP10` (an app saving a file over and over) stopped in `watchdog_feed_card`.
+
+### Unit session 35: the review's fixes, INPUT, Chop, B8 with USB audio (2026-12-18)
+
+Build `ca1df75` (1.0.0 with the review's fixes, the pad keys and `AT`), the agent alone after the flash, about 25
+minutes; every part passed, no card error, no `FATAL` outside `crash_recovery`, `AUDIO_RESTARTS` 0.
+- `INPUT`: STEP 1, the bottom-left pad and knob A, pressed on the unit, seen by `usb_debug.py input`.
+- The scripted checks: 7 of 7. `crash_recovery` logged `AT` for each hang: `C04006F8` and `C0400534` in the app,
+  `C002519C` (`watchdog_feed_card`) for the app stuck in card calls; none for `APP HUNG, IRQS OFF`, as expected.
+  `OVERRUNS` 0 to 3 in part C, as sessions 33 and 34 (the crash in the audio).
+- The review's fixes: an app installed twice over itself is listed once and leaves no `APP.OLD`/`APP.NEW`; a data file
+  sent twice is replaced, no `RECEIVE.NEW` left; an app run from memory saves in `/ENAGA/DATA/TRY/<its name>`, and
+  `/ENAGA/DATA/APP` was untouched.
+- Chop (99 slices, octave paging): a take, 30 even slices, all 30 played from the pads in two banks.
+- B8 (`CARDLOAD`) twice, the second with the computer playing into the unit over USB audio for 11 minutes: the same
+  runs underran with similar counts, no `APP HUNG IN AUDIO` (session 33's one stays unexplained). One run started
+  slower with USB audio busy (`RDY` 280 and 1803 ms; one sample each). `USB_AUDIO_OUT` counts a packet per
+  microframe, about 8,000 a second at high speed; one `OVERRUNS` in the 11 minutes, none heard (the PC's player
+  had no underflow). `USB_AUDIO_COST` stays 0 then: it measures the IN stream only.
+- `SD SLOW 369 MS` / `370 MS` once each, on the first write after a start.
+- The card's `CHECK` was built before ABI 1: the menu said `CHECK NEEDS AN UPDATE`, as it should.
