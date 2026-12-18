@@ -1,5 +1,5 @@
 """The card's own context (firmware/kernel/card.c) on the emulator, whose card answers at once: the file, stream
-and loader tests again with card_test_pause set, so a round gives way to the main loop at every wait on the card,
+and loader tests (and stream seeks) again with card_test_pause set, so a round gives way to the main loop at every wait on the card,
 in the middle of its FatFs calls. Every interleaving the slice allows on a slow card then happens: an immediate
 call, a close, a card removal or an app dropped while a round is waiting. Each class checks its runs did pause.
 
@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import build_app  # noqa: E402
 import paths  # noqa: E402
-from tests import test_files, test_sampler, test_stream_player, test_streams  # noqa: E402
+from tests import test_files, test_sampler, test_stream_player, test_stream_seek, test_streams  # noqa: E402
 
 
 @contextlib.contextmanager
@@ -68,6 +68,7 @@ PausingFiles = needs(pausing(test_files.Files))
 PausingStreams = needs(pausing(test_streams.Streams))
 PausingStreamPlayer = needs(pausing(test_stream_player.StreamPlayerEmulated))
 PausingSampler = needs(pausing(test_sampler.Sampler))
+PausingStreamSeek = needs(pausing(test_stream_seek.StreamSeek))
 
 
 @needs

@@ -5158,3 +5158,22 @@ the main loop for one slice a pass, however slow it is. STATUS `CARD_PAUSES` cou
 - **Tests.** The emulator's card answers at once, so `tests/test_card_context.py` runs the file, stream, player and
   sampler tests with `card_test_pause` set, giving way at every wait. The timing itself needs a unit: B8's `GAP` and
   `LAG`.
+
+### Fast seek and stream_seek (2026-12-18)
+
+FatFs was built without fast seek, so a stream opened at an offset, and a `File::seek`, walked the file's cluster
+chain through the FAT, and reading on read a FAT sector at each new cluster. An app that wanted to start a long
+sample elsewhere (slices, a START point) closed its stream and opened another, an immediate call that waits on the
+card. Now (`FF_USE_FASTSEEK`):
+- **A map of the file's clusters** (`map_clusters`, 64 words: 31 fragments) is made by a playback stream's first
+  step on the card's context, and by a read handle at its first seek. Contiguous files, as cards mostly hold, need
+  four words. A file in more pieces is read the old way (FatFs says the table is short; `cltbl` back to 0).
+- **The stream's move is the card's work.** `stream_open` opens the file and leaves the move to `offset` to the
+  stream's first step, so it no longer waits for it. `stream_seek` (new in the host table, Enaga 1.1) sets the
+  target and counts the request (`seek_asked`); the stream's next step, ahead of any other stream's, moves and drops
+  what the ring held (`in = out`, which is safe because `read` gives nothing while a seek waits), then counts it
+  served. A second seek asked while the first waits on the card is served next; `position` counts on through both.
+- **`wav::StreamPlayer::seek`** moves its open stream instead of reopening it (it still reopens a stream that failed).
+- **Tests.** `tests/test_stream_seek.py` (tests/apps/seek): a file whose every word holds its offset, seeks far,
+  twice in a row, past the end and back, each read where it should be, no FAT sector read between the first seek and
+  the last (10 with the map left out), and `ENAGA_FILE_BAD_HANDLE` for a recording. Also run pausing at every wait.

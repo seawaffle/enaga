@@ -580,7 +580,9 @@ public:
         start_frame_ = frame < frames ? frame : frames;
         finished_ = 0;
         position_ = start_frame_;
-        int32_t r = stream_.open(path_, format_.data_offset + start_frame_ * fb, ring_, ring_bytes_);
+        const uint32_t offset = format_.data_offset + start_frame_ * fb;
+        int32_t r = stream_.seek(offset);                  // at once; the card moves in the background
+        if (r < 0) r = stream_.open(path_, offset, ring_, ring_bytes_);   // the stream failed: opened again
         state_ = r < 0 ? State(r) : filling;
         if (r >= 0) wait_for_ring();
         return r;

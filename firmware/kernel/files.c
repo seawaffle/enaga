@@ -38,10 +38,17 @@
 
 enum { REQ_READ = 1, REQ_WRITE, REQ_LOAD, REQ_LIST };
 
+/* Fast seek (FF_USE_FASTSEEK): a file read through a stream or a handle gets a map of its clusters, so moving in it,
+ * and reading on past each cluster, needs no FAT sector. MAP_WORDS covers 31 fragments; a file in more pieces is
+ * read as before. */
+#define MAP_WORDS 64u
+
 typedef struct {
     FIL fil;
     u8 used, dead, writing;
     u8 pending;                              /* requests queued on it, not cancelled */
+    u8 mapped;                               /* its cluster map tried (reading, at the first seek) */
+    DWORD clusters[MAP_WORDS];
 } handle_t;
 
 typedef struct {
@@ -78,6 +85,12 @@ typedef struct {
     u8 *ring;
     u32 mask;
     volatile u32 in, out, underruns;
+    /* Playback's position in the file, moved by the card context: stream_seek sets seek_to and counts seek_asked,
+     * and the stream's next step maps the file's clusters (the first time), moves, drops what the ring held and
+     * counts seek_served. Open is the first seek. While asked != served, read gives nothing. */
+    volatile u32 seek_to, seek_asked, seek_served;
+    u8 mapped;
+    DWORD clusters[MAP_WORDS];
 } stream_t;
 static stream_t streams[ENAGA_STREAMS];
 
@@ -312,6 +325,13 @@ static FRESULT open_read(FIL *fil, const char *path)
         if (t == FR_OK) return t;
     }
     return r;
+}
+
+static void map_clusters(FIL *fil, DWORD *clusters)   /* fast seek for a file open to read, if it fits the map */
+{
+    clusters[0] = MAP_WORDS;
+    fil->cltbl = clusters;
+    if (f_lseek(fil, CREATE_LINKMAP) != FR_OK) fil->cltbl = 0;   /* too many fragments (or an error): as before */
 }
 
 static handle_t *handle(int32_t file)
@@ -595,6 +615,7 @@ int32_t files_open(const char *path, uint32_t mode)
     handles[i].dead = 0;
     handles[i].writing = mode == ENAGA_FILE_WRITE;
     handles[i].pending = 0;
+    handles[i].mapped = 0;
     return i;
 }
 
@@ -635,6 +656,10 @@ int32_t files_seek(int32_t file, uint32_t position)
     if (h->dead) return ENAGA_FILE_NO_CARD;
     if (h->pending) return ENAGA_FILE_BUSY;
     quiet();
+    if (!h->writing && !h->mapped) {          /* a file read in jumps: its clusters mapped at the first */
+        h->mapped = 1;
+        map_clusters(&h->fil, h->clusters);
+    }
     return map(f_lseek(&h->fil, position));
 }
 
@@ -857,7 +882,7 @@ static int32_t stream_new(const void *ring, uint32_t ring_bytes)   /* a free slo
     return i == (int32_t)ENAGA_STREAMS ? ENAGA_FILE_TOO_MANY : i;
 }
 
-static void stream_start(stream_t *s, void *ring, uint32_t ring_bytes, int writing)
+static void stream_start(stream_t *s, void *ring, uint32_t ring_bytes, int writing, u32 offset)
 {
     s->ring = ring;
     s->mask = ring_bytes - 1;
@@ -866,6 +891,10 @@ static void stream_start(stream_t *s, void *ring, uint32_t ring_bytes, int writi
     s->eof = 0;
     s->error = 0;
     s->writing = (u8)writing;
+    s->mapped = 0;
+    s->seek_to = offset;
+    s->seek_served = 0;
+    s->seek_asked = !writing;                 /* playback: the first step maps the file and moves to offset */
     s->used = 1;                              /* last: the audio side may look from here on */
 }
 
@@ -876,8 +905,7 @@ int32_t files_stream_open(const char *path, uint32_t offset, void *ring, uint32_
     if (r || (r = check_path(path))) return r;
     if ((i = stream_new(ring, ring_bytes)) < 0) return i;
     if ((f = f_open(&streams[i].fil, path, FA_READ)) != FR_OK) return map(f);
-    if ((f = f_lseek(&streams[i].fil, offset)) != FR_OK) { f_close(&streams[i].fil); return map(f); }
-    stream_start(&streams[i], ring, ring_bytes, 0);
+    stream_start(&streams[i], ring, ring_bytes, 0, offset);   /* the card context moves to offset (stream_step) */
     return i;
 }
 
@@ -897,7 +925,7 @@ int32_t files_stream_create(const char *path, uint32_t reserve, void *ring, uint
         reserve -= n;
     }
     if (f != FR_OK) { f_close(&streams[i].fil); return map(f); }
-    stream_start(&streams[i], ring, ring_bytes, 1);
+    stream_start(&streams[i], ring, ring_bytes, 1, 0);
     return i;
 }
 
@@ -905,7 +933,7 @@ uint32_t files_stream_read(int32_t id, void *out, uint32_t bytes)
 {
     stream_t *s = stream(id);
     u32 n, at, first;
-    if (!s || s->writing || s->error) return 0;
+    if (!s || s->writing || s->error || s->seek_asked != s->seek_served) return 0;
     n = s->in - s->out;
     if (n > bytes) n = bytes;
     at = s->out & s->mask;
@@ -945,6 +973,7 @@ int32_t files_stream_status(int32_t id, enaga_stream_status_t *status)
     status->underruns = s->underruns;
     status->state = s->error ? s->error
                   : s->writing ? ENAGA_STREAM_RUNNING
+                  : s->seek_asked != s->seek_served ? ENAGA_STREAM_FILLING
                   : s->eof && in == out ? ENAGA_STREAM_ENDED
                   : s->primed ? ENAGA_STREAM_RUNNING : ENAGA_STREAM_FILLING;
     return ENAGA_FILE_OK;
@@ -959,16 +988,34 @@ static u32 stream_chunk(const stream_t *s)
     return q < most ? q : most;
 }
 
-static u32 stream_need(const stream_t *s)    /* 0 = nothing to do; else higher is needier, 1 to 1025 */
+static u32 stream_need(const stream_t *s)    /* 0 = nothing to do; else higher is needier, 1 to 1026 */
 {
     u32 size = s->mask + 1, used = s->in - s->out, shift = (u32)__builtin_ctz(size) - 10;   /* size >= 4096 */
     if (!s->used || s->error || !mounted) return 0;
     if (s->writing) return used >= stream_chunk(s) ? 1 + (used >> shift) : 0;
+    if (s->seek_asked != s->seek_served) return 1026;   /* a seek first: its ring is empty to the app meanwhile */
     if (s->eof || size - used < stream_chunk(s)) return 0;
     return 1 + ((size - used) >> shift);
 }
 
-/* One FatFs call for a stream: a chunk into a playback ring, or out of a recording one, up to the ring's end. */
+/* A playback stream's seek (stream_seek, or its open): the file's clusters mapped the first time, then the move. Read
+ * gives nothing until served, so the ring is the card context's to empty. */
+static void seek_step(stream_t *s)
+{
+    u32 asked = s->seek_asked, to = s->seek_to;   /* a seek asked while this one waits on the card comes next */
+    FRESULT f;
+    if (!s->mapped) {
+        s->mapped = 1;
+        map_clusters(&s->fil, s->clusters);
+    }
+    if ((f = f_lseek(&s->fil, to)) != FR_OK) { s->error = map(f); return; }
+    s->in = s->out;
+    s->eof = 0;
+    s->primed = 0;
+    s->seek_served = asked;
+}
+
+/* One FatFs call for a stream: a seek, a chunk into a playback ring, or out of a recording one, up to the ring's end. */
 static void stream_step(stream_t *s, int flush)
 {
     u32 size = s->mask + 1, used = s->in - s->out, at, want, end, past;
@@ -986,6 +1033,7 @@ static void stream_step(stream_t *s, int flush)
         if (f != FR_OK) s->error = map(f);
         else if (got < want) s->error = ENAGA_FILE_FULL;
     } else {
+        if (s->seek_asked != s->seek_served) { seek_step(s); return; }
         at = s->in & s->mask;
         want = size - used < size - at ? size - used : size - at;
         if (want > stream_chunk(s)) want = stream_chunk(s);
@@ -1023,6 +1071,17 @@ int files_streams_low(void)                   /* under half a ring left before a
         if (s->writing ? size - used < size / 2 : !s->eof && used < size / 2) return 1;
     }
     return 0;
+}
+
+int32_t files_stream_seek(int32_t id, uint32_t offset)   /* returns at once: the card context moves (seek_step) */
+{
+    stream_t *s;
+    if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
+    if (!(s = stream(id)) || s->writing) return ENAGA_FILE_BAD_HANDLE;
+    if (s->error) return s->error;
+    s->seek_to = offset;
+    s->seek_asked++;                          /* last: from here read gives nothing and the card context moves */
+    return ENAGA_FILE_OK;
 }
 
 int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes)

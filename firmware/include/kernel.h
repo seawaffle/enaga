@@ -302,6 +302,7 @@ uint32_t files_stream_read(int32_t stream, void *out, uint32_t bytes);
 uint32_t files_stream_write(int32_t stream, const void *data, uint32_t bytes);
 int32_t files_stream_status(int32_t stream, enaga_stream_status_t *status);
 int32_t files_stream_close(int32_t stream, const void *header, uint32_t header_bytes);
+int32_t files_stream_seek(int32_t id, uint32_t offset);
 extern char crash_reason[48];
 
 /* leds.c: panel LEDs by enaga_led, cached per address so only changes are sent */
