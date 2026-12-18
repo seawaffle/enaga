@@ -288,7 +288,15 @@ static int status_line(u32 step)
              break;
     case 29: add_text("AUDIO_RESTARTS "); add_dec(audio_restarts); break;
     case 30: add_text("CARD_PAUSES "); add_dec(card_pauses); break;   /* card.c: rounds that gave way to the main loop */
-    case 31: break;                            /* the end: the command alone */
+    case 31: {                                 /* files.c: files_space, and its last count after a mount */
+        uint32_t free = 0, total = 0;
+        int32_t r = files_space(&free, &total);
+        add_text("CARD_SPACE "); add_text(r < 0 ? "-" : ""); add_dec((u32)(r < 0 ? -r : r));
+        add_text(" FREE_KIB "); add_dec(free); add_text(" TOTAL_KIB "); add_dec(total);
+        add_text(" COUNT_MS "); add_dec(space_count_ms); add_text(" COUNTS "); add_dec(space_counts);
+        break;
+    }
+    case 32: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

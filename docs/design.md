@@ -5188,5 +5188,7 @@ FatFs doesn't always have the count: FAT12/16 and exFAT have none on the card, a
 FAT32 card, so it is never made in the call: `files_mount` asks for it, and the card's context makes it
 (`f_getfree`) in a round with no request waiting and no stream open, since a round making it would hold every
 stream's ring. Until then the call answers `ENAGA_FILE_BUSY` (and asks again). At boot the count is made before
-the app starts. `tests/test_card_space.py`: FAT16, FAT32 and exFAT cards, the count as FatFs on the PC finds it, a
-1 MiB file's clusters taken and given back.
+the app starts. STATUS has `CARD_SPACE`: the answer, and how long the last count took (`COUNT_MS`), which a unit
+shows for its own card after each mount (USB DRIVE's end is one). `tests/test_card_space.py`: FAT16, FAT32 and
+exFAT cards, the count as FatFs on the PC finds it, a 1 MiB file's clusters taken and given back;
+`tests/unit/card_space.py` the same on a unit, against STATUS.

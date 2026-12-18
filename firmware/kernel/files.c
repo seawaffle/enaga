@@ -65,6 +65,7 @@ typedef struct {
 static FATFS fs;
 static int mounted;
 static volatile u8 space_wanted;             /* the free count unknown: the card context counts it (files_card_round) */
+u32 space_count_ms, space_counts;            /* the last count's time, start to end, and how many (STATUS CARD_SPACE) */
 static handle_t handles[ENAGA_FILES_OPEN];
 static request_t queue[FILES_QUEUE];
 static unsigned queue_head, queue_count;
@@ -1218,7 +1219,10 @@ void files_card_round(void)                   /* card context: a stream step, th
     } else if (mounted && space_wanted && !streams_open()) {   /* a count may scan the whole FAT: never under a stream */
         DWORD n;
         FATFS *p;
+        u32 start = tsc_read();
         f_getfree("", &n, &p);                /* at once when FatFs knows it; it keeps it up to date from then on */
+        space_count_ms = (tsc_read() - start) / TICKS_PER_MS;
+        space_counts++;
         space_wanted = 0;
         worked = 1;
     }
