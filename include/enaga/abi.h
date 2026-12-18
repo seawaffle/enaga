@@ -385,10 +385,16 @@ typedef struct enaga_host {
     int32_t (*copy_done)(int32_t copy);
     /* Enaga 1.1. A playback stream plays on from byte `offset` of its file (past the end: at the end). What its ring
      * held is dropped: read gives nothing (and counts no underrun), and status says ENAGA_STREAM_FILLING, until the ring
-     * has filled from there; position counts on. Returns at once, the card's work done in the main loop; the stream's
+     * has filled from there; position counts on. Returns at once, the move done on the card's own context; the stream's
      * file has its clusters mapped once opened, so moving in it reads nothing of the file system. ENAGA_FILE_OK,
      * ENAGA_FILE_BAD_HANDLE (not open, or a recording), the stream's error, or ENAGA_FILE_WRONG_CONTEXT. Main context. */
     int32_t (*stream_seek)(int32_t stream, uint32_t offset);
+    /* Enaga 1.1. The card's free space and its size, in KiB (to 4 TiB), either pointer may be 0. Free space is FatFs's
+     * count of free clusters, kept up to date as files grow and go, so asking costs nothing and is current to the
+     * last cluster a stream took. ENAGA_FILE_OK; ENAGA_FILE_BUSY while Enaga is still counting (after the card is
+     * mounted, on exFAT or a FAT32 card without a trusted count: done once no stream is open, so an app asking with a
+     * stream open may wait until it closes); ENAGA_FILE_NO_CARD; ENAGA_FILE_WRONG_CONTEXT. Main context. */
+    int32_t (*card_space)(uint32_t *free_kib, uint32_t *total_kib);
 } enaga_host_t;
 
 /* What the app gives Enaga. Every callback receives `context`; any callback may be 0. */

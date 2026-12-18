@@ -132,6 +132,8 @@ class UsbDebug(Emulated):
         self.assertEqual(int(status["LOG_COUNT"]), self.emu.word("log_count"))
         self.assertIn("USB_AUDIO_IN", status)
         self.assertRegex(status["BACKSTOP"], r"^ON KICKS \d+$")
+        self.assertRegex(status["CARD_PAUSES"], r"^\d+$")
+        self.assertRegex(status["CARD_SPACE"], r"^0 FREE_KIB [1-9]\d* TOTAL_KIB [1-9]\d* COUNT_MS \d+ COUNTS [1-9]\d*$")
 
     def test_screen(self):
         from display import pixels

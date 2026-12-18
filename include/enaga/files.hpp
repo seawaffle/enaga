@@ -30,6 +30,9 @@ inline int32_t info(const char *path, Info &out) { return host().file_info(path,
 inline int32_t remove(const char *path) { return host().file_remove(path); }
 inline int32_t rename(const char *from, const char *to) { return host().file_rename(from, to); }   // or move; never replaces
 inline int32_t make_folder(const char *path) { return host().file_make_folder(path); }
+// The card's free space and size in KiB (Enaga 1.1): ENAGA_FILE_OK, ENAGA_FILE_BUSY while Enaga is still counting,
+// ENAGA_FILE_NO_CARD. Costs nothing: ask as often as the screen needs.
+inline int32_t space(uint32_t &free_kib, uint32_t &total_kib) { return host().card_space(&free_kib, &total_kib); }
 
 // Callbacks as a plain function and its argument...
 inline int32_t load(const char *path, void *buffer, uint32_t max, enaga_file_done_t done, void *user) {

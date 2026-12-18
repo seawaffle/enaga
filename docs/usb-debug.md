@@ -268,6 +268,7 @@ output, or play into it as an input), a script can check an app's MIDI and sound
 | `AUDIO_LOAD_AVERAGE` | the audio load smoothed over about 0.34 s, per mille of the block's time |
 | `AUDIO_RESTARTS` | the times since start-up the audio output stopped (an underrun of the codec's interface) and Enaga restarted it; each also logs `AUDIO RESTARTED` |
 | `CARD_PAUSES` | the times since start-up the card's work gave way to the main loop in the middle of a FatFs call, while it waited on the card (docs/design.md "The card off the main loop") |
+| `CARD_SPACE` | `files::space` as an app would have it: its result (0, or `-12` while still counting, `-1` with no card), `FREE_KIB` and `TOTAL_KIB`; `COUNT_MS`, how long the last count after a mount took (0 when FatFs had the count already, as on FAT32 with a valid FSINFO), and `COUNTS`, how many there have been (docs/design.md "The card's free space") |
 
 The four `USB_DRIVE_...` lines and `USB_ISR` are for work on Enaga's USB DRIVE speed. On a computer, a port on the
 CPU's own USB controller (often the rear ones) can be several times faster for USB DRIVE than one on the chipset's,

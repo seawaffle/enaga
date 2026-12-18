@@ -148,8 +148,8 @@ firmware does in the same time.
 tests/apps/seekbench, tests/unit/benchmark/b12_seek.py. Nine 6 MB files of its own (written the first time, then
 kept), then 40 moves to scattered places in one, each timed from the call to `ready()` (64 KiB ring):
 - **SEEK:** by `Stream::seek`;
-- **REOPEN:** by closing the stream and opening it at the place, as apps did before 1.1; OPEN is the time spent
-  inside `open`, which holds the main loop;
+- **REOPEN:** by closing the stream and opening it at the place, as apps did before 1.1; a line of its own, `OPEN`,
+  gives the time spent inside `open`, which holds the main loop;
 - **BUSY:** by `seek` while eight more streams play, and their underruns;
 - **SAVE:** a 4 MiB `files::save` while the eight play, and their underruns (streams are topped up between its
   pieces from 1.1).
@@ -157,7 +157,9 @@ kept), then 40 moves to scattered places in one, each timed from the call to `re
 Each line has GAP, the longest wait between two `update` calls meanwhile.
 
 **Result:** what a seek costs on a real card, how much of the old way's wait was the main loop's, and whether
-playing streams survive seeks and saves.
+playing streams survive seeks and saves. Unit session 36: a seek 6.8 ms to `ready()` (9 at most), a reopen 12.3
+(`open` 0.9 of it), a seek among eight streams 7.7 (19 at most) without an underrun; the save 1,707 ms, no
+underrun (docs/design.md "Unit session 36").
 
 ## Order and effort
 

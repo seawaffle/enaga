@@ -23,5 +23,5 @@ def run(u):
     path.write_text(json.dumps(data, indent=1) + "\n")
     u.check(done, f"B12 done ({len(lines)} lines)")
     u.check(not any("FAILED" in t for t in lines), "no failure line")
-    for name in ("SEEK", "REOPEN", "BUSY", "SAVE"):
+    for name in ("SEEK", "OPEN", "REOPEN", "BUSY", "SAVE"):
         u.check(any(t.startswith(f"B12 {name} ") for t in lines), f"a {name} line")

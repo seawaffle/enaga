@@ -64,6 +64,8 @@ typedef struct {
 
 static FATFS fs;
 static int mounted;
+static volatile u8 space_wanted;             /* the free count unknown: the card context counts it (files_card_round) */
+u32 space_count_ms, space_counts;            /* the last count's time, start to end, and how many (STATUS CARD_SPACE) */
 static handle_t handles[ENAGA_FILES_OPEN];
 static request_t queue[FILES_QUEUE];
 static unsigned queue_head, queue_count;
@@ -392,6 +394,7 @@ int files_mount(void)                         /* FR_OK or the FatFs error */
         }
     }
     mounted = r == FR_OK;
+    space_wanted = (u8)mounted;               /* counted now, ahead of an app asking (exFAT, or a FAT32 FSINFO not trusted) */
     if (mounted) log_card_size();
     if (mounted && !sd_high_speed && !logged_slow) {   /* once: the card stayed at default speed (STATUS SD_BUS) */
         logged_slow = 1;
@@ -1084,6 +1087,28 @@ int32_t files_stream_seek(int32_t id, uint32_t offset)   /* returns at once: the
     return ENAGA_FILE_OK;
 }
 
+static int streams_open(void)
+{
+    u32 i;
+    for (i = 0; i < ENAGA_STREAMS; i++) if (streams[i].used) return 1;
+    return 0;
+}
+
+/* The card's free space and size in KiB (Enaga 1.1), from FatFs's count of free clusters, which it keeps up to date
+ * as files grow and go. A count it doesn't have yet (exFAT, or a FAT32 card whose FSINFO isn't trusted, after each
+ * mount) is made on the card's context once no stream is open: ENAGA_FILE_BUSY until then. */
+int32_t files_space(uint32_t *free_kib, uint32_t *total_kib)
+{
+    DWORD free;
+    if (irq_active) return ENAGA_FILE_WRONG_CONTEXT;
+    if (!mounted) return ENAGA_FILE_NO_CARD;
+    free = fs.free_clst;                      /* one word: a round changing it gives the count before or after */
+    if (free > fs.n_fatent - 2) { space_wanted = 1; return ENAGA_FILE_BUSY; }
+    if (free_kib) *free_kib = (uint32_t)((u64)free * fs.csize / 2);
+    if (total_kib) *total_kib = (uint32_t)((u64)(fs.n_fatent - 2) * fs.csize / 2);
+    return ENAGA_FILE_OK;
+}
+
 int32_t files_stream_close(int32_t id, const void *header, uint32_t header_bytes)
 {
     stream_t *s;
@@ -1190,6 +1215,15 @@ void files_card_round(void)                   /* card context: a stream step, th
         request_t *r = &queue[queue_head];
         if (r->cancelled) finish(ENAGA_FILE_CANCELLED);
         else step(r);
+        worked = 1;
+    } else if (mounted && space_wanted && !streams_open()) {   /* a count may scan the whole FAT: never under a stream */
+        DWORD n;
+        FATFS *p;
+        u32 start = tsc_read();
+        f_getfree("", &n, &p);                /* at once when FatFs knows it; it keeps it up to date from then on */
+        space_count_ms = (tsc_read() - start) / TICKS_PER_MS;
+        space_counts++;
+        space_wanted = 0;
         worked = 1;
     }
     round_worked = worked;

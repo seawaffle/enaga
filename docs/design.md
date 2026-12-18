@@ -5177,3 +5177,46 @@ card. Now (`FF_USE_FASTSEEK`):
 - **Tests.** `tests/test_stream_seek.py` (tests/apps/seek): a file whose every word holds its offset, seeks far,
   twice in a row, past the end and back, each read where it should be, no FAT sector read between the first seek and
   the last (10 with the map left out), and `ENAGA_FILE_BAD_HANDLE` for a recording. Also run pausing at every wait.
+
+### The card's free space (2026-12-18)
+
+Asked for by the glitch sampler, to show the recording time left. `card_space` (host table, Enaga 1.1;
+`files::space`) answers from FatFs's own count of free clusters (`fs.free_clst`), which FatFs keeps up to date as
+chains grow and are removed, so the call reads a word and the answer is current to the last cluster a stream took.
+FatFs doesn't always have the count: FAT12/16 and exFAT have none on the card, and FAT32's FSINFO is trusted
+(`FF_FS_NOFSINFO` 0) only when valid. A count then means reading the whole FAT or exFAT's bitmap, seconds on a large
+FAT32 card, so it is never made in the call: `files_mount` asks for it, and the card's context makes it
+(`f_getfree`) in a round with no request waiting and no stream open, since a round making it would hold every
+stream's ring. Until then the call answers `ENAGA_FILE_BUSY` (and asks again). At boot the count is made before
+the app starts. STATUS has `CARD_SPACE`: the answer, and how long the last count took (`COUNT_MS`), which a unit
+shows for its own card after each mount (USB DRIVE's end is one). `tests/test_card_space.py`: FAT16, FAT32 and
+exFAT cards, the count as FatFs on the PC finds it, a 1 MiB file's clusters taken and given back;
+`tests/unit/card_space.py` the same on a unit, against STATUS.
+
+### Unit session 36: the card off the main loop, seeks, the card's free space (2026-12-18)
+
+Build `c9977b6` (the card's own context, streams fed during saves, `stream_seek` and fast seek, `card_space`), the
+agent alone after the flash, about 22 minutes; every part passed, no card error, no `FATAL` outside
+`crash_recovery`, `AUDIO_RESTARTS` 0. The card: FAT32, 3.6 GiB, 4 KiB clusters.
+- **The main loop no longer waits on the card.** B8's `GAP` (the longest wait between two `update` calls) was 3 to 7
+  ms on all 18 runs, against 50 to 365 ms in session 35 on the runs that record; `LAG` (a pad hit's wait) at most 3
+  to 7 ms, against up to 363. B4 likewise: `GAP` 3 to 7 ms, against up to 420 in session 34. `CARD_PAUSES` grew by
+  about 115,000 in each of B8 and B4, none while idle.
+- **Streams did better, not worse:** underruns and frames lost fell on every run that had them (by 10 to 50 %), and
+  B8's run 8 (`P16 L650`) went from 15,632 underruns to none. One cell went the other way: B8's run 9 (`P8 K2x16
+  L650`) lost 3,350 frames (70 ms of one recording, its ring full once), none in session 35; one sample.
+- **Rings fill a little slower:** from open to `ready()` about 17 % longer on B4's 64 KiB rings (139 ms for 16
+  streams, 118 before), a few % on others. The card now stops at each 2 ms slice for the rest of the main loop's
+  pass, where it used to run to the end. Audio load peaks on the lightest runs 37 per mille against 20.
+- **B12, seeks** (40 to scattered places in a 6 MB file): `Stream::seek` to `ready()` 6.8 ms on average, 9 at most;
+  closing and opening at the place 12.3 ms (`open` itself 0.9 ms, as it now leaves the move to the card's context);
+  seeks among eight playing streams 7.7 ms, 19 at most, with no underrun; a 4 MiB `files::save` among them 1,707 ms
+  (an immediate call, so `update` waits that long), no underrun. The `REOPEN` line's `GAP` was cut off (past the
+  log's 39 characters); the time inside `open` is now a line of its own (`B12 OPEN`).
+- **The free space** in STATUS `CARD_SPACE` and from `files::space` agreed with Windows to the byte (free and total),
+  after 11 mounts. `COUNT_MS` was 0 each time: FAT32 with a valid FSINFO, so FatFs had the count (the brief did not
+  say so). The card's free space fell over the session by what its files took, so the count was not stale. A
+  1 MiB save took 1,032 KiB and gave back all but its folder's 8 KiB. An exFAT card, where Enaga counts, was not tried
+  on a unit.
+- `SD SLOW 366 MS` / `371 MS` once each, on the first write after a start, as before. `OVERRUNS` 4 in part C
+  (`crash_recovery`), 3 in session 35.

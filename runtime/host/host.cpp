@@ -147,6 +147,9 @@ struct Stream {
 };
 Stream g_streams[ENAGA_STREAMS];
 bool g_starve = false;
+uint32_t g_total_kib = 32u << 20;          // card_space(): a 32 GiB card, free what its files leave, until the test says
+int64_t g_free_kib = -1;                   // the test's free space, or -1
+bool g_counting = false;
 
 std::string upper(std::string text) {
     for (char &c : text) c = char(c >= 'a' && c <= 'z' ? c - 32 : c);
@@ -482,6 +485,18 @@ int32_t stream_status(int32_t s, enaga_stream_status_t *status) {
     }
     return ENAGA_FILE_OK;
 }
+int32_t card_space(uint32_t *free_kib, uint32_t *total_kib) {
+    if (!g_card) return ENAGA_FILE_NO_CARD;
+    if (g_fail && g_fail != ENAGA_FILE_FULL) return g_fail;
+    if (g_counting) return ENAGA_FILE_BUSY;
+    uint64_t used = 0;
+    for (const auto &[k, f] : g_files) used += (f.bytes.size() + 1023) / 1024;
+    const uint32_t free = g_free_kib >= 0 ? uint32_t(g_free_kib) : g_fail ? 0 : used >= g_total_kib ? 0 : uint32_t(g_total_kib - used);
+    if (free_kib) *free_kib = free;
+    if (total_kib) *total_kib = g_total_kib;
+    return ENAGA_FILE_OK;
+}
+
 int32_t stream_seek(int32_t s, uint32_t offset) {   // the card is instant here: the ring is full again at once
     Stream *st = stream(s);
     if (!st || st->recording) return ENAGA_FILE_BAD_HANDLE;
@@ -556,6 +571,7 @@ enaga_host_t make() {
     h.stream_status = stream_status;
     h.stream_close = stream_close;
     h.stream_seek = stream_seek;
+    h.card_space = card_space;
     h.open_menu = [] {};
     h.set_busy = [](uint32_t) {};
     h.speaker = [](uint32_t) {};
@@ -669,6 +685,9 @@ std::vector<std::string> card_paths() {
 }
 void fail_card(int32_t error) { g_fail = error < 0 ? error : 0; }
 void starve_streams(bool starve) { g_starve = starve; }
+void card_size(uint32_t total_kib) { g_total_kib = total_kib; }
+void card_free(int64_t free_kib) { g_free_kib = free_kib; }
+void card_counting(bool counting) { g_counting = counting; }
 size_t pending_files() { return g_requests.size(); }
 size_t run_files(size_t max) {
     size_t done = 0;
