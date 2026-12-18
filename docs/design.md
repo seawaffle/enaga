@@ -5220,3 +5220,16 @@ agent alone after the flash, about 22 minutes; every part passed, no card error,
   on a unit.
 - `SD SLOW 366 MS` / `371 MS` once each, on the first write after a start, as before. `OVERRUNS` 4 in part C
   (`crash_recovery`), 3 in session 35.
+
+### Giving way only on long waits (2026-12-18)
+
+Unit session 36 showed the card's context costing rings about 17 % of their fill speed (B4, 64 KiB rings: 139 ms for
+16 streams, 118 before). The SD driver calls `sd_wait_hook` from the first moment of every wait, and once the slice
+was used the next wait gave way, whatever it was: mostly a command answered in microseconds or a short transfer,
+after which the card sat idle for the main loop's whole pass (about 0.3 ms; some 220 pauses a second). Now a wait
+gives way only once it has lasted 0.3 ms (`CARD_WAIT_GIVE_WAY_TICKS`, the driver noting when each wait began in
+`sd_wait_start`): long transfers and the writes a card takes its time over still give way, and the main loop runs
+while they go on. Short waits run through; since FatFs reads at most a cluster per transfer (4 KiB on the unit's
+card), a run of short ones could otherwise go on, so 2 ms past the slice (`CARD_OVER_TICKS`) any wait gives way. The
+main loop's wait for the card is then at most about 4 ms plus one transfer. The emulator's card answers at once, so
+only a unit shows the effect: fewer `CARD_PAUSES`, B4's `Ready` back near session 34's, `GAP` still a few ms.

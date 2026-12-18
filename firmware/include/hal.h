@@ -110,7 +110,8 @@ extern u32 sd_sectors;               /* the card's size in sectors, from its CSD
 extern u32 sd_csd[4];                /* the CSD as read: [3] holds bits 127-96 ... [0] bits 31-0 */
 void sd_power_cycle(void);           /* GP4[1] high 250 ms, then low (a guess at the card's power switch) */
 extern void (*sd_wait_hook)(void);   /* called while the driver waits on the card (the kernel feeds its watchdog) */
-extern int sd_cpu_moving;             /* the CPU is moving a transfer's data (EDMA off): the wait must not pause */
+extern int sd_cpu_moving;
+extern u32 sd_wait_start;                  /* when the wait sd_wait_hook is called from began (timer_ticks) */             /* the CPU is moving a transfer's data (EDMA off): the wait must not pause */
 extern int sd_io_error;              /* the last sd_read / sd_write failure: its return code (-7: CMD12) ... */
 extern u32 sd_io_status;             /* ... MMCST0 bits, or for -6 the card status (still programming after 1 s) */
 extern u32 sd_write_slowest;          /* the longest write command so far (up to 128 sectors), in time-stamp ticks */

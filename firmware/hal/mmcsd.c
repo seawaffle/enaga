@@ -100,6 +100,7 @@ static u32 last_st;                /* what the last command's wait returned, for
 int sd_error;
 u32 sd_error_status;
 void (*sd_wait_hook)(void);
+u32 sd_wait_start;                         /* timer_ticks() when the wait the hook is called from began */
 int sd_cpu_moving;                         /* in a transfer the CPU moves, 64 bytes at each FIFO flag */
 int sd_io_error;
 u32 sd_io_command;
@@ -122,6 +123,7 @@ int sd_present(void) { return !(gpio_read_bank16(4) & 1); }
 static u32 wait_status(u32 want, u32 timeout_ms)
 {
     u32 st, start = timer_ticks();
+    sd_wait_start = start;
     for (;;) {
         if (sd_wait_hook) sd_wait_hook();
         status |= REG32(MMC + MMCST0);
@@ -194,6 +196,7 @@ static int io_fail(int code, u32 st)  /* sd_read / sd_write failures, for the ke
 static void pause_ms(u32 ms)
 {
     u32 start = timer_ticks();
+    sd_wait_start = start;
     while (timer_ticks() - start < ms * TICKS_PER_MS)
         if (sd_wait_hook) sd_wait_hook();
 }

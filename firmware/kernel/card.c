@@ -73,12 +73,26 @@ int card_resume(u32 ticks)
 
 int card_busy(void) { return mid; }          /* a round is in the middle of its work */
 
-/* sd_wait_hook: the driver waits on the card. Feeds the watchdog; in the card context, past the slice and not
- * while the CPU itself is moving the data (EDMA off: the controller's FIFO would overflow), gives way. */
+/* A wait on the card gives way only once it has lasted this long. The driver calls the hook from the first moment
+ * of every wait, most of which end in microseconds (a command's answer, a short transfer); giving way there left
+ * the card idle for the main loop's whole pass, about as long as this, each time: rings took 17 % longer to fill on
+ * a unit (unit session 36). A wait still going after this, a long transfer or a write the card programs, gives way;
+ * and CARD_OVER_TICKS past the slice any wait does, so short ones (FatFs reads a cluster at a time: 4 KiB on some
+ * cards) can't hold the main loop on and on. */
+#define CARD_WAIT_GIVE_WAY_TICKS (TICKS_PER_MS * 3u / 10u)
+#define CARD_OVER_TICKS (TICKS_PER_MS * 2u)
+
+/* sd_wait_hook: the driver waits on the card. Feeds the watchdog; in the card context, past the slice once the wait
+ * has lasted CARD_WAIT_GIVE_WAY_TICKS (CARD_OVER_TICKS past it at once), and not while the CPU itself is moving the data (EDMA off: the controller's
+ * FIFO would overflow), gives way. */
 void card_wait(void)
 {
+    u32 now;
     watchdog_feed_card();
-    if (card_executing && !quiescing && !sd_cpu_moving && (card_test_pause || tsc_read() - slice_start >= slice_ticks)) {
+    if (!card_executing || quiescing || sd_cpu_moving) return;
+    now = tsc_read();
+    if (card_test_pause || (now - slice_start >= slice_ticks &&
+                            (now - sd_wait_start >= CARD_WAIT_GIVE_WAY_TICKS || now - slice_start >= slice_ticks + CARD_OVER_TICKS))) {
         card_pauses++;
         worker_switch(&card_sp, resumer_sp);
     }
