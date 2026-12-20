@@ -919,5 +919,7 @@ and `synth`, and look at the screenshots.
     session 36. `unit_test.py`'s `loop_regions`: `LOOP 0 0 5 96000`, no mismatches in the short loops, and which of
     them underrun (the shortest loop the unit's card keeps up with). STOCK FIRMWARE to SmplTrek 3.2.174 and back
     (`BACK FROM STOCK FIRMWARE`). An exFAT card's `CARD_SPACE`: right, and its `COUNT_MS`.
+    **Done** in unit session 37 (2026-12-20, build `9f83dde`): fills no faster (the change was reverted), loops clean
+    down to 512 frames, the stock round trip works; exFAT not tried.
 
 Afterwards the official update restores the unit ("Installing and recovery").

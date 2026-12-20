@@ -761,8 +761,10 @@ song_.render_add(left, right, frames, song_.rate_for(0.0f), 0.8f, 0.8f);
   carries on from the waiting one, interpolating across the join as anywhere else, and sends the other back to
   the start (`Stream::seek` from `audio`), so it has a whole time round to fill again. A loop shorter than that
   (a seek fills a 64 KiB ring in about 7 ms on a unit, about 20 among eight playing streams; more under heavy card
-  load) comes round to a ring not yet full: a gap, counted in `underruns()`, as a dry ring. Keep short loops in
-  memory, in a `dsp::Sample` with `SamplePlayer`. A loop moved behind the play position (or seeked past) goes to
+  load) comes round to a ring not yet full: a gap, counted in `underruns()`, as a dry ring. On a unit with nothing
+  else on the card, loops down to `loop_min` (512 frames, 10.7 ms) played clean, 16 KiB rings at 24-bit stereo (unit
+  session 37); with other streams or recordings busy, keep short loops in memory, in a `dsp::Sample` with
+  `SamplePlayer`. A loop moved behind the play position (or seeked past) goes to
   the new start at once, from a stream just sent there: a short gap while it fills.
 - **If the ring runs dry** (the card too slow), the player waits where it is: the rest of the block is silent,
   `underruns()` counts it, and the file goes on from the same frame when the data comes, so nothing is skipped.
