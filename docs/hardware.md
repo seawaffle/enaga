@@ -913,5 +913,13 @@ and `synth`, and look at the screenshots.
     The card's free space (`unit_test.py`'s `card_space`, STATUS `CARD_SPACE`): within a cluster or so of what the
     computer shows for the card, and `COUNT_MS` after a mount short enough not to delay an app's start. **Done** in
     unit session 36 (2026-12-18, build `c9977b6`): `GAP` 3 to 7 ms; free space exact on FAT32 (exFAT not tried).
+51. **Faster fills, loop regions, and the stock round trip** (docs/design.md "Giving way only on long waits", "Loop
+    regions in StreamPlayer"; unit session 37): B4's `Ready ms` back near session 34's and B8's `RDY` near session
+    35's, with `GAP` still a few ms and no more underruns or frames lost; `CARD_PAUSES` growing more slowly than in
+    session 36. `unit_test.py`'s `loop_regions`: `LOOP 0 0 5 96000`, no mismatches in the short loops, and which of
+    them underrun (the shortest loop the unit's card keeps up with). STOCK FIRMWARE to SmplTrek 3.2.174 and back
+    (`BACK FROM STOCK FIRMWARE`). An exFAT card's `CARD_SPACE`: right, and its `COUNT_MS`.
+    **Done** in unit session 37 (2026-12-20, build `9f83dde`): fills no faster (the change was reverted), loops clean
+    down to 512 frames, the stock round trip works; exFAT not tried.
 
 Afterwards the official update restores the unit ("Installing and recovery").

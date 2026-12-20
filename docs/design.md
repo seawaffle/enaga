@@ -5220,3 +5220,57 @@ agent alone after the flash, about 22 minutes; every part passed, no card error,
   on a unit.
 - `SD SLOW 366 MS` / `371 MS` once each, on the first write after a start, as before. `OVERRUNS` 4 in part C
   (`crash_recovery`), 3 in session 35.
+
+### Giving way only on long waits (2026-12-18)
+
+Unit session 36 showed the card's context costing rings about 17 % of their fill speed (B4, 64 KiB rings: 139 ms for
+16 streams, 118 before). The SD driver calls `sd_wait_hook` from the first moment of every wait, and once the slice
+was used the next wait gave way, whatever it was: mostly a command answered in microseconds or a short transfer,
+after which the card sat idle for the main loop's whole pass (about 0.3 ms; some 220 pauses a second). Now a wait
+gives way only once it has lasted 0.3 ms (`CARD_WAIT_GIVE_WAY_TICKS`, the driver noting when each wait began in
+`sd_wait_start`): long transfers and the writes a card takes its time over still give way, and the main loop runs
+while they go on. Short waits run through; since FatFs reads at most a cluster per transfer (4 KiB on the unit's
+card), a run of short ones could otherwise go on, so 2 ms past the slice (`CARD_OVER_TICKS`) any wait gives way. The
+main loop's wait for the card is then at most about 4 ms plus one transfer. The emulator's card answers at once, so
+only a unit shows the effect: fewer `CARD_PAUSES`, B4's `Ready` back near session 34's, `GAP` still a few ms.
+**Reverted after unit session 37** (below): the pauses fell, the fills did not get faster, and `GAP` rose.
+
+### Loop regions in StreamPlayer (2026-12-18)
+
+A sampler wants a long file looped without loading it, and `Stream::seek` alone leaves a gap at each lap: a seek
+refills a ring in 7 to 20 ms on a unit. So `StreamPlayer::loop` opens a second stream on a ring the app gives, at the
+loop's start, and keeps it there: `fill` limits the playing stream to the loop's end (`left_`, from `read_at_`), and
+when it is used up switches `cur_` to the waiting stream and, in `audio`, sends the one just left back to the start
+for the next lap. The window carries straight on across the join, so the interpolation never sees it. For that,
+`stream_seek` may be called from `audio` (Enaga 1.1, not yet released, so the contract could still be widened): it
+writes `seek_to` and then counts `seek_asked`, and the card's context reads them in that order, so an interrupt
+between its two reads only makes it seek twice. `position()` follows the join (`wrap_at_`, the window index where
+the start begins). Changes from the main context (`loop` again, `unloop`) are asked by a counter and taken up at
+the next `render`, as only `audio` moves `cur_`. tests: tests/host/stream_player.cpp (sample for sample round a
+loop, moved, off, a seek past it), tests/apps/looper on the emulator (every sample of five laps checked in `audio`,
+the loop moved in the middle of one; with the seek refused in `audio` it never comes round), and the same paused
+at every card wait.
+
+### Unit session 37: the fill change reverted, loops clean on a unit (2026-12-20)
+
+Build `9f83dde` (the change above, loop regions, the looper saving its own file when the card has none). Run by the
+agent alone after the flash, about 22 minutes; everything passed, no card error, no `FATAL` outside
+`crash_recovery`, `AUDIO_RESTARTS 0`.
+
+- **Giving way only on long waits did not help.** `CARD_PAUSES` grew 20 to 54 % less than in session 36, but B4's
+  64 KiB rings were ready in 10 to 144 ms (session 36: 10 to 139; session 34: 8 to 118) and B8's `RDY` rose on 14
+  of 18 runs. `GAP` went from 3 to 7 ms to 5 to 9 ms, and pad readings late by over 5 ms from almost none to up to
+  337 a run on the 80 % load runs. So the short waits' pauses were not what slowed the fills; the change is reverted.
+- **Where the 17 % goes is still open.** On the emulator B4 is ready as fast with 1.0.0 as with this build, run for
+  run, so it needs a real card's timing. On the unit the 256 KiB rings are within 8 % of session 34 and the 64 KiB
+  rings (16 KiB steps) 20 to 27 % slower: a cost per step, of about half a millisecond, would fit. Next:
+  `usb_debug.py profile` during a fill on a unit.
+- **Loop regions** (`unit_test.py`'s `loop_regions`): `LOOP 0 0 5 96000`, and loops of 4,800, 2,400, 1,200 and 512
+  frames (down to `loop_min`, 10.7 ms) 20 laps each with no wrong sample and no underrun. On this card even the
+  shortest loop allowed keeps up.
+- **STOCK FIRMWARE** to SmplTrek 3.2.174 and back, the first time since session 19 and the first with the card's
+  context: back 5.0 s after the second POWER press (session 19: 4.5 s), `BACK FROM STOCK FIRMWARE`, into the app
+  that was running. One audio overrun as that app started.
+- An exFAT card was not tried (none to hand), so Enaga's own count of free space is still untried on a unit; on FAT32
+  `CARD_SPACE` again matched Windows to the byte. Seeks (B12) 1 to 3 % slower in total than session 36, the longest
+  the same.
