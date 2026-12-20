@@ -204,6 +204,7 @@ void card_wait(void);                         /* sd_wait_hook */
 void files_card_round(void);                  /* files.c: one round, on the card's stack */
 extern volatile int card_executing;
 extern u32 card_pauses;
+extern u64 card_run_ticks, card_paused_ticks, card_away_ticks;   /* STATUS CARD_TIME */
 
 extern int menu_active;                       /* the Enaga menu (menu.c) has the screen and inputs */
 extern int menu_status;                       /* ... and shows the status page */
@@ -305,6 +306,7 @@ int32_t files_stream_close(int32_t stream, const void *header, uint32_t header_b
 int32_t files_stream_seek(int32_t id, uint32_t offset);
 int32_t files_space(uint32_t *free_kib, uint32_t *total_kib);
 extern u32 space_count_ms, space_counts;
+extern u32 map_count, map_us, map_max_us;      /* STATUS CARD_MAP */
 extern char crash_reason[48];
 
 /* leds.c: panel LEDs by enaga_led, cached per address so only changes are sent */

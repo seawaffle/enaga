@@ -32,6 +32,10 @@ static int quiescing;                        /* card_quiesce: the hook does not 
 static u32 slice_start, slice_ticks;
 volatile int card_executing;                 /* on the card's stack now */
 u32 card_pauses;                             /* times a round gave way in the middle (STATUS CARD_PAUSES) */
+/* STATUS CARD_TIME, in CPU cycles: on the card's context (its rounds, audio's interrupts among them), and given way in
+ * the middle of a round (from the pause to the resume). */
+u64 card_run_ticks, card_paused_ticks;
+static u32 paused_at;
 /* Tests on the emulator, whose card answers at once, set this to give way at every wait (tests/test_card_context.py).
  * In .data, so a write before start-up is kept. */
 __attribute__((section(".data"))) volatile u32 card_test_pause;
@@ -62,12 +66,15 @@ int card_resume(u32 ticks)
 {
     if (card_executing) return 1;
     if (!started) make_frame();
-    mid = 1;
     slice_start = tsc_read();
+    if (mid) card_paused_ticks += slice_start - paused_at;
+    mid = 1;
     slice_ticks = ticks;
     card_executing = 1;
     worker_switch(&resumer_sp, card_sp);
     card_executing = 0;
+    paused_at = tsc_read();
+    card_run_ticks += paused_at - slice_start;
     return !mid;
 }
 

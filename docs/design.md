@@ -5274,3 +5274,25 @@ agent alone after the flash, about 22 minutes; everything passed, no card error,
 - An exFAT card was not tried (none to hand), so Enaga's own count of free space is still untried on a unit; on FAT32
   `CARD_SPACE` again matched Windows to the byte. Seeks (B12) 1 to 3 % slower in total than session 36, the longest
   the same.
+
+### The cluster map off the open's path (2026-12-20)
+
+Since the card left the main loop (with fast seek, in the same change), a playback stream's open made the file's
+cluster map before its first read: `f_lseek(CREATE_LINKMAP)` reads the file's whole FAT chain, about a dozen sectors
+for B4's 6 MB files, each a single-sector read. The emulator's card answers at once, so it showed nothing (B4 there
+is ready as fast with 1.0.0 as after the change, run for run); on the unit the numbers fit it. B12 refills a 64 KiB
+ring after a seek, the map made, in about 6.8 ms; session 34 (1.0.0) opened and filled one in 8; sessions 36 and 37
+took 10, and 16 streams 139 to 144 ms where they took 118, about 1.6 ms more a stream. On 256 KiB rings the map
+roughly pays for itself, as reading without one looks up each cluster in the FAT as it goes, so those runs moved
+little. The fill-speed change before (giving way only on long waits) cut the pauses and none of this, as it would.
+
+Now the open's move goes without the map, as reading did in 1.0.0, and a stream makes its map once its ring is
+first full, in a round with no stream wanting a step and no request waiting (`map_one`), so it delays nothing. A seek
+before that makes it first, as every first seek did. tests: `map_count` on the emulator, 8 for tests/apps/player's
+eight streams, 2 for the looper (the playing stream's after its fill, the loop's at its first seek), 1 for
+tests/apps/seek, whose seeks still read no FAT sector.
+
+To see where the card's time goes on a unit, STATUS has two lines (docs/usb-debug.md): `CARD_MAP` (maps made, their
+time in all and the longest) and `CARD_TIME` (on the card's context, in waits on the card, given way, and the main
+loop's time while card work waited). Unit session 38 is to show B4's 64 KiB rings back at session 34's times, and
+the map's cost on the unit's card.

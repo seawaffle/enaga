@@ -1,6 +1,7 @@
 """Stream seeks on the emulator (abi.h stream_seek; firmware/kernel/files.c seek_step): tests/apps/seek moves one
 playback stream about a 4 MiB file whose every word holds its own offset, and checks where each read lands. The
-file's clusters are mapped once the stream opens (FatFs's fast seek), so the seeks read no FAT sector.
+file's clusters are mapped once (FatFs's fast seek: after the open's first fill, or at a seek before it), so the
+seeks read no FAT sector.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_stream_seek
 """
@@ -67,6 +68,7 @@ class StreamSeek(unittest.TestCase):
                 sectors = [r["argument"] // 512 for r in rows if r["command"] in ("CMD17", "CMD18")]
                 self.assertTrue(sectors)                            # the seeks did read the file
                 self.assertEqual([n for n in sectors if n in fat], [], "FAT read while seeking")
+                self.assertEqual(emu.word("map_count"), 1)          # the one stream's, made once, not at each seek
                 image.write_bytes(emu.cpu.sd_read())
             results = dict(line.rsplit(" ", 1) for line in card.get(image, "/ENAGA/DATA/SEEK/RESULTS.TXT").decode().splitlines())
             self.assertEqual({k: int(v) for k, v in results.items()}, EXPECTED)
