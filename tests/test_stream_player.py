@@ -66,7 +66,8 @@ if __name__ == "__main__":
 class StreamPlayerEmulated(unittest.TestCase):
     def test_loop_regions_on_the_emulator(self):
         """tests/apps/looper: a loop played into and round, then moved and played round, every sample checked in
-        audio(); the second stream sent back to the loop's start from audio() (Stream::seek there)."""
+        audio(); the second stream sent back to the loop's start from audio() (Stream::seek there). Then short loops,
+        down to loop_min, 20 laps each: every sample right (the emulator's card answering at once, none underruns)."""
         import card
         from emulate import Emulation
         with tempfile.TemporaryDirectory() as d:
@@ -77,14 +78,17 @@ class StreamPlayerEmulated(unittest.TestCase):
             with Emulation() as emu:
                 emu.cpu.sd_load(image.read_bytes())
                 log = []
-                for _ in range(60):                                       # up to 6 s of emulated time
+                for _ in range(100):                                      # up to 10 s of emulated time
                     self.assertIsNone(emu.run(100 * MS)["error"])
                     log = emu.report()["log"]
-                    if "LOOP DONE" in log:
+                    if "LOOP SHORT DONE" in log:
                         break
                 self.assertIn("LOOP DONE", log, log)
+                self.assertIn("LOOP SHORT DONE", log, log)
                 self.assertEqual(emu.word("audio_overruns"), 0)
-        line = next(t for t in log if t.startswith("LOOP ") and t != "LOOP DONE")
+        shorts = [list(map(int, t.split()[2:])) for t in log if t.startswith("LOOP SHORT ") and t != "LOOP SHORT DONE"]
+        self.assertEqual(shorts, [[n, 0, 0] for n in (4800, 2400, 1200, 512)], log)
+        line = next(t for t in log if t.startswith("LOOP ") and t[5:6].isdigit())
         mismatches, underruns, laps, frames = map(int, line.split()[1:])
         self.assertEqual((mismatches, underruns, laps), (0, 0, 5), line)
         # 0-30,000 (the first lap ends), once round 10,000, 4,000 into the third, on to 52,000, twice round 12,000:

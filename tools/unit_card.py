@@ -47,6 +47,7 @@ def main():
     tone = build_app.build(paths.ROOT / "examples" / "tone", paths.BUILD / "apps" / "tone", "TONE")["package"]
     crash = build_app.build(paths.ROOT / "tests" / "apps" / "crash", paths.BUILD / "apps" / "crash", "CRASH")["package"]
     space = build_app.build(paths.ROOT / "tests" / "apps" / "space", paths.BUILD / "apps" / "space", "SPACE")["package"]
+    looper = build_app.build(paths.ROOT / "tests" / "apps" / "looper", paths.BUILD / "apps" / "looper", "LOOPER")["package"]
     shutil.rmtree(OUT, ignore_errors=True)
     tests = OUT / "unit-tests"                 # tools/unit_test.py with what it needs, for the computer at the unit
     unit_files = {tests / "unit_test.py": (paths.ROOT / "tools" / "unit_test.py").read_bytes(),
@@ -54,7 +55,7 @@ def main():
                   **{tests / "scripts" / s.name: s.read_bytes() for s in sorted((paths.ROOT / "tests" / "unit").glob("*.py"))},
                   **{tests / "packages" / f"{name}.ENA": data for name, data in
                      (("TONE", tone), ("CRASH", crash), ("CHECK", package), ("SYNTH", synth), ("WIDGETS", widgets),
-                      ("RECORDER", recorder), ("OUTS", outs), ("SPACE", space))}}
+                      ("RECORDER", recorder), ("OUTS", outs), ("SPACE", space), ("LOOPER", looper))}}
     files = {**unit_files,OUT / "install" / "SmplTrek.bin": firmware["image_path"].read_bytes(),
              OUT / "app" / "ENAGA" / "APPS" / "CHECK" / "APP.ENA": package,
              OUT / "synth" / "ENAGA" / "APPS" / "SYNTH" / "APP.ENA": synth,
