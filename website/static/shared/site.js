@@ -33,7 +33,7 @@
 
   /* The screen's colour on the Try and Connect pages: grey, or the unit's own yellow (tools/video.py --yellow, the
    * same YELLOW), kept in localStorage ("screen": "yellow" or "grey"). rgb(grey) gives a pixel of grey 0-15. */
-  const YELLOW = [255, 204, 0];
+  const YELLOW = [230, 255, 66];           /* the median of 133 photos of a lit unit (hue 68) */
   window.EnagaScreen = {
     yellow() { try { return localStorage.getItem("screen") === "yellow"; } catch (e) { return false; } },
     setYellow(on) { try { localStorage.setItem("screen", on ? "yellow" : "grey"); } catch (e) { /* not kept */ } },

@@ -38,7 +38,7 @@ SCREENS = 30                                   # asked for a second, at most: mo
 SYNC_MS = -35                                  # how much later than its sample a frame is shown: measured on a unit
 HEX = "0123456789abcdef"
 TO_HEX = bytes(ord(HEX[min(i, 15)]) for i in range(256))
-YELLOW = (255, 204, 0)                         # the unit's display at full brightness (website/static/shared/site.js too)
+YELLOW = (230, 255, 66)    # the unit's display at full brightness: the median of 133 photos of it (website/static/shared/site.js too)
 TO_GREY = bytes(17 * HEX.index(chr(i)) if chr(i) in HEX else 0 for i in range(256))
 RECORD = struct.Struct("<d8192s")              # a frame in screen.bin: its time, then two pixels a byte
 
