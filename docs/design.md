@@ -5287,3 +5287,18 @@ last header's values, so an app can show a long file's length and choose the par
 end, or 0 frames, is the new error `bad_region` (-67), not an empty sample, so a caller's off-by-one shows. Checked
 in tests/test_sampler.py (regions inside the first read, past it, after a long chunk, converted, as int16, with a
 header saying 0 bytes) and the PC host's test.
+
+### A stress run for the release (2026-12-21)
+
+Each unit benchmark loads one thing at a time (B4/B8 streams, B12 seeks, the loop check), so none shows what an app
+doing everything at once sees. tests/apps/stress does it for 5 minutes: a StreamPlayer looping half a second, a
+second one seeking every 2 s, a 24-bit recording, a region load every 5 s, a 256 KiB background save every 10 s,
+audio() at half the block, and a 750 Hz tone out for the computer to record over USB audio meanwhile
+(tools/usb_audio_glitch.py plays a tone in and searches what comes back for glitches, as the UAC2 sessions did).
+Every sample the players give and every region loaded is compared with the file's known pattern, and the recording
+(a pattern too, carried on from where the ring last took it, so a drop shows as LOST and not as a shifted file) is
+read back with `load_region` and compared. It measures what the review asked to see together: underruns, seek
+times, the longest main-loop gap, audio load and overruns, and the panel readings' lag. tests/unit/stress.py runs
+it on a unit and checks correctness (no mismatch, underrun, loss, failed load or save, overrun); the timings go in
+stress.json for the session's report. On the emulator tests/test_stress.py runs it short (SMALL.TXT: a 2 s file, 6
+s): there a comparison broken on purpose is caught (B and the read-back both report mismatches).
