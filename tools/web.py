@@ -57,6 +57,13 @@ LINK = ["-O2", "-sSTANDALONE_WASM", "--no-entry", "-sALLOW_MEMORY_GROWTH", "-sIN
         "-sMAXIMUM_MEMORY=256MB", "-sSTACK_SIZE=1MB"]
 
 
+class Fresh(http.server.SimpleHTTPRequestHandler):
+    """The page's files, which the browser asks for again each time: a rebuilt page never runs a stale copy of one of
+    them beside a new copy of another."""
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
 def emscripten():
     """The folder with emcc and em++, or None."""
     found = shutil.which("em++")
@@ -290,7 +297,7 @@ def main(argv=None):
     print(f"page: {out / 'try'}")
     if args.serve:
         print(f"open http://127.0.0.1:{args.port}/try/ (Ctrl-C stops)", flush=True)
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=out)
+        handler = functools.partial(Fresh, directory=out)
         try:
             http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
         except KeyboardInterrupt:
