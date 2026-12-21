@@ -3401,6 +3401,11 @@ from the emulator.
   **Double-size screen**, a checkbox here and on the Try page (`panel.js` `bigScreen`, one remembered choice for
   both), keeps the screen's bottom right corner where it is, so it covers only the jacks and gain knobs drawn for
   orientation and rises out of the panel's top; every control stays clear.
+  **The unit's yellow** (2026-12-21, both pages): a checkbox drawing the screen's greys as shades of the display's
+  yellow, RGB 230, 255, 66 at full brightness (the median lit colour in 133 photos of a unit, hue 68)
+  (`shared/site.js` `EnagaScreen`, localStorage `screen`, one choice for both pages; Connect's PNG takes it too).
+  `tools/video.py --yellow` does the same with ffmpeg's colorchannelmixer (`YELLOW`). The grey stays the default, as
+  the frames are greys 0-15 everywhere else.
   **Screen only** (2026-12-17, `panel.js` `screenOnly`, both pages): the screen alone on black, as large as the window
   allows (the smaller of its width and height), for watching or recording a performance. The screen's well moves into
   a layer over the page and back, since the panel is a size container (`container-type`), which would hold a fixed

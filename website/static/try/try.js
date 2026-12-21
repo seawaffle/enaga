@@ -16,13 +16,22 @@ const send = (...call) => node && node.port.postMessage(call);
 const utf8 = (text) => new TextEncoder().encode(text);
 
 /* ---- the screen and the lights ---- */
+let last = null, tint = window.EnagaScreen.tint();
 function draw(frame) {
+  last = frame;
+  const d = image.data;
   for (let i = 0; i < frame.length; i++) {
-    image.data.fill(frame[i] * 17, 4 * i, 4 * i + 3);
-    image.data[4 * i + 3] = 255;
+    const g = frame[i] * 17;
+    d[4 * i] = g * tint[0]; d[4 * i + 1] = g * tint[1]; d[4 * i + 2] = g * tint[2]; d[4 * i + 3] = 255;
   }
   ctx.putImageData(image, 0, 0);
 }
+$("yellow").checked = window.EnagaScreen.yellow();
+$("yellow").onchange = () => {
+  window.EnagaScreen.setYellow($("yellow").checked);
+  tint = window.EnagaScreen.tint();
+  if (last) draw(last);
+};
 const pads = () => panelEl.querySelectorAll(".pad");
 function light(el, leds, led) {
   const [r, g, b] = leds.subarray(3 * led, 3 * led + 3), top = Math.max(r, g, b);

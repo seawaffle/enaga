@@ -167,6 +167,7 @@ It needs ffmpeg on the PATH and two Python packages, `pip install python-rtmidi 
 | `--shape square` | the display alone, 1024 x 1024 (the default) |
 | `--shape wide`, `--shape tall` | the display on black in 1920 x 1080, or 1080 x 1920 |
 | `--scale 4`, `--scale 16` | half or twice those sizes; each of the display's pixels is that many of the video's, with sharp edges |
+| `--yellow` | the display in the unit's own yellow instead of grey |
 | `--keep` | keeps the take, `jam.take`: `sound.wav` (48 kHz, 16-bit, not compressed) and the display as it came |
 | `--take jam.take` | makes a video from a kept take instead of recording, in another shape for example |
 | `--sync MS` | shows the picture that much later, or earlier if negative |

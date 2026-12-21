@@ -162,6 +162,18 @@ class Videos(Folder):
                 if left:
                     self.assertLess(max(row[:left - 1]), 3)
 
+    def test_yellow(self):
+        take, _ = self.take(PretendUnit(frame=GREYS), 2)
+        out = self.folder / "yellow.mp4"
+        video.render(take.folder, out, scale=4, yellow=True)
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "1", "-i", str(out), "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        row = raw[3 * 512 * 256:][:3 * 512]
+        for g in (0, 8, 15):                    # the middle of each grey's bar: that much of the yellow
+            x = g * 32 + 16
+            for got, full in zip(row[3 * x:3 * x + 3], video.YELLOW):
+                self.assertAlmostEqual(got, full * g / 15, delta=8, msg=f"grey {g}")
+
     def test_the_video_is_in_sync_and_sync_moves_it(self):
         take, _ = self.take(PretendUnit(), 4)
         for ms in (0, 200):
