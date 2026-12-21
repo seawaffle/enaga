@@ -16,16 +16,23 @@
   function fail(e) { if (client()) say(window.EnagaUnit.plain(e)); }
 
   /* ---- the screen ---- */
+  let tint = window.EnagaScreen.tint();
   function draw(frame) {
     last = frame;
     const d = image.data;
     for (let i = 0; i < frame.length; i++) {
       const g = frame[i] * 17;
-      d[4 * i] = d[4 * i + 1] = d[4 * i + 2] = g;
+      d[4 * i] = g * tint[0]; d[4 * i + 1] = g * tint[1]; d[4 * i + 2] = g * tint[2];
       d[4 * i + 3] = 255;
     }
     ctx.putImageData(image, 0, 0);
   }
+  $("yellow").checked = window.EnagaScreen.yellow();
+  $("yellow").onchange = () => {
+    window.EnagaScreen.setYellow($("yellow").checked);
+    tint = window.EnagaScreen.tint();
+    if (last) draw(last);
+  };
 
   function online() {
     $("unitVersion").textContent = "Enaga " + unit.version;

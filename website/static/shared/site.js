@@ -30,4 +30,13 @@
       apply(next);
     });
   });
+
+  /* The screen's colour on the Try and Connect pages: grey, or the unit's own yellow (tools/video.py --yellow, the
+   * same YELLOW), kept in localStorage ("screen": "yellow" or "grey"). rgb(grey) gives a pixel of grey 0-15. */
+  const YELLOW = [255, 204, 0];
+  window.EnagaScreen = {
+    yellow() { try { return localStorage.getItem("screen") === "yellow"; } catch (e) { return false; } },
+    setYellow(on) { try { localStorage.setItem("screen", on ? "yellow" : "grey"); } catch (e) { /* not kept */ } },
+    tint() { return this.yellow() ? YELLOW.map((v) => v / 255) : [1, 1, 1]; },
+  };
 })();

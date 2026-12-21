@@ -6,6 +6,7 @@
     python3 -B tools/video.py jam.mp4 --shape tall        # 1080 x 1920, the screen in the middle (wide: 1920 x 1080)
     python3 -B tools/video.py jam.mp4 --keep              # and keeps jam.take: sound.wav and the screen as it came
     python3 -B tools/video.py jam-wide.mp4 --take jam.take --shape wide     # another video from a kept take
+    python3 -B tools/video.py jam.mp4 --yellow            # the screen in the unit's own yellow, not grey
 
 The sound is the unit's USB audio input Main (48 kHz, 16-bit), as it left the app; the screen comes from the debug
 port (tools/usb_debug.py), each frame with the time it was asked for. While recording, both go to a folder beside the
@@ -37,6 +38,7 @@ SCREENS = 30                                   # asked for a second, at most: mo
 SYNC_MS = -35                                  # how much later than its sample a frame is shown: measured on a unit
 HEX = "0123456789abcdef"
 TO_HEX = bytes(ord(HEX[min(i, 15)]) for i in range(256))
+YELLOW = (255, 204, 0)                         # the unit's display at full brightness (website/static/shared/site.js too)
 TO_GREY = bytes(17 * HEX.index(chr(i)) if chr(i) in HEX else 0 for i in range(256))
 RECORD = struct.Struct("<d8192s")              # a frame in screen.bin: its time, then two pixels a byte
 
@@ -246,9 +248,11 @@ def overruns(client):
 
 # ---- The video ---------------------------------------------------------------------------------------------------
 
-def command(sound, out, shape, scale, ffmpeg="ffmpeg"):
+def command(sound, out, shape, scale, ffmpeg="ffmpeg", yellow=False):
     width, height = (scale * n for n in SHAPES[shape])
-    picture = (f"scale={SIDE * scale}:{SIDE * scale}:flags=neighbor:in_range=full:out_range=tv:out_color_matrix=bt709,"
+    r, g, b = (v / 255 for v in YELLOW)
+    tint = f"format=rgb24,colorchannelmixer=rr={r:.4f}:gg={g:.4f}:bb={b:.4f}," if yellow else ""
+    picture = (f"{tint}scale={SIDE * scale}:{SIDE * scale}:flags=neighbor:in_range=full:out_range=tv:out_color_matrix=bt709,"
                f"format=yuv420p,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black")
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pixel_format", "gray", "-video_size", f"{SIDE}x{SIDE}", "-framerate", str(FPS), "-i", "-",
@@ -258,9 +262,9 @@ def command(sound, out, shape, scale, ffmpeg="ffmpeg"):
             "-movflags", "+faststart", str(out)]
 
 
-def render(folder, out, shape="square", scale=8, sync_ms=SYNC_MS, ffmpeg="ffmpeg"):
+def render(folder, out, shape="square", scale=8, sync_ms=SYNC_MS, ffmpeg="ffmpeg", yellow=False):
     seconds, frames = load(folder)
-    process = subprocess.Popen(command(folder / "sound.wav", out, shape, scale, ffmpeg), stdin=subprocess.PIPE)
+    process = subprocess.Popen(command(folder / "sound.wav", out, shape, scale, ffmpeg, yellow), stdin=subprocess.PIPE)
     done = False
     try:
         at, picture = 0, greys(frames[0][1])
@@ -295,6 +299,7 @@ def main(argv=None):
     ap.add_argument("--scale", type=int, choices=(4, 8, 16), default=8,
                     help="the video's pixels for one of the screen's (8); 4 halves the sizes above, 16 doubles them")
     ap.add_argument("--sync", type=float, default=SYNC_MS, metavar="MS", help="show the picture this much later (or, negative, earlier)")
+    ap.add_argument("--yellow", action="store_true", help="the screen in the unit's yellow (default: grey)")
     ap.add_argument("--keep", action="store_true", help="keep the take's folder, with sound.wav in it")
     ap.add_argument("--take", type=Path, help="make the video from a kept take instead of recording")
     ap.add_argument("--port", help="a part of the debug port's name")
@@ -341,7 +346,7 @@ def main(argv=None):
             except (RuntimeError, TimeoutError, ConnectionError, TypeError):
                 pass                           # gone, or no count
         print(f"making {out} (Ctrl-C stops)", file=sys.stderr)
-        seconds = render(folder, out, args.shape, args.scale, args.sync)
+        seconds = render(folder, out, args.shape, args.scale, args.sync, yellow=args.yellow)
     except (Failed, RuntimeError, TimeoutError, ConnectionError, KeyboardInterrupt) as e:
         print(f"video: {e if str(e) else 'stopped'}", file=sys.stderr)
         if take and not take.arrived:     # the audio input didn't open

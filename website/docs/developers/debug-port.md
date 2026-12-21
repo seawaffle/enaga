@@ -44,8 +44,8 @@ the MIDI ports, and `--port NAME` picks one.
 ## Recording a video
 
 `enaga video jam.mp4` records the unit's display, enlarged, and its stereo output over the same cable, until Ctrl-C, and
-writes a video. `--shape wide` and `--shape tall` put the display in a 1920 × 1080 or 1080 × 1920 frame, and `--keep`
-keeps the sound as a WAV file too. It needs [ffmpeg](https://ffmpeg.org/download.html) and one more package:
+writes a video. `--shape wide` and `--shape tall` put the display in a 1920 × 1080 or 1080 × 1920 frame, `--yellow`
+shows the display in the unit's own yellow instead of grey, and `--keep` keeps the sound as a WAV file too. It needs [ffmpeg](https://ffmpeg.org/download.html) and one more package:
 
 ```bash
 pip install sounddevice
