@@ -164,6 +164,7 @@ inline const char *error_name(int32_t result) {
     case -64: return "NOT A WAV";               // wav::not_wav
     case -65: return "NO MEMORY";               // wav::no_memory
     case -66: return "BAD LOOP";                // wav::bad_loop
+    case -67: return "BAD REGION";              // wav::bad_region
     default: return result >= 0 ? "OK" : "ERROR";
     }
 }

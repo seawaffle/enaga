@@ -1,7 +1,7 @@
 """enaga::wav::Loader and enaga::dsp::SamplePlayer on the emulator: tests/apps/sampler loads WAV files of every
 format from the card (16-, 24- and 32-bit, 8-bit unsigned, float; mono and stereo; 22.05, 44.1, 48 and 96 kHz,
 converted to 48 kHz or kept; a long chunk before the data; a header still saying 0 bytes; not a WAV; missing; a
-rate below what the Loader takes) and
+rate below what the Loader takes), then parts of some with load_region, and
 logs what it got, then plays one; the test made the files, so it knows every frame.
 
     ENAGA_EMULATOR=/path/to/emulator python3 -B -m unittest tests.test_sampler
@@ -154,6 +154,46 @@ class Sampler(unittest.TestCase):
         self.assertEqual(self.lines(4)[0][0], -64)              # wav::not_wav, through the callback
         self.assertEqual(self.lines(5)[0][0], -2)               # ENAGA_FILE_NOT_FOUND, from load() at once
         self.assertEqual(self.lines(9)[0][0], -64)              # 4 kHz: not_wav
+
+    def region(self, k):
+        load = [line.split() for line in self.log if line.startswith(f"R{k} ")]
+        self.assertEqual(len(load), 1, f"region {k}: {self.log}")
+        frames = [int(line.split()[1]) for line in self.log if line.startswith(f"F{k} ")]
+        values = {(int(f), int(c)): int(v) for _, f, c, v in
+                  (line.split() for line in self.log if line.startswith(f"W{k} "))}
+        return [int(v) for v in load[0][1:]], frames, values
+
+    def test_a_region_loads_just_its_frames(self):
+        # (region, file, first frame, frames expected, the file's frames)
+        for k, n, first, want, total in ((0, 1, 5000, 2000, 12000), (1, 1, 11000, 1000, 12000),
+                                         (4, 6, 3000, 1000, 12000), (5, 8, 11990, 10, 12000)):
+            with self.subTest(region=k):
+                (result, channels, rate), frames, values = self.region(k)
+                self.assertEqual((result, channels, rate), (want, CASES[n][0]["channels"], 48000))
+                self.assertEqual(frames, [total])
+                self.assertTrue(values)
+                for (frame, c), v in values.items():
+                    back = self.decoded[n][first + frame][c]
+                    if k == 4:                                          # int16: the 16-bit file's own value
+                        self.assertLessEqual(abs(v / 1e6 - back), 2e-6, f"region {k} frame {frame}")
+                    else:
+                        want_v = round(f32(f32(back) * f32(1e6)))
+                        self.assertLessEqual(abs(v - want_v), 1, f"region {k} frame {frame} channel {c}")
+                if want in (1000, 10):                                  # its last frame came in
+                    self.assertIn((want - 1, 0), values)
+
+    def test_a_converted_region_starts_where_asked(self):
+        (result, channels, rate), frames, values = self.region(3)
+        self.assertEqual((channels, rate, frames), (2, 48000, [22050]))
+        self.assertLessEqual(abs(result - 4800), 2, result)
+        for (frame, c), v in values.items():
+            if frame > 0:
+                self.assertAlmostEqual(v / 1e6, signal(4800 + frame, 48000, c), delta=2e-3, msg=f"frame {frame}")
+
+    def test_a_region_past_the_end_or_empty(self):
+        self.assertEqual(self.region(2)[0][0], -67)             # wav::bad_region
+        self.assertEqual(self.region(2)[1], [12000])
+        self.assertEqual(self.region(6)[0][0], -67)
 
     def test_the_player_plays_it_at_1_khz(self):
         crossings = [i for i in range(1, len(self.left)) if self.left[i - 1] < 0 <= self.left[i]]

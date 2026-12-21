@@ -134,6 +134,13 @@ int main() {
     while (pending_files()) run_files(1);
     t.check("and ends with its frames", loaded.result == 4 && sample.frames() == 4 && sample.data()[0] == 0.5f
             && sample.data()[1] == -0.5f);
+    t.check("a region of it", loader.load_region<&Loaded::done>("/SAMPLES/S.WAV", 1, 2, sample, &loaded) == ENAGA_FILE_OK);
+    while (pending_files()) run_files(1);
+    t.check("is just those frames", loaded.result == 2 && sample.frames() == 2 && sample.data()[0] == -0.5f
+            && sample.data()[1] == 0.0f && loader.file_frames() == 4 && loader.format().bits == 16);
+    loader.load_region<&Loaded::done>("/SAMPLES/S.WAV", 4, 1, sample, &loaded);
+    while (pending_files()) run_files(1);
+    t.check("none past the end", loaded.result == enaga::wav::bad_region && sample.frames() == 0);
 
     // Listing.
     struct Lister {
