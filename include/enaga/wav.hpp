@@ -619,9 +619,10 @@ public:
         finished_ = 0;
         position_ = start_frame_;
         const uint32_t offset = format_.data_offset + start_frame_ * fb;
-        files::Stream &now = streams_[cur_];
+        const int cur = cur_;
+        files::Stream &now = streams_[cur];
         int32_t r = now.seek(offset);                      // at once; the card moves in the background
-        if (r < 0) r = now.open(path_, offset, ring_for(cur_), ring_bytes_for(cur_));   // it failed: opened again
+        if (r < 0) r = now.open(path_, offset, ring_for(cur), ring_bytes_for(cur));   // it failed: opened again
         if (r >= 0 && loop_on_) spare_to(loop_start_);
         state_ = r < 0 ? State(r) : filling;
         if (r >= 0) wait_for_ring();
@@ -648,8 +649,9 @@ public:
             if (!ring) return ENAGA_FILE_BAD_HANDLE;
             ring2_ = ring;
             ring2_bytes_ = ring_bytes;
-            int32_t r = streams_[1 - cur_].open(path_, format_.data_offset + start * format_.frame_bytes(),
-                                                ring_for(1 - cur_), ring_bytes_for(1 - cur_));
+            const int spare = 1 - cur_;
+            int32_t r = streams_[spare].open(path_, format_.data_offset + start * format_.frame_bytes(),
+                                             ring_for(spare), ring_bytes_for(spare));
             if (r < 0) return r;
             spare_at_ = start;
         }
@@ -769,7 +771,8 @@ private:
         pcm_ = enaga_pcm_format(format_.encoding, format_.bits);
         channels_ = format_.channels < 2 ? 1 : 2;
         start_frame_ = 0;
-        int32_t r = streams_[cur_].open(path_, format_.data_offset, ring_for(cur_), ring_bytes_for(cur_));
+        const int cur = cur_;
+        int32_t r = streams_[cur].open(path_, format_.data_offset, ring_for(cur), ring_bytes_for(cur));
         if (r < 0) return fail(r);
         state_ = filling;
         wait_for_ring();
