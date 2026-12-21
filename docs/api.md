@@ -709,9 +709,11 @@ take_.close();                                           // in the main context,
 | Member | Does |
 |---|---|
 | `load<&T::done>(path, sample, object, options = {})`, `load(path, sample, done, user, options = {})` | starts loading; `options` (a `Loader::Options`) combines `Loader::keep_rate` (the file's rate, not converted to the output's) and `Loader::as_int16` (an int16 sample, half the memory) with `\|`; `sample`'s old frames are released at once. Returns `ENAGA_FILE_OK`, or an error at once with no callback (`ENAGA_FILE_BUSY` while a load is under way, `ENAGA_FILE_NOT_FOUND`, ...). `done(int32_t result)` runs later: the frames loaded, or a negative error, the sample then empty |
+| `load_region<&T::done>(path, first, frames, sample, object, options = {})`, `load_region(path, first, frames, sample, done, user, options = {})` | Enaga 1.1: as `load`, but only `frames` frames from frame `first` on, counted at the file's own rate (fewer if the file ends first), for part of a file too long for memory; `bad_region` for a `first` at or past the file's end, or 0 frames. A converted region starts as a file does: the resampler has nothing before it |
+| `format()`, `file_frames()` | Enaga 1.1: the last file's `Format` and its length in frames at its own rate, from its header (valid from its callback on; `file_frames()` is 0 until the header is read), for choosing the next region |
 | `cancel()` | stops a load, with no callback; `busy()` until the file service hands back the buffer (a main-loop pass or so) |
 | `busy()`, `progress()` | whether a load is under way; how far, 0 to 1 |
-| `not_wav` (-64), `no_memory` (-65), `bad_loop` (-66) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on); `bad_loop` is `StreamPlayer::loop`'s, from Enaga 1.1 |
+| `not_wav` (-64), `no_memory` (-65), `bad_loop` (-66), `bad_region` (-67) (enum `wav::Error`; `files::error_name` names them) | its errors besides `ENAGA_FILE_*` (which stay above -64): not a WAV it can read (a sample rate outside `min_sample_rate` - `max_sample_rate` included), or no room on the heap for the sample (the app goes on); `bad_loop` is `StreamPlayer::loop`'s and `bad_region` `load_region`'s, from Enaga 1.1 |
 | `chunk_bytes` | 16,384, read and converted per step |
 | `min_sample_rate`, `max_sample_rate` | 8,000 and 192,000 Hz: the sample rates it takes (a lower one would make each step's conversion too long) |
 
@@ -725,7 +727,8 @@ void loaded(int32_t result) { if (result > 0) ready_ = true; }   // kick_ holds 
 The sample data may start up to 1 MiB into the file (past long chunks of other kinds). A header that still says
 0 bytes of data (a recording cut short) is read to the end of the file. The Loader must outlive its load, as a
 member of the app does: requests pending when `stop()` returns are dropped without their callbacks. Memory: float
-takes 192 KiB a second of 48 kHz stereo, so the heap holds about ten minutes.
+takes 192 KiB a second of 48 kHz stereo, so the heap holds about ten minutes; for a longer file, `load_region` takes
+part of it (an editor can show the whole file's length from `file_frames()` and load the part being worked on).
 
 **`wav::StreamPlayer`** plays a WAV file of any length (up to a WAV's 4 GiB: past 2 GiB, where `size()` stops, it
 goes by the header's size) from the card in `audio`, at any rate and pitch, through a

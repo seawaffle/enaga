@@ -5274,3 +5274,16 @@ agent alone after the flash, about 22 minutes; everything passed, no card error,
 - An exFAT card was not tried (none to hand), so Enaga's own count of free space is still untried on a unit; on FAT32
   `CARD_SPACE` again matched Windows to the byte. Seeks (B12) 1 to 3 % slower in total than session 36, the longest
   the same.
+
+### Part of a WAV file into memory (2026-12-21)
+
+`wav::Loader` read a whole file, so a sampler or editor could hold only what fits on the heap (about ten minutes of
+float stereo, less with an app's own buffers). `load_region(path, first, frames, ...)` loads a part: the header is
+read as before, then the region's start is found in the bytes already read or reached with `File::seek`, and only
+the region's bytes are read and converted. The region is in the file's own frames, so it means the same with or
+without conversion; a converted region starts as a file does (the resampler window has nothing before it), which
+an editor loading neighbouring parts should allow for by overlapping them. `format()` and `file_frames()` keep the
+last header's values, so an app can show a long file's length and choose the part. A first frame at or past the
+end, or 0 frames, is the new error `bad_region` (-67), not an empty sample, so a caller's off-by-one shows. Checked
+in tests/test_sampler.py (regions inside the first read, past it, after a long chunk, converted, as int16, with a
+header saying 0 bytes) and the PC host's test.

@@ -12,6 +12,7 @@ a new `next.md`. GitHub shows a release's line breaks as written: the published 
 ## For app developers
 
 - **Loop regions in `wav::StreamPlayer`:** `loop(start, end, ring, ring_bytes)` plays a file into a loop and round it without a gap, the loop's start waiting on a second stream; `unloop()`, `looping()`. A loop can be moved while it plays. `Stream::seek` may now be called from `audio` too.
+- **Part of a WAV file into memory:** `wav::Loader::load_region(path, first, frames, ...)` loads only those frames (at the file's own rate), for a recording too long to hold whole; `format()` and `file_frames()` give the file's format and length. Error `bad_region` (-67) for a region past the file's end.
 - **`files::space(free_kib, total_kib)`** (`card_space` in the host table): the card's free space and size, at no cost, for showing the recording time left. On the PC, `testing::card_size`, `card_free` and `card_counting` set what it says.
 - **`files::Stream::seek(offset)`** (`stream_seek` in the host table): a playback stream plays on from another place in its file, at once, without closing and opening it again; `wav::StreamPlayer::seek` uses it. Moving in a file no longer reads the card's file table (FatFs's fast seek), for streams and for `File` read in jumps.
 - **The card's work no longer holds the main loop** for more than a slice a pass (2 ms), even in the middle of a slow write; STATUS has `CARD_PAUSES`. A ring may stay full or empty longer meanwhile, as the card's step hasn't moved it yet.

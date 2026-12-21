@@ -94,6 +94,7 @@ enum Error : int32_t {
                                     // outside Loader::min_sample_rate - max_sample_rate
     no_memory = -65,                // the heap has no room for the sample
     bad_loop = -66,                 // StreamPlayer::loop: a region shorter than StreamPlayer::loop_min frames
+    bad_region = -67,               // Loader::load_region: a first frame at or past the file's end, or 0 frames
 };
 
 // Records a WAV file through a stream (files::Stream): create() and close() in the main context, write() in
@@ -269,6 +270,26 @@ public:
         return start(path, sample, done, user, !(options & keep_rate), options & as_int16);
     }
 
+    // As load, but only `frames` frames from frame `first` on, counted at the file's own rate (fewer if the file
+    // ends first): part of a file too long for memory. A first frame at or past the file's end, or 0 frames, ends
+    // bad_region.
+    // A converted region starts as a file does (the resampler's window has nothing before it).
+    template <auto Done, class T>
+    int32_t load_region(const char *path, uint32_t first, uint32_t frames, dsp::Sample &sample, T *object,
+                        Options options = Options(0)) {
+        return start(path, sample, &files::detail::done<T, Done>, object, !(options & keep_rate), options & as_int16,
+                     first, frames);
+    }
+    int32_t load_region(const char *path, uint32_t first, uint32_t frames, dsp::Sample &sample,
+                        enaga_file_done_t done, void *user, Options options = Options(0)) {
+        return start(path, sample, done, user, !(options & keep_rate), options & as_int16, first, frames);
+    }
+
+    // The last file's format and length in frames at its own rate, once its header is read (from its callback
+    // on, also after an error past the header; 0 frames before).
+    const Format &format() const { return format_; }
+    uint32_t file_frames() const { return file_frames_; }
+
     // Stops a load: no callback. The Loader stays busy until the file service hands back its buffer (the next
     // main-loop pass or so).
     void cancel() {
@@ -290,7 +311,7 @@ private:
     static constexpr int block = 256;                  // frames converted at a time
 
     int32_t start(const char *path, dsp::Sample &sample, enaga_file_done_t done, void *user, bool to_output_rate,
-                  bool int16) {
+                  bool int16, uint32_t first = 0, uint32_t count = 0xFFFFFFFFu) {
         if (state_ != idle) return ENAGA_FILE_BUSY;
         sample.release();
         int32_t r = file_.open(path, ENAGA_FILE_READ);
@@ -311,7 +332,10 @@ private:
         user_ = user;
         to_output_rate_ = to_output_rate;
         int16_ = int16;
+        first_ = first;
+        count_ = count;
         file_size_ = uint32_t(size);
+        file_frames_ = 0;
         data_total_ = data_left_ = 0;
         written_ = carry_ = 0;
         state_ = reading_header;
@@ -348,10 +372,16 @@ private:
             return finish(not_wav);
         uint32_t available = file_size_ - format_.data_offset;
         data_total_ = format_.data_bytes && format_.data_bytes < available ? format_.data_bytes : available;
-        data_total_ -= data_total_ % format_.frame_bytes();
-        data_left_ = data_total_;
-        uint32_t frames = data_total_ / format_.frame_bytes();
+        uint32_t fb = format_.frame_bytes();
+        uint32_t frames = data_total_ / fb;
+        file_frames_ = frames;
         if (!frames) return finish(not_wav);
+        if (first_ >= frames) return finish(bad_region);
+        frames -= first_;
+        if (count_ < frames) frames = count_;
+        if (!frames) return finish(bad_region);
+        data_total_ = data_left_ = frames * fb;
+        uint32_t from = format_.data_offset + first_ * fb;     // where the region's bytes start in the file
         channels_ = format_.channels < 2 ? 1 : 2;
         pcm_ = enaga_pcm_format(format_.encoding, format_.bits);
         resample_ = to_output_rate_ && format_.rate != uint32_t(ENAGA_SAMPLE_RATE);
@@ -365,7 +395,8 @@ private:
         }
         if (!sample_->allocate(room, channels_, rate, int16_)) return finish(no_memory);
         state_ = reading;
-        consume(buffer_ + format_.data_offset, got - format_.data_offset);
+        if (from < got) consume(buffer_ + from, got - from);
+        else if (file_.seek(from) < 0) return finish(ENAGA_FILE_CARD_ERROR);
         next();
     }
 
@@ -500,6 +531,7 @@ private:
     Format format_;
     int pcm_ = 0;
     uint32_t channels_ = 1, data_total_ = 0, data_left_ = 0, written_ = 0, carry_ = 0;
+    uint32_t first_ = 0, count_ = 0, file_frames_ = 0;
     uint8_t carry_bytes_[64] = {};                         // a frame split across chunks (64 bytes at most)
     float *table_ = nullptr;
     enaga_resampler resampler_[2] = {};
