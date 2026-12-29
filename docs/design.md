@@ -5403,3 +5403,7 @@ The debug port answered throughout both of the session's tries at session 40's d
 opened, the card read and written, the drive closed, and the unit left in the menu at "USB DRIVE ENDED": the first
 time with a status after 15 minutes, the second with one every 2 minutes for 16 minutes. That state stays
 unexplained and was seen once.
+
+After it the stress app's rings became what docs/api.md advises beside writes, 256 KiB for each player and 1 MiB for
+the recording (its T mix keeps the old ones), api.md says so of playback rings too, and unit session 42 is the
+release check again on this build.

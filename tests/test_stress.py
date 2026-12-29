@@ -79,13 +79,13 @@ class Stress(unittest.TestCase):
         self.assertIn("ST MIX -", self.log)
 
 
-class StressBig(Stress):
-    """Unit session 40's B mix (tests/unit/mixes.py): bigger rings, the rest as STRESS."""
-    NAME = "STRESSB"
+class StressTight(Stress):
+    """The T mix (tests/unit/mixes.py): 64 KiB player rings and a 256 KiB recording ring, the rest as STRESS."""
+    NAME = "STRESST"
 
     def test_the_measures_are_there(self):
         self.line("ST CALL ")
-        self.assertIn("ST MIX B", self.log)
+        self.assertIn("ST MIX T", self.log)
 
 
 class StressQuiet(Stress):

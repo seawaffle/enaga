@@ -1,5 +1,6 @@
 // Stress run (tests/unit/stress.py): everything an app does with the card at once, for kSeconds, every sample checked.
 // - Player A: wav::StreamPlayer on S24.WAV (24-bit stereo, every sample known), looping half a second in its middle.
+//   Rings as docs/api.md advises while the card is written: 256 KiB (0.9 s) for each player, 1 MiB for the recording.
 // - Player B: another StreamPlayer on the same file, sent to a new place every kSeekMs (seek), timed to ready.
 // - A recording (wav::Writer, 24-bit stereo) of a known pattern to R.WAV, read back after the run with
 //   Loader::load_region a part at a time, every sample compared.
@@ -18,9 +19,9 @@
 //   for the card: load_region's start, the save's open and its close), "ST DONE"; "ST FAIL <what> <code>" on an
 //   error. With SMALL.TXT in the folder (the emulator): a 2 s file, 6 s run.
 // The mix, from the name the app is sent as (its data folder's last part, 8 letters at most): STRESS as above;
-// letters after it change it, to find what a unit's underruns come from (unit session 40): Q a 120 s run, B bigger
-// rings (256 KiB for the players, 1 MiB for the recording), S no saves, L no region loads. "ST MIX <letters>" says
-// which.
+// letters after it change it, to find what a unit's underruns come from (unit session 40): Q a 120 s run, T tight
+// rings (64 KiB for the players, 256 KiB for the recording, as in unit sessions 39 to 41, which underran), S no
+// saves, L no region loads. "ST MIX <letters>" says which.
 #include <enaga/app.hpp>
 #include <enaga/files.hpp>
 #include <enaga/wav.hpp>
@@ -343,7 +344,7 @@ private:
         for (const char *w = "STRESS"; *w && *letters == *w; w++) letters++;
         for (const char *p = letters; *p; p++) {
             if (*p == 'Q') seconds_ = 120;
-            if (*p == 'B') { ring_ = 1u << 18; record_ring_bytes_ = 1u << 20; }
+            if (*p == 'T') { ring_ = 1u << 16; record_ring_bytes_ = 1u << 18; }
             if (*p == 'S') saves_on_ = false;
             if (*p == 'L') loads_on_ = false;
         }
@@ -366,7 +367,7 @@ private:
     uint32_t random() { seed_ = seed_ * 1664525u + 1013904223u; return seed_ >> 8; }
 
     char small_[80] = {}, source_[80] = {}, record_[80] = {}, save_[80] = {};
-    uint32_t ring_ = 1u << 16, record_ring_bytes_ = 1u << 18;
+    uint32_t ring_ = 1u << 18, record_ring_bytes_ = 1u << 20;
     bool loads_on_ = true, saves_on_ = true;
     uint32_t call_load_ = 0, call_open_ = 0, call_close_ = 0, gaps20_ = 0;
     uint32_t file_frames_ = 960000, seconds_ = 300, seek_ms_ = 2000, load_ms_ = 5000, save_ms_ = 10000,

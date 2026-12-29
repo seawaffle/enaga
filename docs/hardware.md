@@ -949,5 +949,10 @@ and `synth`, and look at the screenshots.
     **Ran** in unit session 41 (2026-12-29, build `48b4caa`): the recording's loss fell to 0.03 % (none in the 2-minute
     mix), saves to 0.55 s at most, `update`'s longest wait to 49 ms; the players' 64 KiB rings still underran. The
     debug port answered throughout.
+56. **The 1.1.0 release check, again** (unit session 42; design.md "Unit session 41"): the build of step 55 with
+    the stress app's rings as docs/api.md advises while the card is written (256 KiB for each player, 1 MiB for the
+    recording; its T mix keeps the old 64 KiB and 256 KiB): the scripted checks, Enaga 1.0.0's own SYNTH.ENA and
+    SAMPLER.ENA, and the stress run with USB audio both ways, as step 53: every sample right, no underrun, nothing
+    lost, no glitch.
 
 Afterwards the official update restores the unit ("Installing and recovery").

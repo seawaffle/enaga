@@ -52,7 +52,7 @@ def main():
     stress = build_app.build(paths.ROOT / "tests" / "apps" / "stress", paths.BUILD / "apps" / "stress", "STRESS")["package"]
     # The stress app's mixes (tests/unit/mixes.py): the same app, its mix chosen by its name, which names its folder.
     mixes = [(name, build_app.build(paths.ROOT / "tests" / "apps" / "stress", paths.BUILD / "apps" / name.lower(),
-                                    name)["package"]) for name in ("STRESSQ", "STRESSQB", "STRESSQS", "STRESSQL")]
+                                    name)["package"]) for name in ("STRESSQT", "STRESSQ", "STRESSQS", "STRESSQL")]
     shutil.rmtree(OUT, ignore_errors=True)
     tests = OUT / "unit-tests"                 # tools/unit_test.py with what it needs, for the computer at the unit
     unit_files = {tests / "unit_test.py": (paths.ROOT / "tools" / "unit_test.py").read_bytes(),

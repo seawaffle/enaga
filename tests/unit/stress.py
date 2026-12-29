@@ -1,5 +1,5 @@
 """The stress run (tests/apps/stress), about 6 minutes on a unit: two streams (a loop, and one sent somewhere new
-every 2 s), a recording, a region load every 5 s and a 256 KiB save every 10 s, all at once for 5 minutes with
+every 2 s, 256 KiB rings each), a recording (a 1 MiB ring), a region load every 5 s and a 256 KiB save every 10 s, all at once for 5 minutes with
 audio() at half the block, every sample checked; the recording read back after. Its output is a 750 Hz tone: run
 tools/usb_audio_glitch.py on the computer meanwhile to have USB audio busy too and to find any glitch in it. The
 first time it writes its 5.76 MB file (/ENAGA/DATA/TRY/STRESS/S24.WAV), kept after. On the emulator only the start
