@@ -22,7 +22,7 @@ What it takes:
 
 ```json
 {
-  "enaga": "1.0.0",
+  "enaga": "1.1.0",
   "apps": [
     {
       "folder": "GRAINCLOUD",
