@@ -100,6 +100,7 @@ static u32 last_st;                /* what the last command's wait returned, for
 int sd_error;
 u32 sd_error_status;
 void (*sd_wait_hook)(void);
+u64 sd_wait_ticks;                         /* STATUS CARD_TIME: in the waits on the card, given way in them included */
 int sd_cpu_moving;                         /* in a transfer the CPU moves, 64 bytes at each FIFO flag */
 int sd_io_error;
 u32 sd_io_command;
@@ -128,9 +129,13 @@ static u32 wait_status(u32 want, u32 timeout_ms)
         if (status & (want | ST0_ERRORS)) {
             st = status;
             status &= ~want;                     /* errors stay until the next command resets them */
+            sd_wait_ticks += timer_ticks() - start;
             return st;
         }
-        if (timer_ticks() - start > timeout_ms * TICKS_PER_MS) return status | ST0_TOUTRS;
+        if (timer_ticks() - start > timeout_ms * TICKS_PER_MS) {
+            sd_wait_ticks += timer_ticks() - start;
+            return status | ST0_TOUTRS;
+        }
     }
 }
 
@@ -196,6 +201,7 @@ static void pause_ms(u32 ms)
     u32 start = timer_ticks();
     while (timer_ticks() - start < ms * TICKS_PER_MS)
         if (sd_wait_hook) sd_wait_hook();
+    sd_wait_ticks += timer_ticks() - start;
 }
 
 void sd_power_cycle(void)

@@ -921,5 +921,11 @@ and `synth`, and look at the screenshots.
     (`BACK FROM STOCK FIRMWARE`). An exFAT card's `CARD_SPACE`: right, and its `COUNT_MS`.
     **Done** in unit session 37 (2026-12-20, build `9f83dde`): fills no faster (the change was reverted), loops clean
     down to 512 frames, the stock round trip works; exFAT not tried.
+52. **The cluster map off the open's path** (docs/design.md "The cluster map off the open's path"; unit session 38):
+    B4's 64 KiB rings ready in about session 34's times (8 to 118 ms) and B8's `RDY` near session 35's, with `GAP`
+    still a few ms; B12's `SEEK` no slower than session 37's. STATUS `CARD_MAP`: a map per stream opened, about 1 to
+    2 ms each on a 6 MB file; `CARD_TIME` before and after each benchmark, for where the card's time goes.
+    **Done** in unit session 38 (2026-12-29, build `7457e51`): 64 KiB rings at session 34's times, maps 3 to 8 ms of
+    wall time each under load, the card's own time 45 to 61 % of the benchmarks and the CPU's 3 to 8 %.
 
 Afterwards the official update restores the unit ("Installing and recovery").

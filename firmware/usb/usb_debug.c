@@ -296,7 +296,18 @@ static int status_line(u32 step)
         add_text(" COUNT_MS "); add_dec(space_count_ms); add_text(" COUNTS "); add_dec(space_counts);
         break;
     }
-    case 32: break;                            /* the end: the command alone */
+    case 32: add_text("CARD_MAP "); add_dec(map_count);   /* files.c: fast seek's cluster maps made */
+             add_text(" US "); add_dec(map_us); add_text(" MAX_US "); add_dec(map_max_us);
+             break;
+    case 33: {                                 /* where the card's time goes, in us since start-up (each wraps at 2^32) */
+        const u64 per_us = TICKS_PER_MS / 1000u;
+        add_text("CARD_TIME RUN_US "); add_dec((u32)(card_run_ticks / per_us));
+        add_text(" WAIT_US "); add_dec((u32)(sd_wait_ticks / per_us));
+        add_text(" PAUSED_US "); add_dec((u32)(card_paused_ticks / per_us));
+        add_text(" AWAY_US "); add_dec((u32)(card_away_ticks / per_us));
+        break;
+    }
+    case 34: break;                            /* the end: the command alone */
     default: return 0;
     }
     finish();

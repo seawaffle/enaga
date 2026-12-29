@@ -85,6 +85,8 @@ class StreamPlayerEmulated(unittest.TestCase):
                         break
                 self.assertIn("LOOP DONE", log, log)
                 self.assertIn("LOOP SHORT DONE", log, log)
+                # The playing stream's, once its ring was full; the loop's, at its first seek, before its ring was.
+                self.assertEqual(emu.word("map_count"), 2)
                 self.assertEqual(emu.word("audio_overruns"), 0)
         shorts = [list(map(int, t.split()[2:])) for t in log if t.startswith("LOOP SHORT ") and t != "LOOP SHORT DONE"]
         self.assertEqual(shorts, [[n, 0, 0] for n in (4800, 2400, 1200, 512)], log)
@@ -114,6 +116,7 @@ class StreamPlayerEmulated(unittest.TestCase):
                         break
                 self.assertIn("PLAYER DONE", log, log)
                 self.assertEqual(emu.word("audio_overruns"), 0)
+                self.assertEqual(emu.word("map_count"), 8)   # each stream's, once its ring was full (files.c map_one)
                 image.write_bytes(emu.cpu.sd_read())
             results = {}
             for line in card.get(image, "/ENAGA/DATA/PLAYER/RESULTS.TXT").decode().splitlines():

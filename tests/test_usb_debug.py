@@ -134,6 +134,8 @@ class UsbDebug(Emulated):
         self.assertRegex(status["BACKSTOP"], r"^ON KICKS \d+$")
         self.assertRegex(status["CARD_PAUSES"], r"^\d+$")
         self.assertRegex(status["CARD_SPACE"], r"^0 FREE_KIB [1-9]\d* TOTAL_KIB [1-9]\d* COUNT_MS \d+ COUNTS [1-9]\d*$")
+        self.assertRegex(status["CARD_MAP"], r"^\d+ US \d+ MAX_US \d+$")
+        self.assertRegex(status["CARD_TIME"], r"^RUN_US \d+ WAIT_US \d+ PAUSED_US \d+ AWAY_US \d+$")
 
     def test_screen(self):
         from display import pixels

@@ -88,10 +88,12 @@ typedef struct {
     u32 mask;
     volatile u32 in, out, underruns;
     /* Playback's position in the file, moved by the card context: stream_seek sets seek_to and counts seek_asked,
-     * and the stream's next step maps the file's clusters (the first time), moves, drops what the ring held and
-     * counts seek_served. Open is the first seek. While asked != served, read gives nothing. */
+     * and the stream's next step moves (mapping the file's clusters first if map_one has not), drops what the ring
+     * held and counts seek_served. Open is the first seek, made without the map. While asked != served, read gives
+     * nothing. */
     volatile u32 seek_to, seek_asked, seek_served;
-    u8 mapped;
+    u8 mapped;                               /* its cluster map tried: once the ring is first full, or at a seek */
+    u8 opened;                               /* the open's move done: a seek from here on is the app's */
     DWORD clusters[MAP_WORDS];
 } stream_t;
 static stream_t streams[ENAGA_STREAMS];
@@ -329,11 +331,20 @@ static FRESULT open_read(FIL *fil, const char *path)
     return r;
 }
 
-static void map_clusters(FIL *fil, DWORD *clusters)   /* fast seek for a file open to read, if it fits the map */
+u32 map_count, map_us, map_max_us;           /* maps made, their time in all and the longest (STATUS CARD_MAP) */
+
+/* Fast seek for a file open to read, if it fits the map. Making it reads the file's whole FAT chain: about a dozen
+ * sectors for a 6 MB file, 1.5 ms or so on the unit's card, so streams make it off the open's path (map_one). */
+static void map_clusters(FIL *fil, DWORD *clusters)
 {
+    u32 start = tsc_read(), us;
     clusters[0] = MAP_WORDS;
     fil->cltbl = clusters;
     if (f_lseek(fil, CREATE_LINKMAP) != FR_OK) fil->cltbl = 0;   /* too many fragments (or an error): as before */
+    us = (tsc_read() - start) / (TICKS_PER_MS / 1000u);
+    map_count++;
+    map_us += us;
+    if (us > map_max_us) map_max_us = us;
 }
 
 static handle_t *handle(int32_t file)
@@ -895,9 +906,10 @@ static void stream_start(stream_t *s, void *ring, uint32_t ring_bytes, int writi
     s->error = 0;
     s->writing = (u8)writing;
     s->mapped = 0;
+    s->opened = 0;
     s->seek_to = offset;
     s->seek_served = 0;
-    s->seek_asked = !writing;                 /* playback: the first step maps the file and moves to offset */
+    s->seek_asked = !writing;                 /* playback: the first step moves to offset */
     s->used = 1;                              /* last: the audio side may look from here on */
 }
 
@@ -1001,13 +1013,15 @@ static u32 stream_need(const stream_t *s)    /* 0 = nothing to do; else higher i
     return 1 + ((size - used) >> shift);
 }
 
-/* A playback stream's seek (stream_seek, or its open): the file's clusters mapped the first time, then the move. Read
- * gives nothing until served, so the ring is the card context's to empty. */
+/* A playback stream's seek (stream_seek, or its open): the move, after mapping the file's clusters if a seek comes
+ * before map_one has (the open's move goes without: the map would hold up its first fill). Read gives nothing until
+ * served, so the ring is the card context's to empty. */
 static void seek_step(stream_t *s)
 {
     u32 asked = s->seek_asked, to = s->seek_to;   /* a seek asked while this one waits on the card comes next */
     FRESULT f;
-    if (!s->mapped) {
+    if (!s->opened) s->opened = 1;
+    else if (!s->mapped) {
         s->mapped = 1;
         map_clusters(&s->fil, s->clusters);
     }
@@ -1205,6 +1219,23 @@ static void step(request_t *r)
     }
 }
 
+/* A playback stream's map, made once its ring is full: when no stream wants a step and no request waits, so it
+ * delays nothing (a 6 MB file's, 1.5 ms or so). Its first seek is then as quick as the rest. 1 if one was made. */
+static int map_one(void)
+{
+    u32 i;
+    for (i = 0; i < ENAGA_STREAMS; i++) {
+        stream_t *s = &streams[i];
+        if (s->used && !s->writing && !s->error && s->opened && !s->mapped && s->primed &&
+            s->seek_asked == s->seek_served) {
+            s->mapped = 1;
+            map_clusters(&s->fil, s->clusters);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int round_worked;
 
 void files_card_round(void)                   /* card context: a stream step, then a request step */
@@ -1224,15 +1255,30 @@ void files_card_round(void)                   /* card context: a stream step, th
         space_counts++;
         space_wanted = 0;
         worked = 1;
+    } else if (mounted && !worked) {
+        worked = map_one();
     }
     round_worked = worked;
 }
 
 /* Each main-loop pass: the card-detect pin, then rounds on the card's context for up to FILES_SLICE_MS (card.c), the
  * callbacks of each delivered as it ends. Returns non-zero while work remains, so the loop does not sleep. */
+u64 card_away_ticks;                         /* STATUS CARD_TIME: between passes, with card work waiting */
+static u32 away_at;
+static int away;
+
+static int still_wanted(void)                 /* card work waits: a round in the middle, a stream's step, a request */
+{
+    u32 i;
+    if (card_busy()) return 1;
+    for (i = 0; i < ENAGA_STREAMS; i++) if (stream_need(&streams[i])) return 1;
+    return queue_count != 0;
+}
+
 int files_service(u32 ms)
 {
-    u32 start = tsc_read(), slice = FILES_SLICE_MS * TICKS_PER_MS, used, i;
+    u32 start = tsc_read(), slice = FILES_SLICE_MS * TICKS_PER_MS, used;
+    if (away) card_away_ticks += start - away_at;
     if (files_reset_pending) reset_after_drop();
     deliver();                                /* one a round left that an immediate call finished */
     card_watch(ms);
@@ -1242,7 +1288,7 @@ int files_service(u32 ms)
         if (!round_worked) break;
     }
     log_slow_writes();
-    if (card_busy()) return 1;
-    for (i = 0; i < ENAGA_STREAMS; i++) if (stream_need(&streams[i])) return 1;
-    return queue_count != 0;
+    away = still_wanted();
+    away_at = tsc_read();
+    return away;
 }

@@ -647,9 +647,11 @@ stream_.open("/SAMPLES/Loop.wav", wav.data_offset, ring_, 1 << 16);    // in ini
 uint32_t got = stream_.read(pcm_, frames * 4);                          // 16-bit stereo: 4 bytes a frame
 ```
 
-**Moving in a file costs no file-system reads.** Once a stream has opened, the file's clusters are mapped (FatFs's
-fast seek), so `seek`, and an `open` at any offset, go straight to the place, and reading on reads only the file. A
-file in more than 31 pieces on the card is read the old way, walking its cluster chain. A `File` read in jumps gets
+**Moving in a file costs no file-system reads.** Once a stream's ring has first filled, the file's clusters are
+mapped (FatFs's fast seek; a seek before that maps them first, about 1.5 ms for a 6 MB file on the unit's card), so
+`seek` goes straight to the place, and reading on reads only the file. The open itself goes as before, so it isn't
+held up by the map; an `open` far into a long file walks its cluster chain to get there. A file in more than 31
+pieces on the card is read the old way. A `File` read in jumps gets
 the same map at its first `seek`. So a sampler can start a long sample from its slices, a START point or a loop
 by seeking the one stream, rather than closing it and opening another.
 
