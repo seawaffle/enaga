@@ -22,13 +22,15 @@ WORK = paths.BUILD / "stress"
 
 @unittest.skipUnless(paths.emulator_present() and build_app.tools_present(), "needs ENAGA_EMULATOR and the toolchain")
 class Stress(unittest.TestCase):
+    NAME = "STRESS"
+
     @classmethod
     def setUpClass(cls):
         from emulate import Emulation
         WORK.mkdir(parents=True, exist_ok=True)
         (WORK / "small.txt").write_bytes(b"1")
-        files = {"/ENAGA/DATA/STRESS/SMALL.TXT": WORK / "small.txt"}
-        with Emulation(HERE / "apps" / "stress", card_files=files, card_mib=32, name="STRESS") as emu:
+        files = {f"/ENAGA/DATA/{cls.NAME}/SMALL.TXT": WORK / "small.txt"}
+        with Emulation(HERE / "apps" / "stress", card_files=files, card_mib=32, name=cls.NAME) as emu:
             cls.log, cls.error = [], None
             for _ in range(4000):
                 for line in emu.report()["log"]:            # the report keeps only the latest lines
@@ -73,6 +75,31 @@ class Stress(unittest.TestCase):
     def test_the_measures_are_there(self):
         self.line("ST GAP ")
         self.line("ST LAG ")
+        self.line("ST CALL ")
+        self.assertIn("ST MIX -", self.log)
+
+
+class StressBig(Stress):
+    """Unit session 40's B mix (tests/unit/mixes.py): bigger rings, the rest as STRESS."""
+    NAME = "STRESSB"
+
+    def test_the_measures_are_there(self):
+        self.line("ST CALL ")
+        self.assertIn("ST MIX B", self.log)
+
+
+class StressQuiet(Stress):
+    """The S and L mixes together (names stop at 8 letters): no saves, no region loads."""
+    NAME = "STRESSSL"
+
+    def test_the_loads_and_saves(self):
+        self.assertEqual(self.line("ST LOAD "), [0, 0, 0])
+        self.assertEqual(self.line("ST SAVE "), [0, 0, 0])
+
+    def test_the_measures_are_there(self):
+        self.line("ST GAP ")
+        self.line("ST CALL ")
+        self.assertIn("ST MIX SL", self.log)
 
 
 if __name__ == "__main__":

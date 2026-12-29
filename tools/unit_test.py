@@ -164,11 +164,11 @@ class Unit:
 
 def build(name, path):
     """An app's package from examples/<name>, tests/apps/<name> or tests/unit/<name> (CHECK), with the toolchain (in
-    a checkout)."""
+    a checkout). STRESS and a mix's letters after it (tests/unit/mixes.py) is tests/apps/stress under that name."""
     import build_app
     import paths
-    for source in (HERE.parent / "examples" / name.lower(), HERE.parent / "tests" / "apps" / name.lower(),
-                   SCRIPTS / name.lower()):
+    folder = "stress" if name.upper().startswith("STRESS") else name.lower()
+    for source in (HERE.parent / "examples" / folder, HERE.parent / "tests" / "apps" / folder, SCRIPTS / folder):
         if source.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(build_app.build(source, paths.BUILD / "apps" / f"unit-{name.lower()}", name.upper())["package"])

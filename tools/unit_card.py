@@ -11,7 +11,7 @@ widgets/ENAGA/APPS/WIDGETS/APP.ENA  the UI toolkit's example (examples/widgets):
 recorder/ENAGA/APPS/RECORDER/APP.ENA  the recorder example (examples/recorder): its RECORDER folder likewise
 outs/ENAGA/APPS/OUTS/APP.ENA    the USB outputs test app (tests/apps/outs): its OUTS folder likewise
 unit-tests/                     tests on the unit, for a computer without the toolchain: unit_test.py, usb_debug.py,
-                                usb_audio_glitch.py (USB audio both ways, searched for glitches, for the stress run),
+                                usb_audio_glitch.py (a tone both ways over USB audio, searched for glitches),
                                 scripts/ (tests/unit) and packages/ (the apps they send, NAME.ENA);
                                 python unit_test.py there
 app/ENAGA/SDTEST.BIN (and synth/)  4 KiB of zeros: with it on the card each boot tests SD writes (CMD24, CMD25)
@@ -50,6 +50,9 @@ def main():
     space = build_app.build(paths.ROOT / "tests" / "apps" / "space", paths.BUILD / "apps" / "space", "SPACE")["package"]
     looper = build_app.build(paths.ROOT / "tests" / "apps" / "looper", paths.BUILD / "apps" / "looper", "LOOPER")["package"]
     stress = build_app.build(paths.ROOT / "tests" / "apps" / "stress", paths.BUILD / "apps" / "stress", "STRESS")["package"]
+    # The stress app's mixes (tests/unit/mixes.py): the same app, its mix chosen by its name, which names its folder.
+    mixes = [(name, build_app.build(paths.ROOT / "tests" / "apps" / "stress", paths.BUILD / "apps" / name.lower(),
+                                    name)["package"]) for name in ("STRESSQ", "STRESSQB", "STRESSQS", "STRESSQL")]
     shutil.rmtree(OUT, ignore_errors=True)
     tests = OUT / "unit-tests"                 # tools/unit_test.py with what it needs, for the computer at the unit
     unit_files = {tests / "unit_test.py": (paths.ROOT / "tools" / "unit_test.py").read_bytes(),
@@ -59,7 +62,7 @@ def main():
                   **{tests / "packages" / f"{name}.ENA": data for name, data in
                      (("TONE", tone), ("CRASH", crash), ("CHECK", package), ("SYNTH", synth), ("WIDGETS", widgets),
                       ("RECORDER", recorder), ("OUTS", outs), ("SPACE", space), ("LOOPER", looper),
-                      ("STRESS", stress))}}
+                      ("STRESS", stress), *mixes)}}
     files = {**unit_files,OUT / "install" / "SmplTrek.bin": firmware["image_path"].read_bytes(),
              OUT / "app" / "ENAGA" / "APPS" / "CHECK" / "APP.ENA": package,
              OUT / "synth" / "ENAGA" / "APPS" / "SYNTH" / "APP.ENA": synth,

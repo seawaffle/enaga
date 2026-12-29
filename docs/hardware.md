@@ -932,5 +932,12 @@ and `synth`, and look at the screenshots.
     unchanged; the stress run (tests/unit/stress.py, 5 minutes) with tools/usb_audio_glitch.py playing to the unit and
     recording it over USB audio meanwhile: every sample, region and the recording right, no underrun, no overrun, and
     no glitch in the recorded tone between its start and end.
+    **Ran** in unit session 39 (2026-12-29, build `a7866ba`): the checks and the 1.0.0 apps passed; the stress run
+    failed on timing (underruns, 1.8 to 3.6 % of the recording lost, `update` held up to 342 ms), every sample right.
+54. **What the stress run's underruns come from** (unit session 40; design.md "Unit session 39"): on the same build,
+    no flash, tests/unit/mixes.py runs the stress app for 120 s as STRESSQ (session 39's mix), STRESSQB (256 KiB and
+    1 MiB rings), STRESSQS (no saves) and STRESSQL (no region loads) with USB audio busy, then quiet_mix.py runs
+    STRESSQ with it closed. Which take the underruns, the losses and the long `update` gaps away; `ST CALL`, the
+    longest time in each of the app's immediate calls.
 
 Afterwards the official update restores the unit ("Installing and recovery").

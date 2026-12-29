@@ -14,7 +14,13 @@
 //   "ST REC <frames> LOST <frames>", "ST LOAD <n> BAD <n> MAX <ms>", "ST SAVE <n> BAD <n> MAX <ms>",
 //   "ST GAP <ms> OVR <n> AL <mean> <max>" (the longest time between update() calls; audio overruns; audio load,
 //   per mille), "ST LAG <mean, tenths of ms> <max ms> N <n> LATE <n over 5 ms>", "ST CHECK <frames> M<mismatches>",
-//   "ST DONE"; "ST FAIL <what> <code>" on an error. With SMALL.TXT in the folder (the emulator): a 2 s file, 6 s run.
+//   "ST CALL <load ms> <open ms> <close ms> G<gaps over 20 ms>" (the longest time in the app's own calls that wait
+//   for the card: load_region's start, the save's open and its close), "ST DONE"; "ST FAIL <what> <code>" on an
+//   error. With SMALL.TXT in the folder (the emulator): a 2 s file, 6 s run.
+// The mix, from the name the app is sent as (its data folder's last part, 8 letters at most): STRESS as above;
+// letters after it change it, to find what a unit's underruns come from (unit session 40): Q a 120 s run, B bigger
+// rings (256 KiB for the players, 1 MiB for the recording), S no saves, L no region loads. "ST MIX <letters>" says
+// which.
 #include <enaga/app.hpp>
 #include <enaga/files.hpp>
 #include <enaga/wav.hpp>
@@ -25,7 +31,7 @@ namespace {
 namespace wav = enaga::wav;
 namespace files = enaga::files;
 
-constexpr uint32_t kRing = 1u << 16, kRecordRing = 1u << 18, kSaveBytes = 1u << 18, kRegion = 12000;
+constexpr uint32_t kSaveBytes = 1u << 18, kRegion = 12000;
 constexpr uint32_t kCheckFrames = 48000, kBurn = 500;      // per mille of the block
 
 uint32_t value(uint32_t j) { return (j * 7919u + (j >> 11) * 13u) & 0xFFFFFFu; }   // sample j, interleaved
@@ -67,6 +73,7 @@ public:
     bool init() override {
         const char *folder = files::data_folder();
         files::make_folder(folder);
+        mix(folder);
         path(small_, "/SMALL.TXT");
         files::Info info{};
         if (files::info(small_, info) == ENAGA_FILE_OK) {
@@ -75,10 +82,10 @@ public:
         path(source_, "/S24.WAV");
         path(record_, "/R.WAV");
         path(save_, "/P.BIN");
-        ring_a_ = new uint8_t[kRing];
-        ring_a2_ = new uint8_t[kRing];
-        ring_b_ = new uint8_t[kRing];
-        record_ring_ = new uint8_t[kRecordRing];
+        ring_a_ = new uint8_t[ring_];
+        ring_a2_ = new uint8_t[ring_];
+        ring_b_ = new uint8_t[ring_];
+        record_ring_ = new uint8_t[record_ring_bytes_];
         save_data_ = new uint8_t[kSaveBytes];
         for (uint32_t k = 0; k < kSaveBytes; k++) save_data_[k] = uint8_t(k * 13 + k / 509);
         for (int i = 0; i < 64; i++) {                      // 750 Hz: one cycle each 64 frames
@@ -93,7 +100,7 @@ public:
         } else {
             wav::Format f;
             f.bits = 24;
-            int32_t r = prep_.create(source_, f, record_ring_, kRecordRing);
+            int32_t r = prep_.create(source_, f, record_ring_, record_ring_bytes_);
             if (r != ENAGA_FILE_OK) return fail("PREP", r);
             phase_ = prep;
         }
@@ -104,6 +111,7 @@ public:
 
     void update(uint32_t now) override {
         if (phase_ == running && now - last_update_ > gap_) gap_ = now - last_update_;
+        if (phase_ == running && now - last_update_ > 20) gaps20_++;
         last_update_ = now;
         switch (phase_) {
         case prep: prep_step(now); break;
@@ -181,19 +189,19 @@ private:
     void start_step(uint32_t now) {
         if (!opened_) {
             opened_ = true;
-            int32_t r = a_.open(source_, ring_a_, kRing);
-            if (r == ENAGA_FILE_OK) r = b_.open(source_, ring_b_, kRing);
+            int32_t r = a_.open(source_, ring_a_, ring_);
+            if (r == ENAGA_FILE_OK) r = b_.open(source_, ring_b_, ring_);
             if (r != ENAGA_FILE_OK) return void(fail("OPEN", r));
             wav::Format f;
             f.bits = 24;
-            r = rec_.create(record_, f, record_ring_, kRecordRing);
+            r = rec_.create(record_, f, record_ring_, record_ring_bytes_);
             if (r != ENAGA_FILE_OK) return void(fail("REC", r));
             return;
         }
         if (!looped_ && a_.state() == wav::StreamPlayer::filling) {
             looped_ = true;
             const uint32_t start = file_frames_ / 2;
-            int32_t r = a_.loop(start, start + 24000, ring_a2_, kRing);
+            int32_t r = a_.loop(start, start + 24000, ring_a2_, ring_);
             if (r != ENAGA_FILE_OK) return void(fail("LOOP", r));
         }
         if (!looped_ || !a_.ready() || !b_.ready()) return;
@@ -228,18 +236,22 @@ private:
             seeking_ = true;
             seek_at_ = now;
         }
-        if (!loader_.busy() && now - last_load_ >= load_ms_) {
+        if (loads_on_ && !loader_.busy() && now - last_load_ >= load_ms_) {
             last_load_ = now;
             load_first_ = random() % (file_frames_ - kRegion);
             load_at_ = now;
+            const uint32_t before = enaga::ms();
             int32_t r = loader_.load_region<&Stress::region_loaded>(source_, load_first_, kRegion, part_, this,
                                                                     wav::Loader::keep_rate);
+            took(call_load_, before);
             if (r != ENAGA_FILE_OK) loads_bad_++;
         }
-        if (!saving_ && now - last_save_ >= save_ms_) {
+        if (saves_on_ && !saving_ && now - last_save_ >= save_ms_) {
             last_save_ = now;
             save_at_ = now;
+            const uint32_t before = enaga::ms();
             int32_t r = save_file_.open(save_, ENAGA_FILE_WRITE);
+            took(call_open_, before);
             if (r == ENAGA_FILE_OK) r = save_file_.write<&Stress::saved>(save_data_, kSaveBytes, this);
             if (r < 0) { save_file_.close(); saves_bad_++; } else saving_ = true;
         }
@@ -265,7 +277,10 @@ private:
     }
 
     void saved(int32_t result) {
-        if (save_file_.close() != ENAGA_FILE_OK || result != int32_t(kSaveBytes)) saves_bad_++;
+        const uint32_t before = enaga::ms();
+        const int32_t closed = save_file_.close();
+        took(call_close_, before);
+        if (closed != ENAGA_FILE_OK || result != int32_t(kSaveBytes)) saves_bad_++;
         const uint32_t ms = enaga::ms() - save_at_;
         if (ms > save_max_) save_max_ = ms;
         saves_++;
@@ -291,6 +306,7 @@ private:
                 << " " << load_max).log();
         (Line() << "ST LAG " << uint32_t(lag_count_ ? lag_sum_ * 10 / lag_count_ : 0) << " " << lag_max_ << " N "
                 << lag_count_ << " LATE " << lag_over5_).log();
+        (Line() << "ST CALL " << call_load_ << " " << call_open_ << " " << call_close_ << " G" << gaps20_).log();
         rec_frames_ = rec_.frames();
         phase_ = checking;
         check_next();
@@ -319,6 +335,24 @@ private:
         check_next();
     }
 
+    // The mix from the folder's last part, "STRESS" and letters (above).
+    void mix(const char *folder) {
+        const char *name = folder;
+        for (const char *p = folder; *p; p++) if (*p == '/') name = p + 1;
+        const char *letters = name;
+        for (const char *w = "STRESS"; *w && *letters == *w; w++) letters++;
+        for (const char *p = letters; *p; p++) {
+            if (*p == 'Q') seconds_ = 120;
+            if (*p == 'B') { ring_ = 1u << 18; record_ring_bytes_ = 1u << 20; }
+            if (*p == 'S') saves_on_ = false;
+            if (*p == 'L') loads_on_ = false;
+        }
+        (Line() << "ST MIX " << (*letters ? letters : "-")).log();
+    }
+    void took(uint32_t &longest, uint32_t since) {
+        const uint32_t ms = enaga::ms() - since;
+        if (ms > longest) longest = ms;
+    }
     bool fail(const char *what, int32_t code) {
         (Line() << "ST FAIL " << what << " " << code).log();
         return false;
@@ -332,6 +366,9 @@ private:
     uint32_t random() { seed_ = seed_ * 1664525u + 1013904223u; return seed_ >> 8; }
 
     char small_[80] = {}, source_[80] = {}, record_[80] = {}, save_[80] = {};
+    uint32_t ring_ = 1u << 16, record_ring_bytes_ = 1u << 18;
+    bool loads_on_ = true, saves_on_ = true;
+    uint32_t call_load_ = 0, call_open_ = 0, call_close_ = 0, gaps20_ = 0;
     uint32_t file_frames_ = 960000, seconds_ = 300, seek_ms_ = 2000, load_ms_ = 5000, save_ms_ = 10000,
              report_ms_ = 30000;
     Phase phase_ = prep;

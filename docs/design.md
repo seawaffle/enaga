@@ -5344,3 +5344,26 @@ times, the longest main-loop gap, audio load and overruns, and the panel reading
 it on a unit and checks correctness (no mismatch, underrun, loss, failed load or save, overrun); the timings go in
 stress.json for the session's report. On the emulator tests/test_stress.py runs it short (SMALL.TXT: a 2 s file, 6
 s): there a comparison broken on purpose is caught (B and the read-back both report mismatches).
+
+### Unit session 39: the 1.1.0 release build, and the stress run's first try (2026-12-29)
+
+Build `a7866ba` (branch `release-1.1.0`), flashed by the person, then the agent alone. 1.0.0's own SYNTH.ENA and
+SAMPLER.ENA (the release's assets) started and played on 1.1.0, so the binary half of 1.x's promise holds on a unit.
+On the emulator the same two in that order fault in SAMPLER's `audio`, and on 1.0.0's firmware too, but only with the
+emulator's compiled code on; the unit ran them clean, so that is the emulator's (relayed to it). The scripted checks
+passed but for one case of `crash_recovery` (STEP11's key seemingly lost after STEP10's restart; it passed in six
+runs after).
+
+**The stress run failed, twice, on timing alone.** Every sample that arrived was right (both players, every region,
+the recording read back), with no audio overrun, no card error, and no glitch in the unit's tone recorded over USB
+audio. But both players underran (13,316 and 7,689 blocks in the first run, 16,843 and 13,319 in the second), the
+recording lost 1.8 % and 3.6 % of its frames, region loads and 256 KiB saves took up to 1.8 and 3.3 s, the longest
+time between `update` calls was 105 and 342 ms, and the panel's readings came up to 102 and 338 ms late. `CARD_TIME`
+had the card busy about 37 % of the run, so the card had time to spare overall and lost it in long waits. Three
+explanations fit, and the session can't tell them apart: the players' 64 KiB rings (0.23 s of 24-bit stereo) against
+the card's write pauses (0.37 s seen in `card_space`); the immediate calls the app makes (a region load's open and
+seek, a save's open and close), each of which first lets the card's step in progress end, a slow write included,
+holding the main loop meanwhile; and the save rewriting a 256 KiB file every 10 s beside the recording. 1.1.0 is held
+for unit session 40, which runs the stress app in mixes that each take one of them away (`ST MIX`, chosen by the
+app's name: tests/unit/mixes.py) and logs the longest time in each immediate call (`ST CALL`).
+
