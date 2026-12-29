@@ -927,5 +927,33 @@ and `synth`, and look at the screenshots.
     2 ms each on a 6 MB file; `CARD_TIME` before and after each benchmark, for where the card's time goes.
     **Done** in unit session 38 (2026-12-29, build `7457e51`): 64 KiB rings at session 34's times, maps 3 to 8 ms of
     wall time each under load, the card's own time 45 to 61 % of the benchmarks and the CPU's 3 to 8 %.
+53. **The 1.1.0 release build** (unit session 39; docs/design.md "A stress run for the release"): the scripted checks;
+    Enaga 1.0.0's own SYNTH.ENA and SAMPLER.ENA (the release's assets, built with the 1.0.0 SDK) start and play
+    unchanged; the stress run (tests/unit/stress.py, 5 minutes) with tools/usb_audio_glitch.py playing to the unit and
+    recording it over USB audio meanwhile: every sample, region and the recording right, no underrun, no overrun, and
+    no glitch in the recorded tone between its start and end.
+    **Ran** in unit session 39 (2026-12-29, build `a7866ba`): the checks and the 1.0.0 apps passed; the stress run
+    failed on timing (underruns, 1.8 to 3.6 % of the recording lost, `update` held up to 342 ms), every sample right.
+54. **What the stress run's underruns come from** (unit session 40; design.md "Unit session 39"): on the same build,
+    no flash, tests/unit/mixes.py runs the stress app for 120 s as STRESSQ (session 39's mix), STRESSQB (256 KiB and
+    1 MiB rings), STRESSQS (no saves) and STRESSQL (no region loads) with USB audio busy, then quiet_mix.py runs
+    STRESSQ with it closed. Which take the underruns, the losses and the long `update` gaps away; `ST CALL`, the
+    longest time in each of the app's immediate calls.
+    **Ran** in unit session 40 (2026-12-29): only the mix without saves was clean (no underrun, nothing lost, no wait
+    over 20 ms); region loads and USB audio aren't the cause; bigger rings hid most of it.
+55. **File::write in 32 KiB pieces, and the debug port after USB DRIVE** (unit session 41; design.md "Unit session
+    40"): a build whose File::write requests go to the card like a recording's (up to 32 KiB, ending on a sector).
+    The stress run (5 minutes, USB audio both ways) without underruns or loss, and STRESSQ with USB audio closed beside
+    session 40's. Then USB DRIVE on, the card read and written, off, and the unit left in the menu: once with a status
+    after 15 minutes, once every 2 minutes; does the debug port still answer?
+    **Ran** in unit session 41 (2026-12-29, build `48b4caa`): the recording's loss fell to 0.03 % (none in the 2-minute
+    mix), saves to 0.55 s at most, `update`'s longest wait to 49 ms; the players' 64 KiB rings still underran. The
+    debug port answered throughout.
+56. **The 1.1.0 release check, again** (unit session 42; design.md "Unit session 41"): the build of step 55 with
+    the stress app's rings as docs/api.md advises while the card is written (256 KiB for each player, 1 MiB for the
+    recording; its T mix keeps the old 64 KiB and 256 KiB): the scripted checks, Enaga 1.0.0's own SYNTH.ENA and
+    SAMPLER.ENA, and the stress run with USB audio both ways, as step 53: every sample right, no underrun, nothing
+    lost, no glitch.
+    **Done** in unit session 42 (2026-12-29, build `f82ca23`): all passed; one region load's start waited 369 ms.
 
 Afterwards the official update restores the unit ("Installing and recovery").

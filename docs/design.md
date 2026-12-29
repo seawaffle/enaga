@@ -5329,3 +5329,92 @@ B4, so within what B8's heavy runs have shown). `CARD_PAUSES` and the overloaded
   So filling is bound by the card's answers, not the CPU: a faster fill would need fewer commands to the card (reads
   of many sectors at once, larger chunks), not quicker code. `RUN_US` also grows slowly with no card work (26 ms in
   10 s, each pass's round finding nothing).
+
+### A stress run for the release (2026-12-21)
+
+Each unit benchmark loads one thing at a time (B4/B8 streams, B12 seeks, the loop check), so none shows what an app
+doing everything at once sees. tests/apps/stress does it for 5 minutes: a StreamPlayer looping half a second, a
+second one seeking every 2 s, a 24-bit recording, a region load every 5 s, a 256 KiB background save every 10 s,
+audio() at half the block, and a 750 Hz tone out for the computer to record over USB audio meanwhile
+(tools/usb_audio_glitch.py plays a tone in and searches what comes back for glitches, as the UAC2 sessions did).
+Every sample the players give and every region loaded is compared with the file's known pattern, and the recording
+(a pattern too, carried on from where the ring last took it, so a drop shows as LOST and not as a shifted file) is
+read back with `load_region` and compared. It measures what the review asked to see together: underruns, seek
+times, the longest main-loop gap, audio load and overruns, and the panel readings' lag. tests/unit/stress.py runs
+it on a unit and checks correctness (no mismatch, underrun, loss, failed load or save, overrun); the timings go in
+stress.json for the session's report. On the emulator tests/test_stress.py runs it short (SMALL.TXT: a 2 s file, 6
+s): there a comparison broken on purpose is caught (B and the read-back both report mismatches).
+
+### Unit session 39: the 1.1.0 release build, and the stress run's first try (2026-12-29)
+
+Build `a7866ba` (branch `release-1.1.0`), flashed by the person, then the agent alone. 1.0.0's own SYNTH.ENA and
+SAMPLER.ENA (the release's assets) started and played on 1.1.0, so the binary half of 1.x's promise holds on a unit.
+On the emulator the same two in that order fault in SAMPLER's `audio`, and on 1.0.0's firmware too, but only with the
+emulator's compiled code on; the unit ran them clean, so that is the emulator's (relayed to it). The scripted checks
+passed but for one case of `crash_recovery` (STEP11's key seemingly lost after STEP10's restart; it passed in six
+runs after).
+
+**The stress run failed, twice, on timing alone.** Every sample that arrived was right (both players, every region,
+the recording read back), with no audio overrun, no card error, and no glitch in the unit's tone recorded over USB
+audio. But both players underran (13,316 and 7,689 blocks in the first run, 16,843 and 13,319 in the second), the
+recording lost 1.8 % and 3.6 % of its frames, region loads and 256 KiB saves took up to 1.8 and 3.3 s, the longest
+time between `update` calls was 105 and 342 ms, and the panel's readings came up to 102 and 338 ms late. `CARD_TIME`
+had the card busy about 37 % of the run, so the card had time to spare overall and lost it in long waits. Three
+explanations fit, and the session can't tell them apart: the players' 64 KiB rings (0.23 s of 24-bit stereo) against
+the card's write pauses (0.37 s seen in `card_space`); the immediate calls the app makes (a region load's open and
+seek, a save's open and close), each of which first lets the card's step in progress end, a slow write included,
+holding the main loop meanwhile; and the save rewriting a 256 KiB file every 10 s beside the recording. 1.1.0 is held
+for unit session 40, which runs the stress app in mixes that each take one of them away (`ST MIX`, chosen by the
+app's name: tests/unit/mixes.py) and logs the longest time in each immediate call (`ST CALL`).
+
+
+### Unit session 40: the saves cause the stress run's underruns (2026-12-29)
+
+The same build, no flash, the stress app for 120 s in four mixes with USB audio busy, then the first again with it
+closed. Only the mix without saves was clean: STRESSQ underran 7,321 and 4,348 blocks and lost 3.65 % of the
+recording; STRESSQS (no saves) underran nothing, lost nothing, and its longest wait between `update` calls was 18 ms
+(none over 20 ms), with region loads still every 5 s. Without region loads (STRESSQL) it still failed (1.3 % lost),
+and with USB audio closed too (2.25 %), so neither is the cause. Bigger rings (STRESSQB: 256 KiB, 1 MiB) took most
+of it away (85 and 26 underruns, all in the first minute, nothing lost) without explaining it. The save is a 256 KiB
+file written every 10 s with File::write, which the file service sent to the card 8 KiB a step while the recording
+went 32 KiB at a time to another growing file: small writes taking turns across files, the pattern unit session 20
+found SD cards slowest at (one write took 377 ms, `SD SLOW`). The fix tried in unit session 41: File::write's
+requests go in pieces like a recording's, up to `FILES_WRITE_CHUNK` and ending on a sector boundary (files.c
+`step`). Reads and `files::save` keep 8 KiB steps.
+
+The unit was also found, once, not answering the debug port, left about 14 minutes in the menu at "USB DRIVE ENDED"
+after another computer session's drive off, which had been answered 3 s after. Windows still listed its MIDI ports and
+the drive; switching off and on brought it back. Nothing is known from that state; unit session 41 tries to cause it
+again (drive on, the card read and written, drive off, then idle).
+
+### Unit session 41: File::write in 32 KiB pieces (2026-12-29)
+
+Build `48b4caa` (branch `save-pieces`). The bigger pieces took most of the saves' harm away, though not all of it. In
+the 5-minute stress run with USB audio both ways the recording lost 4,935 frames (0.03 %, all in one 30-second
+window), against 1.8 and 3.6 % in unit session 39. The longest save fell from 1.8 and 3.3 s to 0.55 s, the longest
+wait between `update` calls from 105 and 342 ms to 49, and the panel's readings were at most 47 ms late, against 102
+and 338. The players still underran, 4,823 and 1,709 blocks, steadily through the run. The 2-minute mix with USB
+audio closed lost nothing and underran 1,915 and 501 blocks, against session 40's 5,172 and 1,463 and its 2.25 %
+lost. Every sample that arrived was right. What is left is the players' 64 KiB rings, 0.23 s of 24-bit stereo, which
+is less than the card's slowest writes take: `SD SLOW` saw 0.37 s, and in unit session 40 the 256 KiB rings were
+nearly clean even with 8 KiB saves.
+
+The debug port answered throughout both of the session's tries at session 40's dead port. In each, USB DRIVE was
+opened, the card read and written, the drive closed, and the unit left in the menu at "USB DRIVE ENDED": the first
+time with a status after 15 minutes, the second with one every 2 minutes for 16 minutes. That state stays
+unexplained and was seen once.
+
+After it the stress app's rings became what docs/api.md advises beside writes, 256 KiB for each player and 1 MiB for
+the recording (its T mix keeps the old ones), api.md says so of playback rings too, and unit session 42 is the
+release check again on this build.
+
+### Unit session 42: the 1.1.0 release check passes (2026-12-29)
+
+Build `f82ca23` (branch `save-pieces`, the firmware of unit session 41 but for its name), flashed by the person, then
+the agent alone. The scripted checks passed, 9 of 9; 1.0.0's own SYNTH.ENA and SAMPLER.ENA ran unchanged; the stress
+run, with 256 KiB player rings and a 1 MiB recording ring and USB audio both ways, passed every check: no underrun on
+either player, nothing lost of 14,400,000 frames, every sample right, and no glitch in the tone recorded over USB.
+Saves took 0.56 s at most, region loads 0.75 s. One call waited long: a region load's start, 369 ms (the longest
+wait between `update` calls was 375 ms, and the panel's readings came up to 373 ms late), against 32 ms in session
+41. It is what a call that acts at once costs when the card's step under way is a slow write (`SD SLOW` has seen
+0.37 s), and the rings were big enough for it; the release notes say so.

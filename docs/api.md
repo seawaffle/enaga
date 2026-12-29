@@ -638,7 +638,10 @@ context per stream.
 
 The ring is a power of two of at least `ENAGA_STREAM_RING_MIN` (4,096) bytes, from the app's heap, and belongs to
 Enaga until `close`. Size it for the card's slowest moments: 64 KiB holds about a third of a second of 16-bit
-stereo.
+stereo, enough while the card is only read. **While anything writes to the card** (a recording, a save), a single
+write can take the card 0.4 s, and every stream waits for it: give playback rings half a second or more, 256 KiB
+for 24-bit stereo. In unit sessions 39 to 41, two 24-bit stereo players with 64 KiB rings (0.23 s) beside a
+recording and a save every 10 s underran; with 256 KiB they didn't.
 
 ```cpp
 ring_ = new uint8_t[1 << 16];
