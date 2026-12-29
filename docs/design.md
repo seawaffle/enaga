@@ -5386,3 +5386,20 @@ The unit was also found, once, not answering the debug port, left about 14 minut
 after another computer session's drive off, which had been answered 3 s after. Windows still listed its MIDI ports and
 the drive; switching off and on brought it back. Nothing is known from that state; unit session 41 tries to cause it
 again (drive on, the card read and written, drive off, then idle).
+
+### Unit session 41: File::write in 32 KiB pieces (2026-12-29)
+
+Build `48b4caa` (branch `save-pieces`). The bigger pieces took most of the saves' harm away, though not all of it. In
+the 5-minute stress run with USB audio both ways the recording lost 4,935 frames (0.03 %, all in one 30-second
+window), against 1.8 and 3.6 % in unit session 39. The longest save fell from 1.8 and 3.3 s to 0.55 s, the longest
+wait between `update` calls from 105 and 342 ms to 49, and the panel's readings were at most 47 ms late, against 102
+and 338. The players still underran, 4,823 and 1,709 blocks, steadily through the run. The 2-minute mix with USB
+audio closed lost nothing and underran 1,915 and 501 blocks, against session 40's 5,172 and 1,463 and its 2.25 %
+lost. Every sample that arrived was right. What is left is the players' 64 KiB rings, 0.23 s of 24-bit stereo, which
+is less than the card's slowest writes take: `SD SLOW` saw 0.37 s, and in unit session 40 the 256 KiB rings were
+nearly clean even with 8 KiB saves.
+
+The debug port answered throughout both of the session's tries at session 40's dead port. In each, USB DRIVE was
+opened, the card read and written, the drive closed, and the unit left in the menu at "USB DRIVE ENDED": the first
+time with a status after 15 minutes, the second with one every 2 minutes for 16 minutes. That state stays
+unexplained and was seen once.

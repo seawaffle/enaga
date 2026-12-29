@@ -946,5 +946,8 @@ and `synth`, and look at the screenshots.
     The stress run (5 minutes, USB audio both ways) without underruns or loss, and STRESSQ with USB audio closed beside
     session 40's. Then USB DRIVE on, the card read and written, off, and the unit left in the menu: once with a status
     after 15 minutes, once every 2 minutes; does the debug port still answer?
+    **Ran** in unit session 41 (2026-12-29, build `48b4caa`): the recording's loss fell to 0.03 % (none in the 2-minute
+    mix), saves to 0.55 s at most, `update`'s longest wait to 49 ms; the players' 64 KiB rings still underran. The
+    debug port answered throughout.
 
 Afterwards the official update restores the unit ("Installing and recovery").
