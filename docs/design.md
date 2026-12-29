@@ -5294,5 +5294,20 @@ tests/apps/seek, whose seeks still read no FAT sector.
 
 To see where the card's time goes on a unit, STATUS has two lines (docs/usb-debug.md): `CARD_MAP` (maps made, their
 time in all and the longest) and `CARD_TIME` (on the card's context, in waits on the card, given way, and the main
-loop's time while card work waited). Unit session 38 is to show B4's 64 KiB rings back at session 34's times, and
-the map's cost on the unit's card.
+loop's time while card work waited).
+
+Unit session 38 (2026-12-29, build `7457e51`, flashed by the person, then the agent alone, about 20 minutes): all
+passed, no card error. B4's 64 KiB rings are ready in session 34's times again (8, 15, 30, 60, 90 and 116 ms for 1 to
+16 streams, against 8 to 118; session 37: 10 to 144). B8's `RDY` is below session 37's on 17 of 18 runs, its two
+64 KiB runs at session 35's (63 and 120 ms); `GAP` 3 to 7 ms but for one run at 10 (session 37 had up to 8 and 9 in
+B4, so within what B8's heavy runs have shown). `CARD_PAUSES` and the overloaded runs' underruns are back at session
+36's: session 37's build was the one giving way only on long waits, since reverted. B12 within 3 % of session 37.
+
+- **The maps:** 399 in the session, 2.6 s in all. Their times are wall time on the card's context, given way and
+  audio's interrupts included, so they grow with the load: 3.0 ms a map in B12, 5.8 in B4, 8.2 in B8 (its runs at
+  50 to 80 % audio load), the longest 24 ms. Made with every ring full, they cost no stream anything.
+- **Where the card's time goes** (`CARD_TIME`, over B8's 410 s): the card itself (`WAIT - PAUSED`) 252 s, 61 %;
+  FatFs and Enaga on the CPU 32 s, 8 %; the main loop while card work waited 26 s, 6 %. In B4: 45 %, 3 % and 5 %.
+  So filling is bound by the card's answers, not the CPU: a faster fill would need fewer commands to the card (reads
+  of many sectors at once, larger chunks), not quicker code. `RUN_US` also grows slowly with no card work (26 ms in
+  10 s, each pass's round finding nothing).
