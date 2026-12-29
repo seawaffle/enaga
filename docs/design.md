@@ -5418,3 +5418,12 @@ Saves took 0.56 s at most, region loads 0.75 s. One call waited long: a region l
 wait between `update` calls was 375 ms, and the panel's readings came up to 373 ms late), against 32 ms in session
 41. It is what a call that acts at once costs when the card's step under way is a slow write (`SD SLOW` has seen
 0.37 s), and the rings were big enough for it; the release notes say so.
+
+### CI's emulator moves to 86371fa (2026-12-29, after 1.1.0)
+
+1.1.0 was tested and released against smpltrek-re 2daef36, 1.0.0's pin. That emulator faulted running Enaga 1.0.0's
+own SAMPLER after its SYNTH with compiled code on (unit session 39's check; the unit ran them clean). smpltrek-re
+fixed it in 9b5a9a1 ("a loop block no longer inherits a straight block's entry": a stale slot ran a loop's code as a
+straight block). At 86371fa the two apps in that order pass, compiled code on, and so do the suite (63 of 63) and the
+release check's 1.0.0-apps script. Nothing released changes: the firmware, SDK and apps don't use the emulator, and
+the Try page runs apps as WebAssembly.
