@@ -939,5 +939,12 @@ and `synth`, and look at the screenshots.
     1 MiB rings), STRESSQS (no saves) and STRESSQL (no region loads) with USB audio busy, then quiet_mix.py runs
     STRESSQ with it closed. Which take the underruns, the losses and the long `update` gaps away; `ST CALL`, the
     longest time in each of the app's immediate calls.
+    **Ran** in unit session 40 (2026-12-29): only the mix without saves was clean (no underrun, nothing lost, no wait
+    over 20 ms); region loads and USB audio aren't the cause; bigger rings hid most of it.
+55. **File::write in 32 KiB pieces, and the debug port after USB DRIVE** (unit session 41; design.md "Unit session
+    40"): a build whose File::write requests go to the card like a recording's (up to 32 KiB, ending on a sector).
+    The stress run (5 minutes, USB audio both ways) without underruns or loss, and STRESSQ with USB audio closed beside
+    session 40's. Then USB DRIVE on, the card read and written, off, and the unit left in the menu: once with a status
+    after 15 minutes, once every 2 minutes; does the debug port still answer?
 
 Afterwards the official update restores the unit ("Installing and recovery").

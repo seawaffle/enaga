@@ -22,10 +22,11 @@
  * half-finished FatFs state is reused (data not yet written by then is lost). */
 #define FILES_QUEUE      16
 #define FILES_CHUNK      8192u
-/* Recordings go to the card in bigger pieces, each ending on a sector boundary: unit session 20 lost frames with
+/* Recordings, and File::write's requests, go to the card in bigger pieces, each ending on a sector boundary: unit session 20 lost frames with
  * four recordings at 1,150 KiB/s in all, where one file written 64 KiB at a time ran at 2,450. 8 KiB writes that
  * began 44 bytes into a sector (a WAV header's room) cost the card a single-sector write each as well, and small
- * writes taking turns across files are what SD cards do slowest. */
+ * writes taking turns across files are what SD cards do slowest: unit session 40's underruns came with a save's
+ * 8 KiB pieces beside a recording. */
 #define FILES_WRITE_CHUNK 32768u
 /* Playback reads as much at a time, for the same reason as seen from the main loop: it starts each card command, waits
  * for it and stops it, between the app's audio callbacks, and a bigger read is fewer commands for the same data. Each
@@ -1175,6 +1176,10 @@ static void step(request_t *r)
     case REQ_WRITE: {
         handle_t *h = &handles[(int)r->file];
         if (h->dead) { finish(ENAGA_FILE_NO_CARD); return; }
+        if (r->op == REQ_WRITE) {             /* as a recording's: bigger pieces, each ending on a sector boundary */
+            want = r->bytes - r->done > FILES_WRITE_CHUNK ? FILES_WRITE_CHUNK : r->bytes - r->done;
+            if (want > SECTOR_BYTES) want -= ((u32)f_tell(&h->fil) + want) % SECTOR_BYTES;
+        }
         if (want == 0) { finish((int32_t)r->done); return; }
         f = r->op == REQ_READ ? f_read(&h->fil, r->buffer + r->done, want, &got)
                               : f_write(&h->fil, r->buffer + r->done, want, &got);

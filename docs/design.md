@@ -5367,3 +5367,22 @@ holding the main loop meanwhile; and the save rewriting a 256 KiB file every 10 
 for unit session 40, which runs the stress app in mixes that each take one of them away (`ST MIX`, chosen by the
 app's name: tests/unit/mixes.py) and logs the longest time in each immediate call (`ST CALL`).
 
+
+### Unit session 40: the saves cause the stress run's underruns (2026-12-29)
+
+The same build, no flash, the stress app for 120 s in four mixes with USB audio busy, then the first again with it
+closed. Only the mix without saves was clean: STRESSQ underran 7,321 and 4,348 blocks and lost 3.65 % of the
+recording; STRESSQS (no saves) underran nothing, lost nothing, and its longest wait between `update` calls was 18 ms
+(none over 20 ms), with region loads still every 5 s. Without region loads (STRESSQL) it still failed (1.3 % lost),
+and with USB audio closed too (2.25 %), so neither is the cause. Bigger rings (STRESSQB: 256 KiB, 1 MiB) took most
+of it away (85 and 26 underruns, all in the first minute, nothing lost) without explaining it. The save is a 256 KiB
+file written every 10 s with File::write, which the file service sent to the card 8 KiB a step while the recording
+went 32 KiB at a time to another growing file: small writes taking turns across files, the pattern unit session 20
+found SD cards slowest at (one write took 377 ms, `SD SLOW`). The fix tried in unit session 41: File::write's
+requests go in pieces like a recording's, up to `FILES_WRITE_CHUNK` and ending on a sector boundary (files.c
+`step`). Reads and `files::save` keep 8 KiB steps.
+
+The unit was also found, once, not answering the debug port, left about 14 minutes in the menu at "USB DRIVE ENDED"
+after another computer session's drive off, which had been answered 3 s after. Windows still listed its MIDI ports and
+the drive; switching off and on brought it back. Nothing is known from that state; unit session 41 tries to cause it
+again (drive on, the card read and written, drive off, then idle).
