@@ -954,5 +954,6 @@ and `synth`, and look at the screenshots.
     recording; its T mix keeps the old 64 KiB and 256 KiB): the scripted checks, Enaga 1.0.0's own SYNTH.ENA and
     SAMPLER.ENA, and the stress run with USB audio both ways, as step 53: every sample right, no underrun, nothing
     lost, no glitch.
+    **Done** in unit session 42 (2026-12-29, build `f82ca23`): all passed; one region load's start waited 369 ms.
 
 Afterwards the official update restores the unit ("Installing and recovery").

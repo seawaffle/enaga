@@ -5407,3 +5407,14 @@ unexplained and was seen once.
 After it the stress app's rings became what docs/api.md advises beside writes, 256 KiB for each player and 1 MiB for
 the recording (its T mix keeps the old ones), api.md says so of playback rings too, and unit session 42 is the
 release check again on this build.
+
+### Unit session 42: the 1.1.0 release check passes (2026-12-29)
+
+Build `f82ca23` (branch `save-pieces`, the firmware of unit session 41 but for its name), flashed by the person, then
+the agent alone. The scripted checks passed, 9 of 9; 1.0.0's own SYNTH.ENA and SAMPLER.ENA ran unchanged; the stress
+run, with 256 KiB player rings and a 1 MiB recording ring and USB audio both ways, passed every check: no underrun on
+either player, nothing lost of 14,400,000 frames, every sample right, and no glitch in the tone recorded over USB.
+Saves took 0.56 s at most, region loads 0.75 s. One call waited long: a region load's start, 369 ms (the longest
+wait between `update` calls was 375 ms, and the panel's readings came up to 373 ms late), against 32 ms in session
+41. It is what a call that acts at once costs when the card's step under way is a slow write (`SD SLOW` has seen
+0.37 s), and the rings were big enough for it; the release notes say so.
